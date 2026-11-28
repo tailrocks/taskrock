@@ -251,3 +251,115 @@ fn snapshot_completed_rerun_matches_attempt_job_check_url() {
     let found = completed_rerun(Err("gh: Forbidden (HTTP 403)"));
     assert!(found.contains(&"unknown_state".to_owned()), "{found:?}");
 }
+
+#[test]
+fn snapshot_superseded_reruns_do_not_block_newer_success() {
+    for state in ["completed", "in_progress"] {
+        let mut old = run(10, 5, 100, "feature", "pull_request", state);
+        old["run_attempt"] = json!(2);
+        let new = run(20, 5, 200, "feature", "pull_request", "completed");
+        let found = codes(
+            vec![check(10, 100, "completed"), check(20, 200, "completed")],
+            Ok(vec![old, new]),
+            None,
+        );
+        assert!(!found.contains(&"unknown_state".to_owned()), "{found:?}");
+        assert!(!found.contains(&"checks_pending".to_owned()), "{found:?}");
+    }
+}
+
+#[test]
+fn snapshot_readable_empty_rules_do_not_infer_optional_workflows() {
+    let mut case = Case::recorded(2963);
+    case.rules = Ok("[[]]".into());
+    case.checks =
+        json!({"total_count":2,"check_runs":[check(10,100,"completed"),check(20,200,"completed")]})
+            .to_string();
+    case.status = json!({"total_count":0,"statuses":[]}).to_string();
+    let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
+    let (_, verdict) = status::verdict(&gh, &case.link()).expect("verdict");
+    assert!(
+        !verdict
+            .findings
+            .iter()
+            .any(|finding| finding.code.as_str() == "unknown_state")
+    );
+    assert!(
+        !gh.calls()
+            .iter()
+            .any(|(call, _)| call.contains("actions/runs"))
+    );
+}
+
+#[test]
+fn snapshot_pinned_app_excludes_other_apps_and_statuses() {
+    let mut case = Case::recorded(2963);
+    case.rules = Ok(json!([[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required","integration_id":42}]}}]]).to_string());
+    let mut other = check(10, 100, "completed");
+    other["app"] = json!({"id":42,"slug":"external"});
+    let mut actions = check(20, 200, "in_progress");
+    actions["app"]["id"] = json!(15368);
+    case.checks = json!({"total_count":2,"check_runs":[other,actions]}).to_string();
+    case.status =
+        json!({"total_count":1,"statuses":[{"context":"Required","state":"pending"}]}).to_string();
+    let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
+    let (_, verdict) = status::verdict(&gh, &case.link()).expect("verdict");
+    assert!(
+        !verdict
+            .findings
+            .iter()
+            .any(|finding| ["checks_pending", "unknown_state"].contains(&finding.code.as_str())),
+        "{:?}",
+        verdict.findings
+    );
+    assert!(
+        !gh.calls()
+            .iter()
+            .any(|(call, _)| call.contains("actions/runs"))
+    );
+}
+
+#[test]
+fn snapshot_rerun_job_url_accepts_repository_case_variations() {
+    let jobs = json!({"total_count":1,"jobs":[{"name":"Required","check_run_url":"https://api.github.com/repos/TailRocks/Velnor-New/check-runs/20"}]});
+    let found = completed_rerun(Ok(jobs));
+    assert!(!found.contains(&"unknown_state".to_owned()), "{found:?}");
+}
+
+#[test]
+fn snapshot_multiple_app_pins_are_independently_required() {
+    let mut case = Case::recorded(2963);
+    case.rules = Ok(json!([[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required","integration_id":42},{"context":"Required","integration_id":43}]}}]]).to_string());
+    let mut first = check(10, 100, "completed");
+    first["app"] = json!({"id":42,"slug":"external"});
+    let mut second = check(20, 200, "in_progress");
+    second["app"] = json!({"id":43,"slug":"another"});
+    case.checks = json!({"total_count":2,"check_runs":[first,second]}).to_string();
+    case.status = json!({"total_count":0,"statuses":[]}).to_string();
+    let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
+    let (_, verdict) = status::verdict(&gh, &case.link()).expect("verdict");
+    assert!(
+        verdict
+            .findings
+            .iter()
+            .any(|finding| finding.code.as_str() == "checks_pending")
+    );
+}
+
+#[test]
+fn snapshot_pinned_app_with_missing_source_is_unknown() {
+    let mut case = Case::recorded(2963);
+    case.rules = Ok(json!([[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required","integration_id":42}]}}]]).to_string());
+    let mut other = check(10, 100, "completed");
+    other["app"] = json!({"slug":"external"});
+    case.checks = json!({"total_count":1,"check_runs":[other]}).to_string();
+    case.status = json!({"total_count":0,"statuses":[]}).to_string();
+    let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
+    let (_, verdict) = status::verdict(&gh, &case.link()).expect("verdict");
+    assert!(
+        verdict
+            .findings
+            .iter()
+            .any(|finding| finding.code.as_str() == "unknown_state")
+    );
+}

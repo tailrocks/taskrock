@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use super::sources::{Required, Rules, ScopedCheck};
 use super::workflows::ActionCheck;
 use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
@@ -17,13 +18,6 @@ const CODEX_BOT: &str = "chatgpt-codex-connector[bot]";
 const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 /// The start of the line that names the reviewer in the review of the manager.
 const REVIEWER: &str = "Reviewer:";
-
-/// What the branch rules of the base branch say.
-#[derive(Debug, Default)]
-pub(super) struct Rules {
-    pub required_checks: Vec<String>,
-    pub merge_queue: bool,
-}
 
 #[derive(Deserialize)]
 struct Pull {
@@ -82,6 +76,7 @@ struct Run {
 #[derive(Deserialize)]
 struct App {
     slug: Option<String>,
+    id: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +89,7 @@ pub(super) struct Checks {
     pub facts: Vec<CheckFact>,
     pub actions: Vec<ActionCheck>,
     pub unknown_apps: Vec<String>,
+    pub scoped: Vec<ScopedCheck>,
 }
 
 #[derive(Deserialize)]
@@ -119,11 +115,6 @@ struct Rule {
 struct Parameters {
     #[serde(default)]
     required_status_checks: Vec<Required>,
-}
-
-#[derive(Deserialize)]
-struct Required {
-    context: String,
 }
 
 /// A review or an issue comment.
@@ -228,6 +219,7 @@ pub(super) fn check_runs(
     let mut facts: Vec<(u64, CheckFact)> = Vec::new();
     let mut actions = Vec::new();
     let mut unknown_apps = Vec::new();
+    let mut scoped = Vec::new();
     for run in runs.check_runs {
         match run.app.as_ref().and_then(|app| app.slug.as_deref()) {
             Some("github-actions") => {
@@ -235,6 +227,7 @@ pub(super) fn check_runs(
                     name: run.name.clone(),
                     suite: run.check_suite.map(|suite| suite.id),
                     id: run.id,
+                    app_id: run.app.as_ref().and_then(|app| app.id),
                 });
             }
             None => unknown_apps.push(run.name.clone()),
@@ -245,6 +238,11 @@ pub(super) fn check_runs(
             name: run.name,
             conclusion: run.conclusion,
         };
+        scoped.push(ScopedCheck {
+            id: run.id,
+            app_id: run.app.and_then(|app| app.id),
+            fact: fact.clone(),
+        });
         match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
             Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
             Some(_) => {}
@@ -255,10 +253,10 @@ pub(super) fn check_runs(
         facts: facts.into_iter().map(|(_, fact)| fact).collect(),
         actions,
         unknown_apps,
+        scoped,
     })
 }
 
-/// Read 3: the combined commit status of the head commit.
 pub(super) fn statuses(
     gh: &dyn Gh,
     link: &PullLink,
@@ -307,15 +305,17 @@ pub(super) fn rules(gh: &dyn Gh, link: &PullLink, base: &str) -> Result<Rules, E
         }
         Err(error) => return Err(error),
     };
-    let mut found = Rules::default();
+    let mut found = Rules {
+        readable: true,
+        ..Rules::default()
+    };
     for rule in decode_all::<Rule>(values)? {
         match rule.kind.as_str() {
             "merge_queue" => found.merge_queue = true,
             "required_status_checks" => found.required_checks.extend(
                 rule.parameters
                     .into_iter()
-                    .flat_map(|p| p.required_status_checks)
-                    .map(|r| r.context),
+                    .flat_map(|p| p.required_status_checks),
             ),
             _ => {}
         }

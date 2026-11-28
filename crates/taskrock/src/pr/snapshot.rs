@@ -7,6 +7,7 @@ use crate::link::PullLink;
 
 mod graph;
 mod rest;
+mod sources;
 mod workflow_jobs;
 mod workflows;
 
@@ -122,28 +123,40 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = Vec::new();
     let runs = rest::check_runs(gh, link, &head, &mut problems);
-    let runs = settle(runs, "check runs", &mut problems);
+    let mut runs = settle(runs, "check runs", &mut problems);
     snapshot.checks = runs.facts;
     let statuses = rest::statuses(gh, link, &head, &mut problems);
     snapshot
         .checks
         .extend(settle(statuses, "commit statuses", &mut problems));
     let rules = settle(rest::rules(gh, link, &base), "branch rules", &mut problems);
-    snapshot.required_checks = rules.required_checks;
+    snapshot.required_checks = sources::names(&rules.required_checks);
+    sources::apply(
+        &mut snapshot.checks,
+        &runs.scoped,
+        &rules.required_checks,
+        &mut problems,
+    );
+    sources::actions(&mut runs.actions, &rules.required_checks);
+    let inspect_actions = !rules.readable || !snapshot.required_checks.is_empty();
     for name in &runs.unknown_apps {
-        if snapshot.required_checks.is_empty() || snapshot.required_checks.contains(name) {
+        if inspect_actions
+            && (snapshot.required_checks.is_empty() || snapshot.required_checks.contains(name))
+        {
             problems.push(format!("The check {name} has no identifiable app."));
         }
     }
-    workflows::read(
-        gh,
-        link,
-        &head,
-        &runs.actions,
-        &snapshot.required_checks,
-        &mut snapshot.checks,
-        &mut problems,
-    );
+    if inspect_actions {
+        workflows::read(
+            gh,
+            link,
+            &head,
+            &runs.actions,
+            &snapshot.required_checks,
+            &mut snapshot.checks,
+            &mut problems,
+        );
+    }
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));

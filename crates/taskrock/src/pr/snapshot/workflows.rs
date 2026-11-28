@@ -11,6 +11,7 @@ pub(super) struct ActionCheck {
     pub name: String,
     pub suite: Option<u64>,
     pub id: u64,
+    pub app_id: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +112,7 @@ pub(super) fn read(
             .filter(|check| {
                 check.suite == Some(run.check_suite_id)
                     && (required.is_empty() || required.contains(&check.name))
+                    && newer(run, &runs.workflow_runs).is_none()
             })
             .collect();
         if !matching.is_empty() {
@@ -152,16 +154,8 @@ fn evaluate(
             "A newer workflow run of {name} has no head branch."
         ));
     }
-    let newer = runs
-        .iter()
-        .filter(|run| {
-            run.workflow_id == old.workflow_id
-                && run.head_branch == old.head_branch
-                && run.event == old.event
-                && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
-        })
-        .max_by_key(|run| (run.created_at.as_str(), run.id));
-    if old.attempt > 1 && old.status != "completed" {
+    let newer = newer(old, runs);
+    if newer.is_none() && old.attempt > 1 && old.status != "completed" {
         checks.push(CheckFact {
             name: name.to_owned(),
             completed: false,
@@ -186,4 +180,15 @@ fn evaluate(
             }
         }
     }
+}
+
+fn newer<'a>(old: &Run, runs: &'a [Run]) -> Option<&'a Run> {
+    runs.iter()
+        .filter(|run| {
+            run.workflow_id == old.workflow_id
+                && run.head_branch == old.head_branch
+                && run.event == old.event
+                && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
+        })
+        .max_by_key(|run| (run.created_at.as_str(), run.id))
 }

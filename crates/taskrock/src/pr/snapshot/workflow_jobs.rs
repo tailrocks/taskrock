@@ -68,7 +68,11 @@ pub(super) fn check(
             .and_then(|job| job.check_run_url.as_deref())
             .filter(|url| url.starts_with("https://"))
             .and_then(|url| url.rsplit_once("/check-runs/"))
-            .filter(|(prefix, _)| prefix.ends_with(&format!("/repos/{}/{}", link.owner, link.repo)))
+            .filter(|(prefix, _)| {
+                prefix
+                    .to_ascii_lowercase()
+                    .ends_with(&format!("/repos/{}/{}", link.owner, link.repo).to_ascii_lowercase())
+            })
             .and_then(|(_, id)| id.parse::<u64>().ok());
         if matches.len() != 1 || id.is_none() || id != latest {
             problems.push(format!(
