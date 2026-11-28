@@ -208,6 +208,13 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
         return;
     }
     let old = matches[0];
+    if old.event == "workflow_dispatch" {
+        snapshot.problems.push(format!(
+            "The Actions check {} came from a manual workflow.",
+            check.name
+        ));
+        return;
+    }
     let Some(branch) = &old.head_branch else {
         snapshot
             .problems
@@ -215,13 +222,6 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
         return;
     };
     if branch != &snapshot.head_ref {
-        return;
-    }
-    if old.event == "workflow_dispatch" {
-        snapshot.problems.push(format!(
-            "The Actions check {} came from a manual workflow.",
-            check.name
-        ));
         return;
     }
     if old.event != "pull_request" && old.event != "pull_request_target" {

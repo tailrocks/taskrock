@@ -88,3 +88,61 @@ fn snapshot_manual_success_over_failed_pr_check_is_unknown() {
     let gh = fake(checks, true, empty_status(), Ok(workflows(runs)), false);
     assert!(codes(&gh).contains(&"unknown_state".to_owned()));
 }
+
+#[test]
+fn snapshot_manual_check_from_other_branch_is_unknown() {
+    let checks = vec![
+        check(10, 100, "github-actions", "failure"),
+        check(20, 200, "github-actions", "success"),
+    ];
+    let mut manual = run(20, 200, "workflow_dispatch", "completed");
+    manual["head_branch"] = json!("other");
+    let gh = fake(
+        checks,
+        true,
+        empty_status(),
+        Ok(workflows(vec![
+            run(10, 100, "pull_request", "completed"),
+            manual,
+        ])),
+        false,
+    );
+    assert!(codes(&gh).contains(&"unknown_state".to_owned()));
+}
+
+#[test]
+fn snapshot_duplicate_suite_mapping_is_unknown() {
+    let first = run(10, 100, "pull_request", "completed");
+    let second = run(20, 100, "pull_request", "completed");
+    let gh = scene(vec![first, second]);
+    assert!(codes(&gh).contains(&"unknown_state".to_owned()));
+}
+
+struct Partial<'a>(&'a FakeGh);
+impl crate::gh::Gh for Partial<'_> {
+    fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, crate::error::Error> {
+        let body = self.0.run(args, input)?;
+        if args.iter().any(|arg| arg.contains("/check-runs?")) {
+            let mut value: Value = serde_json::from_str(&body)
+                .map_err(|e| crate::error::Error::Json(e.to_string()))?;
+            value["total_count"] = json!(2);
+            Ok(value.to_string())
+        } else {
+            Ok(body)
+        }
+    }
+}
+
+#[test]
+fn snapshot_partial_short_check_response_is_unknown() {
+    let gh = scene(vec![run(10, 100, "pull_request", "completed")]);
+    let (_, verdict) = status::verdict(&Partial(&gh), &link()).expect("verdict");
+    assert!(
+        verdict
+            .findings
+            .iter()
+            .any(|finding| finding.code.as_str() == "unknown_state"),
+        "{:?}",
+        verdict.findings
+    );
+}
