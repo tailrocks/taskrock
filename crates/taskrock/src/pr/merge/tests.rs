@@ -96,7 +96,7 @@ impl Scene {
 
     fn check_runs(&self) -> String {
         let runs = if self.check_started {
-            json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "success"}])
+            json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "success", "app": {"slug": "other"}}])
         } else {
             json!([])
         };

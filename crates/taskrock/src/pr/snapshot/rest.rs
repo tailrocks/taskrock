@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use super::workflows::ActionCheck;
 use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
@@ -74,6 +75,25 @@ struct Run {
     name: String,
     status: String,
     conclusion: Option<String>,
+    app: Option<App>,
+    check_suite: Option<Suite>,
+}
+
+#[derive(Deserialize)]
+struct App {
+    slug: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Suite {
+    id: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Checks {
+    pub facts: Vec<CheckFact>,
+    pub actions: Vec<ActionCheck>,
+    pub unknown_apps: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -184,29 +204,42 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
     })
 }
 
-/// Read 2: the check runs of the head commit. The answer is an object.
 pub(super) fn check_runs(
     gh: &dyn Gh,
     link: &PullLink,
     head: &str,
     problems: &mut Vec<String>,
-) -> Result<Vec<CheckFact>, Error> {
+) -> Result<Checks, Error> {
     let path = format!(
         "{}/commits/{head}/check-runs?per_page={PAGE}",
         link.repo_path()
     );
     let runs: Runs = decode(get(gh, &path)?)?;
-    if runs.total_count > PAGE {
+    if runs.total_count > runs.check_runs.len() as u64 {
         problems.push(format!(
-            "The head commit has {} check runs and only {PAGE} were read.",
-            runs.total_count
+            "The head commit has {} check runs and only {} were read.",
+            runs.total_count,
+            runs.check_runs.len()
         ));
     }
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
     // second check suite, so a name can come back more than once. Only its newest run, the one
     // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
     let mut facts: Vec<(u64, CheckFact)> = Vec::new();
+    let mut actions = Vec::new();
+    let mut unknown_apps = Vec::new();
     for run in runs.check_runs {
+        match run.app.as_ref().and_then(|app| app.slug.as_deref()) {
+            Some("github-actions") => {
+                actions.push(ActionCheck {
+                    name: run.name.clone(),
+                    suite: run.check_suite.map(|suite| suite.id),
+                    id: run.id,
+                });
+            }
+            None => unknown_apps.push(run.name.clone()),
+            Some(_) => {}
+        }
         let fact = CheckFact {
             completed: run.status == "completed",
             name: run.name,
@@ -218,7 +251,11 @@ pub(super) fn check_runs(
             None => facts.push((run.id, fact)),
         }
     }
-    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
+    Ok(Checks {
+        facts: facts.into_iter().map(|(_, fact)| fact).collect(),
+        actions,
+        unknown_apps,
+    })
 }
 
 /// Read 3: the combined commit status of the head commit.
