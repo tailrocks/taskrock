@@ -75,6 +75,7 @@ pub(super) fn apply(
         let has_pinned_check = scoped.iter().any(|check| {
             check.fact.name == name && check.app_id.is_some_and(|id| pins.contains(&id))
         });
+        let multiple_pins = pins.len() > 1;
         for pin in pins {
             let latest = scoped
                 .iter()
@@ -82,7 +83,10 @@ pub(super) fn apply(
                 .max_by_key(|check| check.id);
             if let Some(check) = latest {
                 checks.push(check.fact.clone());
-            } else if has_pinned_check || !statuses.iter().any(|status| status.name == name) {
+            } else if multiple_pins
+                || has_pinned_check
+                || !statuses.iter().any(|status| status.name == name)
+            {
                 checks.push(CheckFact {
                     name: name.clone(),
                     completed: false,
