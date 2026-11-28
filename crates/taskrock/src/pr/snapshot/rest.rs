@@ -3,8 +3,6 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::sources::{Required, Rules, ScopedCheck};
-use super::workflows::ActionCheck;
 use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
@@ -18,6 +16,13 @@ const CODEX_BOT: &str = "chatgpt-codex-connector[bot]";
 const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 /// The start of the line that names the reviewer in the review of the manager.
 const REVIEWER: &str = "Reviewer:";
+
+/// What the branch rules of the base branch say.
+#[derive(Debug, Default)]
+pub(super) struct Rules {
+    pub required_checks: Vec<String>,
+    pub merge_queue: bool,
+}
 
 #[derive(Deserialize)]
 struct Pull {
@@ -69,26 +74,6 @@ struct Run {
     name: String,
     status: String,
     conclusion: Option<String>,
-    app: Option<App>,
-    check_suite: Option<Suite>,
-}
-
-#[derive(Deserialize)]
-struct App {
-    slug: Option<String>,
-    id: Option<u64>,
-}
-
-#[derive(Deserialize)]
-struct Suite {
-    id: u64,
-}
-
-#[derive(Default)]
-pub(super) struct Checks {
-    pub actions: Vec<ActionCheck>,
-    pub unknown_apps: Vec<String>,
-    pub scoped: Vec<ScopedCheck>,
 }
 
 #[derive(Deserialize)]
@@ -114,6 +99,11 @@ struct Rule {
 struct Parameters {
     #[serde(default)]
     required_status_checks: Vec<Required>,
+}
+
+#[derive(Deserialize)]
+struct Required {
+    context: String,
 }
 
 /// A review or an issue comment.
@@ -194,58 +184,44 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
     })
 }
 
+/// Read 2: the check runs of the head commit. The answer is an object.
 pub(super) fn check_runs(
     gh: &dyn Gh,
     link: &PullLink,
     head: &str,
     problems: &mut Vec<String>,
-) -> Result<Checks, Error> {
+) -> Result<Vec<CheckFact>, Error> {
     let path = format!(
         "{}/commits/{head}/check-runs?per_page={PAGE}",
         link.repo_path()
     );
     let runs: Runs = decode(get(gh, &path)?)?;
-    if runs.total_count > runs.check_runs.len() as u64 {
+    if runs.total_count > PAGE {
         problems.push(format!(
-            "The head commit has {} check runs and only {} were read.",
-            runs.total_count,
-            runs.check_runs.len()
+            "The head commit has {} check runs and only {PAGE} were read.",
+            runs.total_count
         ));
     }
-    let mut actions = Vec::new();
-    let mut unknown_apps = Vec::new();
-    let mut scoped = Vec::new();
+    // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
+    // second check suite, so a name can come back more than once. Only its newest run, the one
+    // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
+    let mut facts: Vec<(u64, CheckFact)> = Vec::new();
     for run in runs.check_runs {
-        match run.app.as_ref().and_then(|app| app.slug.as_deref()) {
-            Some("github-actions") => {
-                actions.push(ActionCheck {
-                    name: run.name.clone(),
-                    suite: run.check_suite.map(|suite| suite.id),
-                    id: run.id,
-                    app_id: run.app.as_ref().and_then(|app| app.id),
-                });
-            }
-            None => unknown_apps.push(run.name.clone()),
-            Some(_) => {}
-        }
         let fact = CheckFact {
             completed: run.status == "completed",
             name: run.name,
             conclusion: run.conclusion,
         };
-        scoped.push(ScopedCheck {
-            id: run.id,
-            app_id: run.app.and_then(|app| app.id),
-            fact: fact.clone(),
-        });
+        match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
+            Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
+            Some(_) => {}
+            None => facts.push((run.id, fact)),
+        }
     }
-    Ok(Checks {
-        actions,
-        unknown_apps,
-        scoped,
-    })
+    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
 }
 
+/// Read 3: the combined commit status of the head commit.
 pub(super) fn statuses(
     gh: &dyn Gh,
     link: &PullLink,
@@ -294,17 +270,15 @@ pub(super) fn rules(gh: &dyn Gh, link: &PullLink, base: &str) -> Result<Rules, E
         }
         Err(error) => return Err(error),
     };
-    let mut found = Rules {
-        readable: true,
-        ..Rules::default()
-    };
+    let mut found = Rules::default();
     for rule in decode_all::<Rule>(values)? {
         match rule.kind.as_str() {
             "merge_queue" => found.merge_queue = true,
             "required_status_checks" => found.required_checks.extend(
                 rule.parameters
                     .into_iter()
-                    .flat_map(|p| p.required_status_checks),
+                    .flat_map(|p| p.required_status_checks)
+                    .map(|r| r.context),
             ),
             _ => {}
         }

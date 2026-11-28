@@ -7,9 +7,6 @@ use crate::link::PullLink;
 
 mod graph;
 mod rest;
-mod sources;
-mod workflow_jobs;
-mod workflows;
 
 #[cfg(test)]
 pub(crate) mod case_tests;
@@ -19,8 +16,6 @@ mod facts_tests;
 mod tests;
 #[cfg(test)]
 mod verdict_tests;
-#[cfg(test)]
-mod workflow_tests;
 
 /// Where a pull request is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,42 +118,13 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = Vec::new();
     let runs = rest::check_runs(gh, link, &head, &mut problems);
-    let mut runs = settle(runs, "check runs", &mut problems);
+    snapshot.checks = settle(runs, "check runs", &mut problems);
     let statuses = rest::statuses(gh, link, &head, &mut problems);
-    let statuses = settle(statuses, "commit statuses", &mut problems);
+    snapshot
+        .checks
+        .extend(settle(statuses, "commit statuses", &mut problems));
     let rules = settle(rest::rules(gh, link, &base), "branch rules", &mut problems);
-    snapshot.required_checks = sources::names(&rules.required_checks);
-    sources::actions(&mut runs.actions, &rules.required_checks);
-    let inspect_actions = !rules.readable || !snapshot.required_checks.is_empty();
-    let mut workflow_facts = Vec::new();
-    for name in &runs.unknown_apps {
-        if inspect_actions
-            && (snapshot.required_checks.is_empty() || snapshot.required_checks.contains(name))
-        {
-            problems.push(format!("The check {name} has no identifiable app."));
-        }
-    }
-    if inspect_actions {
-        workflows::read(
-            gh,
-            link,
-            &head,
-            &mut runs,
-            &snapshot.required_checks,
-            &mut workflow_facts,
-            &mut problems,
-        );
-    }
-    snapshot.checks.extend(sources::facts(&runs.scoped));
-    sources::apply(
-        &mut snapshot.checks,
-        &runs.scoped,
-        &rules.required_checks,
-        &statuses,
-        &mut problems,
-    );
-    snapshot.checks.extend(statuses);
-    snapshot.checks.extend(workflow_facts);
+    snapshot.required_checks = rules.required_checks;
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));

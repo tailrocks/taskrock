@@ -53,19 +53,10 @@ impl Case {
     /// A `FakeGh` with these replies. A longer path comes before a shorter one.
     pub(crate) fn gh(&self) -> FakeGh {
         let n = self.number;
-        let mut checks: serde_json::Value =
-            serde_json::from_str(&self.checks).expect("checks JSON");
-        if let Some(runs) = checks["check_runs"].as_array_mut() {
-            for run in runs {
-                if run.get("app").is_none() {
-                    run["app"] = json!({"slug": "other"});
-                }
-            }
-        }
         let gh = FakeGh::new()
             .ok(&format!("pulls/{n}/reviews"), &self.reviews)
             .ok(&format!("issues/{n}/comments"), &self.comments)
-            .ok("check-runs", &checks.to_string())
+            .ok("check-runs", &self.checks)
             .ok("/status", &self.status);
         let gh = match &self.rules {
             Ok(rules) => gh.ok("rules/branches", rules),
