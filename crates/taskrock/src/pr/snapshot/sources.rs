@@ -46,6 +46,7 @@ pub(super) fn apply(
     checks: &mut Vec<CheckFact>,
     scoped: &[ScopedCheck],
     required: &[Required],
+    statuses: &[CheckFact],
     problems: &mut Vec<String>,
 ) {
     for name in names(required) {
@@ -71,19 +72,38 @@ pub(super) fn apply(
         if !rules.iter().any(|rule| rule.integration_id.is_none()) {
             checks.retain(|check| check.name != name);
         }
+        let has_pinned_check = scoped.iter().any(|check| {
+            check.fact.name == name && check.app_id.is_some_and(|id| pins.contains(&id))
+        });
         for pin in pins {
             let latest = scoped
                 .iter()
                 .filter(|check| check.fact.name == name && check.app_id == Some(pin))
                 .max_by_key(|check| check.id);
-            checks.push(latest.map_or_else(
-                || CheckFact {
+            if let Some(check) = latest {
+                checks.push(check.fact.clone());
+            } else if has_pinned_check || !statuses.iter().any(|status| status.name == name) {
+                checks.push(CheckFact {
                     name: name.clone(),
                     completed: false,
                     conclusion: None,
-                },
-                |check| check.fact.clone(),
-            ));
+                });
+            }
         }
     }
+}
+
+pub(super) fn facts(scoped: &[ScopedCheck]) -> Vec<CheckFact> {
+    let mut latest: Vec<&ScopedCheck> = Vec::new();
+    for check in scoped {
+        match latest
+            .iter_mut()
+            .find(|seen| seen.fact.name == check.fact.name)
+        {
+            Some(slot) if slot.id < check.id => *slot = check,
+            Some(_) => {}
+            None => latest.push(check),
+        }
+    }
+    latest.into_iter().map(|check| check.fact.clone()).collect()
 }

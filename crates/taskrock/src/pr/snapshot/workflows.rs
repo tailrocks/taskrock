@@ -37,11 +37,12 @@ pub(super) fn read(
     gh: &dyn Gh,
     link: &PullLink,
     head: &str,
-    actions: &[ActionCheck],
+    checks_read: &mut super::rest::Checks,
     required: &[String],
     checks: &mut Vec<CheckFact>,
     problems: &mut Vec<String>,
 ) {
+    let actions = &checks_read.actions;
     let relevant: Vec<_> = actions
         .iter()
         .filter(|check| required.is_empty() || required.contains(&check.name))
@@ -73,25 +74,13 @@ pub(super) fn read(
         ));
         return;
     }
-    for check in &relevant {
-        let name = &check.name;
-        let mut workflows = Vec::new();
-        for check in relevant.iter().filter(|check| check.name == *name) {
-            if let Some(run) = runs
-                .workflow_runs
-                .iter()
-                .find(|run| Some(run.check_suite_id) == check.suite)
-                && !workflows.contains(&run.workflow_id)
-            {
-                workflows.push(run.workflow_id);
-            }
-        }
-        if workflows.len() > 1 {
-            problems.push(format!(
-                "The Actions check {name} maps to multiple workflows."
-            ));
-        }
-    }
+    discard_superseded(
+        &relevant,
+        actions,
+        &runs.workflow_runs,
+        &mut checks_read.scoped,
+    );
+    check_ambiguity(&relevant, &runs.workflow_runs, problems);
     for check in relevant {
         evaluate(
             &check.name,
@@ -117,6 +106,49 @@ pub(super) fn read(
             .collect();
         if !matching.is_empty() {
             super::workflow_jobs::check(gh, link, run.id, run.attempt, &matching, problems);
+        }
+    }
+}
+
+fn check_ambiguity(relevant: &[&ActionCheck], runs: &[Run], problems: &mut Vec<String>) {
+    for check in relevant {
+        let name = &check.name;
+        let mut workflows = Vec::new();
+        for check in relevant.iter().filter(|check| check.name == *name) {
+            if let Some(run) = runs
+                .iter()
+                .find(|run| Some(run.check_suite_id) == check.suite)
+                && !workflows.contains(&run.workflow_id)
+            {
+                workflows.push(run.workflow_id);
+            }
+        }
+        if workflows.len() > 1 {
+            problems.push(format!(
+                "The Actions check {name} maps to multiple workflows."
+            ));
+        }
+    }
+}
+
+fn discard_superseded(
+    relevant: &[&ActionCheck],
+    actions: &[ActionCheck],
+    runs: &[Run],
+    scoped: &mut Vec<super::sources::ScopedCheck>,
+) {
+    for check in relevant {
+        if let Some(old) = runs
+            .iter()
+            .find(|run| Some(run.check_suite_id) == check.suite)
+            && let Some(current) = newer(old, runs)
+            && actions.iter().any(|candidate| {
+                candidate.name == check.name
+                    && candidate.app_id == check.app_id
+                    && candidate.suite == Some(current.check_suite_id)
+            })
+        {
+            scoped.retain(|candidate| candidate.id != check.id);
         }
     }
 }

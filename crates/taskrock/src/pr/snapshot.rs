@@ -124,21 +124,13 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let mut problems = Vec::new();
     let runs = rest::check_runs(gh, link, &head, &mut problems);
     let mut runs = settle(runs, "check runs", &mut problems);
-    snapshot.checks = runs.facts;
     let statuses = rest::statuses(gh, link, &head, &mut problems);
-    snapshot
-        .checks
-        .extend(settle(statuses, "commit statuses", &mut problems));
+    let statuses = settle(statuses, "commit statuses", &mut problems);
     let rules = settle(rest::rules(gh, link, &base), "branch rules", &mut problems);
     snapshot.required_checks = sources::names(&rules.required_checks);
-    sources::apply(
-        &mut snapshot.checks,
-        &runs.scoped,
-        &rules.required_checks,
-        &mut problems,
-    );
     sources::actions(&mut runs.actions, &rules.required_checks);
     let inspect_actions = !rules.readable || !snapshot.required_checks.is_empty();
+    let mut workflow_facts = Vec::new();
     for name in &runs.unknown_apps {
         if inspect_actions
             && (snapshot.required_checks.is_empty() || snapshot.required_checks.contains(name))
@@ -151,12 +143,22 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
             gh,
             link,
             &head,
-            &runs.actions,
+            &mut runs,
             &snapshot.required_checks,
-            &mut snapshot.checks,
+            &mut workflow_facts,
             &mut problems,
         );
     }
+    snapshot.checks.extend(sources::facts(&runs.scoped));
+    sources::apply(
+        &mut snapshot.checks,
+        &runs.scoped,
+        &rules.required_checks,
+        &statuses,
+        &mut problems,
+    );
+    snapshot.checks.extend(statuses);
+    snapshot.checks.extend(workflow_facts);
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));

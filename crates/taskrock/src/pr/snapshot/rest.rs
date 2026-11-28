@@ -86,7 +86,6 @@ struct Suite {
 
 #[derive(Default)]
 pub(super) struct Checks {
-    pub facts: Vec<CheckFact>,
     pub actions: Vec<ActionCheck>,
     pub unknown_apps: Vec<String>,
     pub scoped: Vec<ScopedCheck>,
@@ -213,10 +212,6 @@ pub(super) fn check_runs(
             runs.check_runs.len()
         ));
     }
-    // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
-    // second check suite, so a name can come back more than once. Only its newest run, the one
-    // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
-    let mut facts: Vec<(u64, CheckFact)> = Vec::new();
     let mut actions = Vec::new();
     let mut unknown_apps = Vec::new();
     let mut scoped = Vec::new();
@@ -243,14 +238,8 @@ pub(super) fn check_runs(
             app_id: run.app.and_then(|app| app.id),
             fact: fact.clone(),
         });
-        match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
-            Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
-            Some(_) => {}
-            None => facts.push((run.id, fact)),
-        }
     }
     Ok(Checks {
-        facts: facts.into_iter().map(|(_, fact)| fact).collect(),
         actions,
         unknown_apps,
         scoped,

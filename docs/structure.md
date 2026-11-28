@@ -84,6 +84,7 @@ There are three kinds of tests.
   - `src/pr/snapshot/case_tests.rs`
   - `src/pr/snapshot/facts_tests.rs`
   - `src/pr/snapshot/workflow_tests.rs`
+  - `src/pr/snapshot/workflow_tests/review_tests.rs`
   - `src/pr/snapshot/verdict_tests.rs`
   - `src/ready/loose_tests.rs`
   - `src/ready/problems_tests.rs`

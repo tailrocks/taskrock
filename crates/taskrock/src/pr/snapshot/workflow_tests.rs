@@ -241,6 +241,7 @@ fn snapshot_completed_rerun_matches_attempt_job_check_url() {
     for jobs in [
         json!({"total_count":0,"jobs":[]}),
         json!({"total_count":101,"jobs":[]}),
+        json!({"total_count":101,"jobs":[{"name":"Required","check_run_url":"https://api.github.com/repos/tailrocks/velnor-new/check-runs/20"}]}),
         json!({"total_count":1,"jobs":[{"name":"Required","check_run_url":"bad"}]}),
         json!({"total_count":1,"jobs":[{"name":"Required","check_run_url":"https://api.github.com/repos/tailrocks/velnor-new/check-runs/10"}]}),
         json!({"total_count":2,"jobs":[{"name":"Required","check_run_url":"https://api.github.com/repos/tailrocks/velnor-new/check-runs/20"},{"name":"Required","check_run_url":"https://api.github.com/repos/tailrocks/velnor-new/check-runs/20"}]}),
@@ -292,7 +293,7 @@ fn snapshot_readable_empty_rules_do_not_infer_optional_workflows() {
 }
 
 #[test]
-fn snapshot_pinned_app_excludes_other_apps_and_statuses() {
+fn snapshot_pinned_app_excludes_other_apps_but_keeps_statuses() {
     let mut case = Case::recorded(2963);
     case.rules = Ok(json!([[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required","integration_id":42}]}}]]).to_string());
     let mut other = check(10, 100, "completed");
@@ -305,10 +306,10 @@ fn snapshot_pinned_app_excludes_other_apps_and_statuses() {
     let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
     let (_, verdict) = status::verdict(&gh, &case.link()).expect("verdict");
     assert!(
-        !verdict
+        verdict
             .findings
             .iter()
-            .any(|finding| ["checks_pending", "unknown_state"].contains(&finding.code.as_str())),
+            .any(|finding| finding.code.as_str() == "checks_pending"),
         "{:?}",
         verdict.findings
     );
@@ -363,3 +364,5 @@ fn snapshot_pinned_app_with_missing_source_is_unknown() {
             .any(|finding| finding.code.as_str() == "unknown_state")
     );
 }
+
+mod review_tests;
