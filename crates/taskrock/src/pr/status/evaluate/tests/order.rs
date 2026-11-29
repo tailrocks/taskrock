@@ -21,7 +21,6 @@ fn evaluate_orders_blockers_before_waits_each_in_code_order() {
             "base_not_default",
             "draft",
             "mergeability_pending",
-            "checks_pending",
             "queued"
         ]
     );

@@ -122,6 +122,26 @@ fn evaluate_check_failed_for_a_conclusion_that_is_not_passing() {
 }
 
 #[test]
+fn evaluate_draft_defers_required_check_failures_until_ready() {
+    let mut draft = ready();
+    draft.draft = true;
+    draft.checks = vec![check("Required", Some("failure"))];
+    let draft_verdict = judge(&draft);
+    assert_eq!(codes(&draft_verdict), ["draft"]);
+    assert_eq!(draft_verdict.next, "mark the pull request ready for review");
+    assert!(
+        draft_verdict.findings[0]
+            .detail
+            .contains("Required checks are evaluated after it is marked ready")
+    );
+
+    draft.draft = false;
+    let ready_verdict = judge(&draft);
+    assert_eq!(codes(&ready_verdict), ["check_failed"]);
+    assert_eq!(ready_verdict.findings[0].items, ["Required"]);
+}
+
+#[test]
 fn evaluate_with_no_required_names_every_check_counts() {
     let mut snapshot = ready();
     snapshot.required_checks.clear();

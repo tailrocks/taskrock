@@ -150,7 +150,7 @@ fn merge_does_not_call_a_server_error_a_refusal() {
 #[test]
 fn merge_waits_while_no_check_has_started_and_writes_nothing() {
     let gh = Scene {
-        check_started: false,
+        check_failed: None,
         ..Scene::ready()
     }
     .gh();
@@ -158,5 +158,21 @@ fn merge_waits_while_no_check_has_started_and_writes_nothing() {
     assert_eq!(done.code, 10);
     assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
     assert!(done.lines[0].contains("checks_pending"), "{:?}", done.lines);
+    nothing(&gh);
+}
+
+#[test]
+fn merge_of_a_draft_with_a_failed_check_writes_nothing() {
+    let gh = Scene {
+        draft: true,
+        check_failed: Some(true),
+        ..Scene::ready()
+    }
+    .gh();
+    let done = run(&gh).expect("draft is not ready");
+    assert_eq!(done.code, 20);
+    assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
+    assert!(done.lines[0].contains("draft"), "{:?}", done.lines);
+    assert!(done.lines[0].contains("mark the pull request ready for review"));
     nothing(&gh);
 }
