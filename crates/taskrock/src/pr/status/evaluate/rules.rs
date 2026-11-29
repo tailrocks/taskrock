@@ -68,6 +68,9 @@ pub(super) fn mergeability(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
 /// The required checks, or every check when no required check can be read. With none
 /// readable and no check on the head, CI has not started: a wait.
 pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
+    if snapshot.draft {
+        return;
+    }
     if snapshot.required_checks.is_empty() && snapshot.checks.is_empty() {
         out.push(Finding::new(
             Code::ChecksPending,
@@ -138,7 +141,7 @@ pub(super) fn draft(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
     if snapshot.draft {
         out.push(Finding::new(
             Code::Draft,
-            "The pull request is a draft.",
+            "The pull request is a draft. Required checks are evaluated after it is marked ready.",
             "mark the pull request ready for review",
         ));
     }

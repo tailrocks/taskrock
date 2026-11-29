@@ -22,7 +22,6 @@ pub(super) fn link() -> PullLink {
     }
 }
 
-/// What the pull request is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Open,
@@ -31,17 +30,15 @@ pub(super) enum Kind {
     MergedFork,
 }
 
-/// What the reads of the pull request find. `ready()` finds nothing to wait for.
 #[derive(Clone)]
 pub(super) struct Scene {
     pub queue: bool,
     pub kind: Kind,
-    /// The base branch of the pull request: where the merge lands.
+    pub draft: bool,
     pub base: &'static str,
     pub passed: bool,
     pub codex_head: Option<&'static str>,
-    /// A check run on the head. Without one, CI has not started.
-    pub check_started: bool,
+    pub check_failed: Option<bool>,
 }
 
 impl Scene {
@@ -49,10 +46,11 @@ impl Scene {
         Self {
             queue: false,
             kind: Kind::Open,
+            draft: false,
             base: "main",
             passed: true,
             codex_head: None,
-            check_started: true,
+            check_failed: Some(false),
         }
     }
 
@@ -64,7 +62,7 @@ impl Scene {
         } else {
             "tailrocks/taskrock"
         };
-        json!({"number": 5, "node_id": "PR_5", "merged": merged,
+        json!({"number": 5, "node_id": "PR_5", "merged": merged, "draft": self.draft,
             "state": if merged { "closed" } else { "open" },
             "merge_commit_sha": "c0ffee0123456789c0ffee0123456789c0ffee01",
             "body": "Closes #5", "mergeable": true, "mergeable_state": "clean",
@@ -95,15 +93,18 @@ impl Scene {
     }
 
     fn check_runs(&self) -> String {
-        let runs = if self.check_started {
-            json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "success"}])
-        } else {
-            json!([])
+        let runs = match self.check_failed {
+            None => json!([]),
+            Some(false) => {
+                json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "success"}])
+            }
+            Some(true) => {
+                json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "failure"}])
+            }
         };
         json!({"total_count": runs.as_array().map_or(0, Vec::len), "check_runs": runs}).to_string()
     }
 
-    /// Every read of one snapshot, then no reply for any write.
     pub(super) fn gh(&self) -> FakeGh {
         let queue = self.queue.then(|| json!({"id": "MQ"}));
         let graph = json!({"data": {"repository": {"mergeQueue": queue, "pullRequest": {
@@ -121,7 +122,6 @@ impl Scene {
     }
 }
 
-/// The writes a run made, in order: `<METHOD> <path> <body>`, or `graphql <variables>`.
 pub(super) fn writes(gh: &FakeGh) -> Vec<String> {
     gh.calls()
         .into_iter()
