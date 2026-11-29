@@ -205,4 +205,39 @@ fn snapshot_fork_pr_matches_its_head_repository() {
     let gh = scene(vec![old, newer]);
     let (_, verdict) = status::verdict(&ForkPull(&gh), &link()).expect("verdict");
     assert_eq!(verdict.state, State::Waiting);
+    assert!(
+        verdict
+            .findings
+            .iter()
+            .any(|f| f.code.as_str() == "checks_pending")
+    );
+    assert!(
+        !verdict
+            .findings
+            .iter()
+            .any(|f| f.code.as_str() == "unknown_state")
+    );
+}
+
+#[test]
+fn snapshot_missing_repository_on_completed_or_emitted_run_keeps_baseline() {
+    for (status, emitted) in [("completed", false), ("in_progress", true)] {
+        let mut newer = run(20, 200, "pull_request", status);
+        newer["head_repository"] = Value::Null;
+        let mut checks = vec![check(40, 100, "github-actions", "success")];
+        if emitted {
+            checks.push(check(20, 200, "github-actions", "success"));
+        }
+        let gh = fake(
+            checks,
+            true,
+            empty_status(),
+            Ok(workflows(vec![
+                run(10, 100, "pull_request", "completed"),
+                newer,
+            ])),
+            false,
+        );
+        assert_eq!(state(&gh), State::Ready, "{status}, emitted={emitted}");
+    }
 }

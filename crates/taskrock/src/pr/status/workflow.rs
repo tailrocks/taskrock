@@ -267,6 +267,8 @@ fn assess_newer(
             && run.workflow_id == old.workflow_id
             && run.event == old.event
             && run.head_branch.as_ref().is_none_or(|value| value == branch)
+            && run.status != "completed"
+            && !has_check(check, checks, run)
             && run
                 .head_repository
                 .as_ref()
@@ -299,15 +301,7 @@ fn assess_newer(
             && same_repo(run, repo)
             && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
             && run.status != "completed"
-            && !checks.iter().any(|found| {
-                found.name == check.name
-                    && found
-                        .suite
-                        .as_ref()
-                        .is_some_and(|suite| suite.id == run.check_suite_id)
-                    && found.app.as_ref().and_then(|app| app.slug.as_deref())
-                        == Some("github-actions")
-            })
+            && !has_check(check, checks, run)
     }) {
         snapshot.checks.push(CheckFact {
             name: check.name.clone(),
@@ -322,4 +316,15 @@ fn same_repo(run: &Run, repo: &str) -> bool {
         .as_ref()
         .and_then(|r| r.full_name.as_deref())
         .is_some_and(|name| name.eq_ignore_ascii_case(repo))
+}
+
+fn has_check(check: &Check, checks: &[Check], run: &Run) -> bool {
+    checks.iter().any(|found| {
+        found.name == check.name
+            && found
+                .suite
+                .as_ref()
+                .is_some_and(|suite| suite.id == run.check_suite_id)
+            && found.app.as_ref().and_then(|app| app.slug.as_deref()) == Some("github-actions")
+    })
 }
