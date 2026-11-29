@@ -214,6 +214,16 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
         return;
     }
     let old = matches[0];
+    if old.event == "workflow_dispatch" {
+        snapshot.problems.push(format!(
+            "The Actions check {} came from a manual workflow.",
+            check.name
+        ));
+        return;
+    }
+    if old.event != "pull_request" && old.event != "pull_request_target" {
+        return;
+    }
     let Some(repo) = snapshot.head_repo.as_deref() else {
         snapshot
             .problems
@@ -227,13 +237,6 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
         ));
         return;
     }
-    if old.event == "workflow_dispatch" {
-        snapshot.problems.push(format!(
-            "The Actions check {} came from a manual workflow.",
-            check.name
-        ));
-        return;
-    }
     let Some(branch) = &old.head_branch else {
         snapshot
             .problems
@@ -241,9 +244,6 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
         return;
     };
     if branch != &snapshot.head_ref {
-        return;
-    }
-    if old.event != "pull_request" && old.event != "pull_request_target" {
         return;
     }
     assess_newer(check, checks, runs, snapshot, old);
@@ -262,47 +262,36 @@ fn assess_newer(
     let Some(repo) = snapshot.head_repo.as_deref() else {
         return;
     };
-    if runs.iter().any(|run| {
+    let mut candidates = runs.iter().filter(|run| {
         run.head_sha == snapshot.head_sha
             && run.workflow_id == old.workflow_id
             && run.event == old.event
-            && run.head_branch.as_ref().is_none_or(|value| value == branch)
+            && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
             && run.status != "completed"
             && !has_check(check, checks, run)
+    });
+    if candidates.clone().any(|run| {
+        run.head_branch.as_ref().is_none_or(|value| value == branch)
             && run
                 .head_repository
                 .as_ref()
                 .and_then(|r| r.full_name.as_deref())
                 .is_none()
-            && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
     }) {
         snapshot.problems.push(format!(
             "A newer workflow of {} has no head repository.",
             check.name
         ));
     }
-    if runs.iter().any(|run| {
-        run.head_sha == snapshot.head_sha
-            && run.workflow_id == old.workflow_id
-            && run.event == old.event
-            && run.head_branch.is_none()
-            && same_repo(run, repo)
-            && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
-    }) {
+    if candidates
+        .clone()
+        .any(|run| run.head_branch.is_none() && same_repo(run, repo))
+    {
         snapshot
             .problems
             .push(format!("A newer workflow of {} has no branch.", check.name));
     }
-    if runs.iter().any(|run| {
-        run.head_sha == snapshot.head_sha
-            && run.workflow_id == old.workflow_id
-            && run.event == old.event
-            && run.head_branch.as_ref() == Some(branch)
-            && same_repo(run, repo)
-            && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
-            && run.status != "completed"
-            && !has_check(check, checks, run)
-    }) {
+    if candidates.any(|run| run.head_branch.as_ref() == Some(branch) && same_repo(run, repo)) {
         snapshot.checks.push(CheckFact {
             name: check.name.clone(),
             completed: false,

@@ -241,3 +241,36 @@ fn snapshot_missing_repository_on_completed_or_emitted_run_keeps_baseline() {
         assert_eq!(state(&gh), State::Ready, "{status}, emitted={emitted}");
     }
 }
+
+#[test]
+fn snapshot_missing_branch_on_completed_or_emitted_run_keeps_baseline() {
+    for (status, emitted) in [("completed", false), ("in_progress", true)] {
+        let mut newer = run(20, 200, "pull_request", status);
+        newer["head_branch"] = Value::Null;
+        let mut checks = vec![check(40, 100, "github-actions", "success")];
+        if emitted {
+            checks.push(check(20, 200, "github-actions", "success"));
+        }
+        let gh = fake(
+            checks,
+            true,
+            empty_status(),
+            Ok(workflows(vec![
+                run(10, 100, "pull_request", "completed"),
+                newer,
+            ])),
+            false,
+        );
+        assert_eq!(state(&gh), State::Ready, "{status}, emitted={emitted}");
+    }
+}
+
+#[test]
+fn snapshot_other_event_missing_repository_or_branch_keeps_baseline() {
+    for field in ["head_repository", "head_branch"] {
+        let mut old = run(10, 100, "push", "completed");
+        old[field] = Value::Null;
+        let gh = scene(vec![old]);
+        assert_eq!(state(&gh), State::Ready, "{field}");
+    }
+}
