@@ -78,9 +78,15 @@ struct Run {
     check_suite_id: u64,
     head_sha: String,
     head_branch: Option<String>,
+    head_repository: Option<Repository>,
     event: String,
     status: String,
     created_at: String,
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    full_name: Option<String>,
 }
 
 fn required_app(rules: &str, name: &str, id: Option<u64>) -> Option<bool> {
@@ -208,6 +214,19 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
         return;
     }
     let old = matches[0];
+    let Some(repo) = snapshot.head_repo.as_deref() else {
+        snapshot
+            .problems
+            .push("The pull request head has no repository.".into());
+        return;
+    };
+    if !same_repo(old, repo) {
+        snapshot.problems.push(format!(
+            "The workflow of {} has no matching head repository.",
+            check.name
+        ));
+        return;
+    }
     if old.event == "workflow_dispatch" {
         snapshot.problems.push(format!(
             "The Actions check {} came from a manual workflow.",
@@ -227,11 +246,45 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
     if old.event != "pull_request" && old.event != "pull_request_target" {
         return;
     }
+    assess_newer(check, checks, runs, snapshot, old);
+}
+
+fn assess_newer(
+    check: &Check,
+    checks: &[Check],
+    runs: &[Run],
+    snapshot: &mut PullSnapshot,
+    old: &Run,
+) {
+    let Some(branch) = &old.head_branch else {
+        return;
+    };
+    let Some(repo) = snapshot.head_repo.as_deref() else {
+        return;
+    };
+    if runs.iter().any(|run| {
+        run.head_sha == snapshot.head_sha
+            && run.workflow_id == old.workflow_id
+            && run.event == old.event
+            && run.head_branch.as_ref().is_none_or(|value| value == branch)
+            && run
+                .head_repository
+                .as_ref()
+                .and_then(|r| r.full_name.as_deref())
+                .is_none()
+            && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
+    }) {
+        snapshot.problems.push(format!(
+            "A newer workflow of {} has no head repository.",
+            check.name
+        ));
+    }
     if runs.iter().any(|run| {
         run.head_sha == snapshot.head_sha
             && run.workflow_id == old.workflow_id
             && run.event == old.event
             && run.head_branch.is_none()
+            && same_repo(run, repo)
             && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
     }) {
         snapshot
@@ -243,6 +296,7 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
             && run.workflow_id == old.workflow_id
             && run.event == old.event
             && run.head_branch.as_ref() == Some(branch)
+            && same_repo(run, repo)
             && (run.created_at.as_str(), run.id) > (old.created_at.as_str(), old.id)
             && run.status != "completed"
             && !checks.iter().any(|found| {
@@ -261,4 +315,11 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
             conclusion: None,
         });
     }
+}
+
+fn same_repo(run: &Run, repo: &str) -> bool {
+    run.head_repository
+        .as_ref()
+        .and_then(|r| r.full_name.as_deref())
+        .is_some_and(|name| name.eq_ignore_ascii_case(repo))
 }

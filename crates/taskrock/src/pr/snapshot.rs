@@ -89,6 +89,7 @@ pub struct PullSnapshot {
     pub body: String,
     pub base_ref: String,
     pub head_ref: String,
+    pub head_repo: Option<String>,
     pub head_sha: String,
     pub default_branch: String,
     pub cross_repository: bool,

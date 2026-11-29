@@ -146,3 +146,63 @@ fn snapshot_partial_short_check_response_is_unknown() {
         verdict.findings
     );
 }
+
+#[test]
+fn snapshot_other_fork_does_not_block_even_without_branch() {
+    for branch in [json!("feature"), Value::Null] {
+        let mut newer = run(20, 200, "pull_request", "in_progress");
+        newer["head_repository"]["full_name"] = json!("another/fork");
+        newer["head_branch"] = branch;
+        let gh = scene(vec![run(10, 100, "pull_request", "completed"), newer]);
+        assert_eq!(state(&gh), State::Ready);
+    }
+}
+
+#[test]
+fn snapshot_missing_lineage_repository_is_unknown() {
+    for missing_old in [true, false] {
+        let mut old = run(10, 100, "pull_request", "completed");
+        let mut newer = run(20, 200, "pull_request", "in_progress");
+        if missing_old {
+            old["head_repository"] = Value::Null;
+        } else {
+            newer["head_repository"] = Value::Null;
+        }
+        let gh = scene(vec![old, newer]);
+        assert!(codes(&gh).contains(&"unknown_state".to_owned()));
+    }
+}
+
+#[test]
+fn snapshot_repository_names_match_case_insensitively() {
+    let mut newer = run(20, 200, "pull_request", "in_progress");
+    newer["head_repository"]["full_name"] = json!("Tailrocks/Taskrock");
+    let gh = scene(vec![run(10, 100, "pull_request", "completed"), newer]);
+    assert_eq!(state(&gh), State::Waiting);
+}
+
+struct ForkPull<'a>(&'a FakeGh);
+impl crate::gh::Gh for ForkPull<'_> {
+    fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, crate::error::Error> {
+        let body = self.0.run(args, input)?;
+        if args.iter().any(|arg| arg.ends_with("/pulls/5")) {
+            let mut value: Value = serde_json::from_str(&body)
+                .map_err(|e| crate::error::Error::Json(e.to_string()))?;
+            value["head"]["repo"]["full_name"] = json!("author/fork");
+            Ok(value.to_string())
+        } else {
+            Ok(body)
+        }
+    }
+}
+
+#[test]
+fn snapshot_fork_pr_matches_its_head_repository() {
+    let mut old = run(10, 100, "pull_request", "completed");
+    old["head_repository"]["full_name"] = json!("author/fork");
+    let mut newer = run(20, 200, "pull_request", "in_progress");
+    newer["head_repository"]["full_name"] = json!("author/fork");
+    let gh = scene(vec![old, newer]);
+    let (_, verdict) = status::verdict(&ForkPull(&gh), &link()).expect("verdict");
+    assert_eq!(verdict.state, State::Waiting);
+}

@@ -165,6 +165,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         body: pull.body.unwrap_or_default(),
         base_ref: pull.base.name,
         head_ref: pull.head.name,
+        head_repo: pull.head.repo.map(|repo| repo.full_name),
         head_sha: pull.head.sha,
         default_branch: base.default_branch.unwrap_or_default(),
         cross_repository,

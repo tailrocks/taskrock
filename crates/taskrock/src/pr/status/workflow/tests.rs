@@ -16,7 +16,7 @@ fn check(id: u64, suite: u64, slug: &str, conclusion: &str) -> Value {
     json!({"id":id,"name":"Required","status":"completed","conclusion":conclusion,"app":{"slug":slug},"check_suite":{"id":suite}})
 }
 fn run(id: u64, suite: u64, event: &str, status: &str) -> Value {
-    json!({"id":id,"workflow_id":5,"check_suite_id":suite,"head_sha":HEAD,"head_branch":"feature","event":event,"status":status,"created_at":format!("2026-11-28T20:{id:02}:00Z")})
+    json!({"id":id,"workflow_id":5,"check_suite_id":suite,"head_sha":HEAD,"head_branch":"feature","head_repository":{"full_name":"tailrocks/taskrock"},"event":event,"status":status,"created_at":format!("2026-11-28T20:{id:02}:00Z")})
 }
 fn fake(
     checks: Vec<Value>,
