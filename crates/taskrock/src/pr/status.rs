@@ -11,6 +11,7 @@ use evaluate::{State, Verdict, evaluate};
 pub mod code;
 pub mod evaluate;
 pub mod render;
+mod workflow;
 
 /// Read the pull request and judge it. `pr merge` uses it as its gate.
 ///
@@ -19,8 +20,13 @@ pub mod render;
 /// Returns the error of the config load or of the read of the pull request.
 pub fn verdict(gh: &dyn Gh, link: &PullLink) -> Result<(PullSnapshot, Verdict), Error> {
     let config = config::load::load(gh, &link.owner)?;
-    let snapshot = snapshot::read(gh, link)?;
-    let judged = evaluate(&snapshot, &config, link);
+    let captured = workflow::Capture::new(gh);
+    let mut snapshot = snapshot::read(&captured, link)?;
+    let mut judged = evaluate(&snapshot, &config, link);
+    if judged.state == State::Ready {
+        workflow::veto(&captured, link, &mut snapshot);
+        judged = evaluate(&snapshot, &config, link);
+    }
     Ok((snapshot, judged))
 }
 

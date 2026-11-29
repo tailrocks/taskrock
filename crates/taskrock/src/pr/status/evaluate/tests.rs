@@ -31,6 +31,7 @@ pub(super) fn ready() -> PullSnapshot {
         body: "## Why\n\nCloses #5\n".into(),
         base_ref: "main".into(),
         head_ref: "feat/issue-5".into(),
+        head_repo: Some("tailrocks/taskrock".into()),
         head_sha: HEAD.into(),
         default_branch: "main".into(),
         cross_repository: false,
