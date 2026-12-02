@@ -3,12 +3,15 @@
 
 use serde::Deserialize;
 
+use self::edits::Edit;
 use super::time::Timestamp;
 use super::{BotReview, BotState, BotStatus, ReviewRequest};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::get_all;
 use crate::link::PullLink;
+
+mod edits;
 
 const PAGE: u64 = 100;
 const STATE_MARKER: &str = "<!-- codex-review-state:v1 ";
@@ -23,6 +26,7 @@ pub(super) struct Found {
 
 #[derive(Deserialize)]
 struct Comment {
+    id: u64,
     body: Option<String>,
     created_at: Option<String>,
     updated_at: Option<String>,
@@ -56,7 +60,9 @@ pub fn request_marker(head: &str, login: &str) -> String {
     format!("{REQUEST_MARKER}head={head} login={login} -->")
 }
 
-/// Read 6: the review state of each author and the review requests.
+/// Read 6: the review state of each author and the review requests. The state of an App counts
+/// only when the App wrote its body last: the comments are read first and their last edits
+/// after, so an edit that changed a body that was read is seen.
 pub(super) fn read(
     gh: &dyn Gh,
     link: &PullLink,
@@ -69,6 +75,7 @@ pub(super) fn read(
     );
     let values = get_all(gh, &path)?;
     let mut found = Found::default();
+    let mut states = Vec::new();
     for value in values {
         let comment: Comment =
             serde_json::from_value(value).map_err(|error| Error::Json(error.to_string()))?;
@@ -85,9 +92,9 @@ pub(super) fn read(
             found.requests.push(request);
         }
         match state(body, &user.login, seen) {
-            Some(Ok(state)) => found.states.push(state),
+            Some(Ok(state)) => states.push((comment.id, state)),
             // A person can post the marker too: only an App is worth a problem.
-            Some(Err(error)) if user.login.to_ascii_lowercase().ends_with("[bot]") => {
+            Some(Err(error)) if is_app(&user.login) => {
                 problems.push(format!(
                     "The review state of {} does not parse: {error}.",
                     user.login
@@ -96,7 +103,51 @@ pub(super) fn read(
             Some(Err(_)) | None => {}
         }
     }
+    found.states = trusted(gh, link, states, problems);
     Ok(found)
+}
+
+/// Whether `login` is an App: only an App has a login that no user account can hold.
+fn is_app(login: &str) -> bool {
+    login.to_ascii_lowercase().ends_with("[bot]")
+}
+
+/// The states whose body the App that is its author wrote last, in their order. A state of an
+/// App that someone else edited is a problem: it is the text of that someone. A state of a login
+/// that is not an App is kept as it is, because it never attests a head.
+fn trusted(
+    gh: &dyn Gh,
+    link: &PullLink,
+    states: Vec<(u64, BotState)>,
+    problems: &mut Vec<String>,
+) -> Vec<BotState> {
+    if !states.iter().any(|(_, state)| is_app(&state.login)) {
+        return states.into_iter().map(|(_, state)| state).collect();
+    }
+    let edits = match edits::read(gh, link) {
+        Ok(edits) => edits,
+        Err(error) => {
+            problems.push(format!(
+                "The last edits of the comments could not be read, so no review state is trusted: {error}."
+            ));
+            return Vec::new();
+        }
+    };
+    let mut kept = Vec::new();
+    for (id, state) in states {
+        let edit = edits.get(&id).unwrap_or(&Edit::Unknown);
+        if !is_app(&state.login) || edit.is_written_by(&state.login) {
+            kept.push(state);
+        } else {
+            problems.push(format!(
+                "The review state of {} was last edited by {}, not by {}, so it is not trusted.",
+                state.login,
+                edit.editor(),
+                state.login
+            ));
+        }
+    }
+    kept
 }
 
 /// The request in a comment body, or `None` when it has no marker or no readable time.

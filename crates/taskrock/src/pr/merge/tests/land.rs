@@ -84,9 +84,26 @@ fn merge_encodes_the_branch_name_in_the_query() {
 }
 
 #[test]
+fn merge_stops_by_default_when_the_bot_that_reviewed_has_not_reviewed_the_head() {
+    let gh = Scene {
+        codex_head: Some(super::OLD),
+        ..Scene::ready()
+    }
+    .gh();
+    let done = run(&gh).expect("not ready");
+    assert!(
+        done.lines[0].contains("bot_review_missing"),
+        "{:?}",
+        done.lines
+    );
+    assert_eq!(writes(&gh), Vec::<String>::new());
+}
+
+#[test]
 fn merge_lands_when_the_advisory_bot_review_is_stale() {
     let gh = Scene {
         codex_head: Some(super::OLD),
+        config: Some(super::advisory()),
         ..Scene::ready()
     }
     .gh()

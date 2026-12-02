@@ -1,7 +1,9 @@
 //! The independent review of a pull request head: who may attest it and how many must.
 
 /// The login of the Codex connector. GitHub sets the author of a comment, and no user account
-/// can hold a login that ends in `[bot]`, so this author cannot be forged.
+/// can hold a login that ends in `[bot]`, so a user cannot post a comment as this author. A user
+/// with write access can still edit the comment, so the snapshot also requires that this App
+/// wrote the body last (`pr::snapshot::comments`).
 pub const CODEX_LOGIN: &str = "chatgpt-codex-connector[bot]";
 
 /// How a reviewer records its review of a head.
@@ -21,14 +23,29 @@ pub struct Reviewer {
     pub request: Option<String>,
 }
 
+/// How many reviewers must attest a head.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Required {
+    /// The default, and what taskrock did before `required` existed: a reviewer that has reviewed
+    /// or been asked on this pull request must attest every head, and a review that is still
+    /// owed after `stuck_after_minutes` blocks. A reviewer that never reviewed the pull request
+    /// is not waited for.
+    #[default]
+    Seen,
+    /// This many reviewers must attest every head. `Count(0)` makes bot reviews advisory: the
+    /// owner chose it, and a head that no bot has reviewed can merge.
+    Count(u32),
+}
+
 /// TOML `[review.independent]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndependentReview {
-    /// How many reviewers must attest the head. 0 makes bot reviews advisory.
-    pub required: u32,
+    /// What the owner required. Without the key it is [`Required::Seen`].
+    pub required: Required,
     /// Minutes after which a review that was requested or started, and has not ended, blocks.
     pub stuck_after_minutes: u32,
-    /// Repositories of the owner where `required` applies. Empty: every repository.
+    /// Repositories of the owner where `required` applies. Empty: every repository. Only with
+    /// an explicit `required`.
     pub repos: Vec<String>,
     /// TOML `[[review.independent.reviewer]]`.
     pub reviewers: Vec<Reviewer>,
@@ -37,7 +54,7 @@ pub struct IndependentReview {
 impl Default for IndependentReview {
     fn default() -> Self {
         Self {
-            required: 0,
+            required: Required::Seen,
             stuck_after_minutes: 30,
             repos: Vec::new(),
             reviewers: vec![Reviewer {
@@ -50,12 +67,16 @@ impl Default for IndependentReview {
 }
 
 impl IndependentReview {
-    /// How many reviewers must attest a head in `repo`: `required` where `repos` names the
-    /// repository or is empty, else 0.
+    /// What is required in `repo`: `required` where `repos` names the repository or is empty,
+    /// else the default, [`Required::Seen`].
     #[must_use]
-    pub fn required_in(&self, repo: &str) -> u32 {
+    pub fn required_in(&self, repo: &str) -> Required {
         let listed =
             self.repos.is_empty() || self.repos.iter().any(|r| r.eq_ignore_ascii_case(repo));
-        if listed { self.required } else { 0 }
+        if listed {
+            self.required
+        } else {
+            Required::Seen
+        }
     }
 }

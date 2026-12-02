@@ -7,7 +7,7 @@ use super::time::Timestamp;
 use super::{CheckFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
-use crate::github::{get, get_all, is_status};
+use crate::github::{get, get_all, get_dated, is_status};
 use crate::link::PullLink;
 
 /// The size of one page of a read that returns an object, so `get_all` cannot page it.
@@ -75,6 +75,7 @@ struct Run {
     name: String,
     status: String,
     conclusion: Option<String>,
+    started_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -126,7 +127,14 @@ fn decode_all<T: DeserializeOwned>(values: Vec<serde_json::Value>) -> Result<Vec
 
 /// Read 1: `pulls/<n>`. The lists of the snapshot are empty.
 pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
-    let pull: Pull = decode(get(gh, &link.api_path())?)?;
+    let (value, date) = get_dated(gh, &link.api_path())?;
+    let pull: Pull = decode(value)?;
+    let read_at = date.as_deref().and_then(Timestamp::parse_http_date);
+    let problems = if read_at.is_none() {
+        vec!["GitHub sent no readable Date header with the pull request, so no wait can be measured.".to_owned()]
+    } else {
+        Vec::new()
+    };
     let base = pull
         .base
         .repo
@@ -166,20 +174,22 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         },
         bot_states: Vec::new(),
         requests: Vec::new(),
-        read_at: Timestamp::now(),
+        head_since: None,
+        read_at: read_at.unwrap_or_default(),
         thread_resolution: None,
-        problems: Vec::new(),
+        problems,
         threads_unread: Vec::new(),
     })
 }
 
-/// Read 2: the check runs of the head commit. The answer is an object.
+/// Read 2: the check runs of the head commit, and the time GitHub started the first of them: the
+/// first time that GitHub wrote about the head. The answer is an object.
 pub(super) fn check_runs(
     gh: &dyn Gh,
     link: &PullLink,
     head: &str,
     problems: &mut Vec<String>,
-) -> Result<Vec<CheckFact>, Error> {
+) -> Result<(Vec<CheckFact>, Option<Timestamp>), Error> {
     let path = format!(
         "{}/commits/{head}/check-runs?per_page={PAGE}",
         link.repo_path()
@@ -194,6 +204,9 @@ pub(super) fn check_runs(
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
     // second check suite, so a name can come back more than once. Only its newest run, the one
     // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
+    let first = (runs.check_runs.iter())
+        .filter_map(|run| Timestamp::parse(run.started_at.as_deref()?))
+        .min();
     let mut facts: Vec<(u64, CheckFact)> = Vec::new();
     for run in runs.check_runs {
         let fact = CheckFact {
@@ -207,7 +220,7 @@ pub(super) fn check_runs(
             None => facts.push((run.id, fact)),
         }
     }
-    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
+    Ok((facts.into_iter().map(|(_, fact)| fact).collect(), first))
 }
 
 /// Read 3: the combined commit status of the head commit.

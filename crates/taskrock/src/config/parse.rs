@@ -5,12 +5,14 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::{
-    Ability, Config, Format, IndependentReview, IssueType, Model, Project, ProjectKind,
+    Ability, Config, Format, IndependentReview, IssueType, Model, Project, ProjectKind, Required,
     ReviewConfig, Reviewer, ReviewerKind, RoutingConfig, SharedMilestone, Subagent, Visibility,
     Workflows,
 };
 use crate::error::Error;
 
+#[cfg(test)]
+mod independent_tests;
 #[cfg(test)]
 mod tests;
 
@@ -101,7 +103,7 @@ impl Default for RawReview {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct RawIndependent {
-    required: u32,
+    required: Option<u32>,
     stuck_after_minutes: u32,
     repos: Vec<String>,
     /// `None`: the default reviewer, the Codex connector.
@@ -112,7 +114,7 @@ impl Default for RawIndependent {
     fn default() -> Self {
         let default = IndependentReview::default();
         Self {
-            required: default.required,
+            required: None,
             stuck_after_minutes: default.stuck_after_minutes,
             repos: default.repos,
             reviewer: None,
@@ -136,7 +138,7 @@ enum RawReviewerKind {
 
 /// What the removed key `review.codex` becomes.
 const CODEX_REMOVED: &str = "review.codex was removed; use [review.independent] with required = 1 and repos = [<the repositories>] \
-    (the default reviewer is the Codex connector), or required = 0 to make the bot review advisory";
+    (the default reviewer is the Codex connector); required = 0 makes the bot review advisory";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -266,7 +268,7 @@ impl From<RawIndependent> for IndependentReview {
             },
         );
         Self {
-            required: raw.required,
+            required: raw.required.map_or(Required::Seen, Required::Count),
             stuck_after_minutes: raw.stuck_after_minutes,
             repos: raw.repos,
             reviewers,

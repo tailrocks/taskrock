@@ -43,10 +43,10 @@ The workspace has one member, `crates/taskrock`. The file `src/main.rs` only par
 | `projects` | `src/projects.rs` | The README marker of a project, the list of the projects of an organization and the kind of a project. |
 | `template` | `src/template.rs` | Prints an empty body with the file sections of a type. |
 | `edit` | `src/edit.rs` | Replaces the body of an issue after it checks the body against the type and the frozen sections. |
-| `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run`, `merge::run` or `request::run`. `snapshot` reads a pull request with six REST reads and one GraphQL query, and keeps the review states and requests of the issue comments. `status` judges the snapshot into a verdict, with the independent review of the head in `status::evaluate::independent`, and `render` prints it. `request` posts the request for a review once for each head and reviewer. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request, after a second read of it right before the write. |
+| `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run`, `merge::run` or `request::run`. `snapshot` reads a pull request with six REST reads and one GraphQL query, and keeps the review states and requests of the issue comments. A second GraphQL query, made only when an App has a review state, reads who edited each comment last, and the state of an App that someone else edited is a problem. The time of a snapshot is the `Date` header of the read of the pull request, never the clock of the machine. `status` judges the snapshot into a verdict, with the independent review of the head in `status::evaluate::independent`, and `render` prints it. `request` posts the request for a review once for each head and reviewer. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request, after a second read of it right before the write. |
 | `link` | `src/link.rs` | Parses the links that a person pastes into `IssueLink`, `ProjectLink` and `Link`. It builds the URLs and API paths of each. |
 | `fields` | `src/fields.rs` | The eight routing fields in the constant `ROUTING`, and `Routing`, the field values of one issue. |
-| `github` | `src/github.rs`, `src/github/items.rs` | The REST helpers `get`, `get_all`, `send` and `is_status`. `graphql` posts a GraphQL query and returns its `data`. An `errors` array becomes `Error::GraphQl`, and any other failure of `gh` stays `Error::Gh`. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
+| `github` | `src/github.rs`, `src/github/items.rs` | The REST helpers `get`, `get_dated` (the body and the `Date` header), `get_all`, `send` and `is_status`. `graphql` posts a GraphQL query and returns its `data`. An `errors` array becomes `Error::GraphQl`, and any other failure of `gh` stays `Error::Gh`. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
 | `gh` | `src/gh.rs`, `src/gh/fake.rs` | The `Gh` trait, `RealGh` that runs the `gh` program, and `FakeGh` for tests. |
 | `error` | `src/error.rs` | The `Error` type. A refusal exits with status 3. Every other error exits with status 1. |
 
@@ -76,12 +76,15 @@ There are three kinds of tests.
   - `src/claim/refuse_tests.rs`
   - `src/claim/release_tests.rs`
   - `src/config/check/independent_tests.rs`
+  - `src/config/parse/independent_tests.rs`
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`
   - `src/draft/check/title_tests.rs`
+  - `src/github/dated_tests.rs`
   - `src/github/items/project_tests.rs`
   - `src/link/pull_tests.rs`
   - `src/pr/snapshot/case_tests.rs`
+  - `src/pr/snapshot/clock_tests.rs`
   - `src/pr/snapshot/comments_tests.rs`
   - `src/pr/snapshot/facts_tests.rs`
   - `src/pr/snapshot/verdict_tests.rs`
@@ -102,6 +105,7 @@ There are three kinds of tests.
   - `src/pr/status/evaluate/tests/fixtures.rs`
   - `src/pr/status/evaluate/tests/independent.rs`
   - `src/pr/status/evaluate/tests/order.rs`
+  - `src/pr/status/evaluate/tests/seen.rs`
   - `src/pr/status/evaluate/tests/waits.rs`
   - `src/pr/status/render/tests/json.rs`
   - `src/pr/status/workflow/tests/cases.rs`

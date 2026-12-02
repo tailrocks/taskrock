@@ -1,19 +1,25 @@
-//! A point in time as GitHub writes it, in whole seconds.
-
-use std::time::{SystemTime, UNIX_EPOCH};
+//! A point in time as GitHub writes it, in whole seconds. There is no way to read the clock of
+//! this machine: every time that a wait is judged against is a time that GitHub wrote, so a
+//! clock that runs ahead or behind cannot start or end a wait.
 
 /// Seconds since 1970-01-01T00:00:00Z.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp(pub i64);
 
 impl Timestamp {
-    /// The time of this machine. It is only ever compared with times that GitHub wrote.
+    /// Read the `Date` header of a response: `Wed, 02 Dec 2026 12:00:00 GMT`. Anything else is
+    /// `None`.
     #[must_use]
-    pub fn now() -> Self {
-        let seconds = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs());
-        Self(i64::try_from(seconds).unwrap_or(i64::MAX))
+    pub fn parse_http_date(text: &str) -> Option<Self> {
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let (_, rest) = text.trim().split_once(", ")?;
+        let [day, month, year, clock, "GMT"] = rest.split(' ').collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        let month = MONTHS.iter().position(|name| *name == month)? + 1;
+        Self::parse(&format!("{year}-{month:02}-{day}T{clock}Z"))
     }
 
     /// Read `YYYY-MM-DDTHH:MM:SS` with optional fractional seconds and the zone `Z`, which is

@@ -3,12 +3,12 @@
 
 use serde_json::{Value, json};
 
-use super::case_tests::Case;
+use super::case_tests::{Case, edits_page, with_ids};
 use super::{BotStatus, PullSnapshot, Timestamp, read, request_marker};
 
 fn read_with(comments: &[Value]) -> PullSnapshot {
     let mut case = Case::recorded(2963);
-    case.comments = json!([comments]).to_string();
+    case.comments = json!([with_ids(comments)]).to_string();
     read(&case.gh(), &case.link()).expect("the pull is read")
 }
 
@@ -102,4 +102,98 @@ fn rules_say_whether_the_base_waits_for_review_threads() {
     assert_eq!(rules(Ok(thread(false))), Some(false));
     assert_eq!(rules(Ok("[[]]".to_owned())), Some(false));
     assert_eq!(rules(Err("gh: Forbidden (HTTP 403)".to_owned())), None);
+}
+
+/// One state comment of the Codex connector, as the REST read lists it, with `edits` as the
+/// answer to the read of the last edits.
+fn read_edited(login: &str, edits: &str) -> PullSnapshot {
+    let mut case = Case::recorded(2963);
+    case.comments = json!([with_ids(&[comment(
+        login,
+        &state("completed", Some(false))
+    )])])
+    .to_string();
+    case.edits = Some(edits.to_owned());
+    read(&case.gh(), &case.link()).expect("the pull is read")
+}
+
+fn edit_of(id: u64, editor: &Value) -> Value {
+    json!({"databaseId": id, "lastEditedAt": "2026-11-28T09:00:00Z", "editor": editor})
+}
+
+const CODEX: &str = "chatgpt-codex-connector[bot]";
+
+#[test]
+fn comments_a_state_that_someone_else_edited_is_a_problem_and_not_a_state() {
+    let user = json!({"login": "the-shared-agent", "__typename": "User"});
+    let found = read_edited(CODEX, &edits_page(&[edit_of(1, &user)]));
+    assert!(found.bot_states.is_empty(), "{:?}", found.bot_states);
+    assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+    assert!(found.problems[0].contains("last edited by the-shared-agent"));
+}
+
+#[test]
+fn comments_a_state_that_a_user_with_the_login_of_the_app_edited_is_not_trusted() {
+    // The REST login of an App ends in [bot], and GraphQL drops the suffix: a user account
+    // named like the App is a User, not a Bot.
+    let lookalike = json!({"login": "chatgpt-codex-connector", "__typename": "User"});
+    let found = read_edited(CODEX, &edits_page(&[edit_of(1, &lookalike)]));
+    assert!(found.bot_states.is_empty() && found.problems.len() == 1);
+}
+
+#[test]
+fn comments_a_state_that_another_app_edited_is_not_trusted() {
+    let other = json!({"login": "other-app", "__typename": "Bot"});
+    let found = read_edited(CODEX, &edits_page(&[edit_of(1, &other)]));
+    assert!(found.bot_states.is_empty() && found.problems.len() == 1);
+}
+
+#[test]
+fn comments_a_state_that_the_app_edited_itself_is_kept_in_any_spelling_of_its_login() {
+    for login in ["chatgpt-codex-connector", "chatgpt-codex-connector[bot]"] {
+        let app = json!({"login": login, "__typename": "Bot"});
+        let found = read_edited(CODEX, &edits_page(&[edit_of(1, &app)]));
+        assert_eq!(found.bot_states.len(), 1, "{login}");
+        assert!(found.problems.is_empty(), "{:?}", found.problems);
+    }
+    let never = json!({"databaseId": 1, "lastEditedAt": null, "editor": null});
+    assert_eq!(
+        read_edited(CODEX, &edits_page(&[never])).bot_states.len(),
+        1
+    );
+}
+
+#[test]
+fn comments_a_state_with_no_named_editor_or_no_edit_record_is_not_trusted() {
+    let nobody = edit_of(1, &Value::Null);
+    let found = read_edited(CODEX, &edits_page(&[nobody]));
+    assert!(found.bot_states.is_empty() && found.problems.len() == 1);
+    let missing = read_edited(CODEX, &edits_page(&[]));
+    assert!(missing.bot_states.is_empty() && missing.problems.len() == 1);
+}
+
+#[test]
+fn comments_no_state_is_trusted_when_the_last_edits_cannot_be_read() {
+    let found = read_edited(CODEX, "not json");
+    assert!(found.bot_states.is_empty(), "{:?}", found.bot_states);
+    assert!(found.problems[0].contains("last edits of the comments could not be read"));
+}
+
+#[test]
+fn comments_the_last_edits_are_read_only_for_the_state_of_an_app() {
+    let mut case = Case::recorded(2963);
+    case.comments = json!([with_ids(&[comment(
+        "the-shared-agent",
+        &state("completed", None)
+    )])])
+    .to_string();
+    let gh = case.gh();
+    let found = read(&gh, &case.link()).expect("the pull is read");
+    assert_eq!(found.bot_states.len(), 1);
+    let asked_edits = (gh.calls().iter()).any(|(_, input)| {
+        input
+            .as_deref()
+            .is_some_and(|input| input.contains("lastEditedAt"))
+    });
+    assert!(!asked_edits);
 }

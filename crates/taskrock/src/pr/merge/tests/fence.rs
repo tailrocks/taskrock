@@ -67,3 +67,60 @@ fn fence_a_quiet_pull_request_still_merges_at_the_judged_head() {
     assert_eq!(done.report.outcome, Outcome::Merged);
     assert_eq!(writes(&gh).len(), 1);
 }
+
+fn reviewed() -> Scene {
+    Scene {
+        codex_head: Some(HEAD),
+        ..Scene::ready()
+    }
+}
+
+#[test]
+fn fence_a_review_state_that_a_user_rewrites_after_the_gate_stops_the_merge() {
+    let later = Scene {
+        codex_editor: Some("the-shared-agent"),
+        ..reviewed()
+    };
+    stopped(&reviewed().then(&later), 20, "unknown_state");
+}
+
+#[test]
+fn fence_a_review_state_that_is_deleted_after_the_gate_stops_the_merge() {
+    let later = Scene {
+        codex_head: None,
+        ..reviewed()
+    };
+    stopped(&reviewed().then(&later), 20, "is gone");
+}
+
+#[test]
+fn gate_a_review_state_that_a_user_edited_to_completed_keeps_the_merge_closed() {
+    // The comment is still authored by the connector, and its text says completed, no findings.
+    for config in [None, Some(super::required()), Some(super::advisory())] {
+        let scene = Scene {
+            codex_editor: Some("the-shared-agent"),
+            config,
+            ..reviewed()
+        };
+        stopped(&scene.gh(), 20, "unknown_state");
+        let done = run(&scene.gh()).expect("not ready");
+        assert!(
+            done.lines[0].contains("last edited by the-shared-agent"),
+            "{:?}",
+            done.lines
+        );
+    }
+}
+
+#[test]
+fn gate_the_same_state_written_by_the_connector_itself_lets_the_merge_go_on() {
+    let scene = Scene {
+        config: Some(super::required()),
+        ..reviewed()
+    };
+    let gh = scene
+        .gh()
+        .ok("pulls?base=", "[[]]")
+        .ok("pulls/5/merge", r#"{"sha":"abc1234"}"#);
+    assert_eq!(run(&gh).expect("merged").report.outcome, Outcome::Merged);
+}

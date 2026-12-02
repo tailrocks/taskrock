@@ -91,9 +91,9 @@ fn snapshot_pages_the_threads_by_cursor() {
     let snapshot = read(&gh, &case.link()).expect("the pull is read");
     assert_eq!(snapshot.threads.len(), 3);
     let calls = gh.calls();
-    let inputs: Vec<_> = calls
-        .iter()
-        .filter_map(|(_, input)| input.as_deref())
+    let threads = |input: &str| input.contains("reviewThreads");
+    let inputs: Vec<_> = (calls.iter())
+        .filter_map(|(_, input)| input.as_deref().filter(|input| threads(input)))
         .collect();
     assert!(inputs[0].contains(r#""cursor":null"#) && inputs[1].contains(r#""cursor":"C1""#));
 }

@@ -1,29 +1,29 @@
 //! The independent review of the head: one test for each rule of the design.
 
 use super::{HEAD, NOW, State, Verdict, codes, evaluate, link, ready, verdict};
-use crate::config::{self, Config, Reviewer, ReviewerKind};
+use crate::config::{self, Config, Required, Reviewer, ReviewerKind};
 use crate::pr::snapshot::{BotReview, BotState, BotStatus, PullSnapshot, ReviewRequest, Timestamp};
 
-const CODEX: &str = "chatgpt-codex-connector[bot]";
+pub(super) const CODEX: &str = "chatgpt-codex-connector[bot]";
 /// `stuck_after_minutes` of the default config, in seconds.
-const STUCK: i64 = 30 * 60;
+pub(super) const STUCK: i64 = 30 * 60;
 
-fn old() -> String {
+pub(super) fn old() -> String {
     "f".repeat(40)
 }
 
-fn ago(seconds: i64) -> Timestamp {
+pub(super) fn ago(seconds: i64) -> Timestamp {
     Timestamp(NOW.0 - seconds)
 }
 
 /// The default config where `required` reviewers must attest the head.
 fn needing(required: u32) -> Config {
     let mut config = config::default();
-    config.review.independent.required = required;
+    config.review.independent.required = Required::Count(required);
     config
 }
 
-fn judged(snapshot: &PullSnapshot, config: &Config) -> Verdict {
+pub(super) fn judged(snapshot: &PullSnapshot, config: &Config) -> Verdict {
     evaluate(snapshot, config, &link())
 }
 
@@ -36,7 +36,7 @@ fn part(sha: &str, status: BotStatus, findings: Option<bool>) -> BotReview {
 }
 
 /// A state of `login` whose code and security reviews are both on `sha`.
-fn state(
+pub(super) fn state(
     login: &str,
     sha: &str,
     status: BotStatus,
@@ -51,17 +51,17 @@ fn state(
     }
 }
 
-fn done(login: &str, sha: &str) -> BotState {
+pub(super) fn done(login: &str, sha: &str) -> BotState {
     state(login, sha, BotStatus::Completed, None, ago(60))
 }
 
-fn with(state: BotState) -> PullSnapshot {
+pub(super) fn with(state: BotState) -> PullSnapshot {
     let mut snapshot = ready();
     snapshot.bot_states = vec![state];
     snapshot
 }
 
-fn request(head: &str, login: &str, at: Timestamp) -> ReviewRequest {
+pub(super) fn request(head: &str, login: &str, at: Timestamp) -> ReviewRequest {
     ReviewRequest {
         login: login.to_owned(),
         head: head.to_owned(),

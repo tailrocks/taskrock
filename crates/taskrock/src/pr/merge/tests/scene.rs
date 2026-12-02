@@ -2,8 +2,9 @@
 
 use serde_json::json;
 
-use crate::gh::FakeGh;
+use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
+use crate::pr::snapshot::case_tests::{edited_by_author, edits_page};
 
 pub(super) const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 pub(super) const OLD: &str = "fedcba9876543210fedcba9876543210fedcba98";
@@ -11,6 +12,10 @@ pub(super) const OLD: &str = "fedcba9876543210fedcba9876543210fedcba98";
 pub(super) fn required() -> String {
     let good = include_str!("../../../../fixtures/config-good.toml");
     good.replace("repos               = [\"velnor-new\"]", "repos = []")
+}
+/// A config where bot reviews are advisory: the owner chose `required = 0`.
+pub(super) fn advisory() -> String {
+    required().replace("required            = 1", "required            = 0")
 }
 /// A ruleset that makes a pull request wait for its review threads, and nothing else.
 const RULES: &str =
@@ -44,6 +49,8 @@ pub(super) struct Scene {
     pub codex_head: Option<&'static str>,
     /// `has_unresolved_findings` of the Codex state of `codex_head`.
     pub codex_findings: Option<bool>,
+    /// The login that last edited the Codex state comment. `None`: the connector itself.
+    pub codex_editor: Option<&'static str>,
     /// How many unresolved blocking threads of a bot the pull request has.
     pub threads: usize,
     /// The `taskrock.toml` of the owner, or none.
@@ -62,6 +69,7 @@ impl Scene {
             passed: true,
             codex_head: None,
             codex_findings: None,
+            codex_editor: None,
             threads: 0,
             config: None,
             check_failed: Some(false),
@@ -107,7 +115,7 @@ impl Scene {
             } else {
                 state
             };
-            json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
+            json!({"id": 11, "body": format!("<!-- codex-review-state:v1 {state} -->"),
                 "created_at": "2026-11-28T10:00:00Z", "user": {"login": "chatgpt-codex-connector[bot]"}})
         };
         json!([self.codex_head.map(note).into_iter().collect::<Vec<_>>()]).to_string()
@@ -144,12 +152,19 @@ impl Scene {
             Some(text) => gh.ok("contents/taskrock.toml", text),
             None => gh.fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)"),
         };
-        gh.ok("pulls/5/reviews", &self.reviews())
-            .ok("issues/5/comments", &self.comments())
-            .ok("check-runs", &self.check_runs())
+        let gh = gh
+            .ok("pulls/5/reviews", &self.reviews())
+            .ok("issues/5/comments", &self.comments());
+        let gh = if self.codex_head.is_some() {
+            let editor = self.codex_editor.unwrap_or("chatgpt-codex-connector[bot]");
+            gh.ok("graphql", &edits_page(&[edited_by_author(11, editor)]))
+        } else {
+            gh
+        };
+        gh.ok("check-runs", &self.check_runs())
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", RULES)
-            .ok("pulls/5", &self.pull())
+            .ok("pulls/5", &included(FAKE_DATE, &self.pull()))
             .ok("graphql", &self.graph())
     }
 

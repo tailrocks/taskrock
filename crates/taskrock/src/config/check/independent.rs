@@ -1,7 +1,7 @@
 //! The rules of `[review.independent]`.
 
 use super::Names;
-use crate::config::Config;
+use crate::config::{Config, Required};
 
 /// Every broken rule of the independent review, as messages.
 pub(super) fn check(config: &Config, out: &mut Vec<String>) {
@@ -10,11 +10,14 @@ pub(super) fn check(config: &Config, out: &mut Vec<String>) {
         out.push("review.independent.stuck_after_minutes must be at least 1".to_owned());
     }
     let reviewers = independent.reviewers.len();
-    if independent.required as usize > reviewers {
-        out.push(format!(
-            "review.independent.required is {} but only {reviewers} reviewer(s) are configured",
-            independent.required
-        ));
+    match independent.required {
+        Required::Count(n) if n as usize > reviewers => out.push(format!(
+            "review.independent.required is {n} but only {reviewers} reviewer(s) are configured"
+        )),
+        Required::Seen if !independent.repos.is_empty() => out.push(
+            "review.independent.repos has no effect without review.independent.required".to_owned(),
+        ),
+        Required::Seen | Required::Count(_) => {}
     }
     let keys: Vec<String> = (independent.repos.iter())
         .map(|repo| repo.to_ascii_lowercase())

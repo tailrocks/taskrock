@@ -1,6 +1,6 @@
 use super::check;
 use crate::config::parse::parse;
-use crate::config::{Config, Reviewer, ReviewerKind};
+use crate::config::{Config, Required, Reviewer, ReviewerKind};
 
 const GOOD: &str = include_str!("../../../fixtures/config-good.toml");
 
@@ -54,15 +54,32 @@ fn config_independent_lists_a_repository_once_ignoring_case() {
 
 #[test]
 fn config_independent_required_cannot_exceed_the_reviewers() {
-    let problems = with(|c| c.review.independent.required = 2);
+    let problems = with(|c| c.review.independent.required = Required::Count(2));
     assert_eq!(
         problems,
         ["review.independent.required is 2 but only 1 reviewer(s) are configured"]
     );
     assert_eq!(
-        with(|c| c.review.independent.required = 1),
+        with(|c| c.review.independent.required = Required::Count(1)),
         Vec::<String>::new()
     );
+}
+
+#[test]
+fn config_independent_repos_need_an_explicit_required() {
+    let seen = |c: &mut Config| {
+        c.review.independent.required = Required::Seen;
+        c.review.independent.repos = vec!["velnor-new".to_owned()];
+    };
+    assert_eq!(
+        with(seen),
+        ["review.independent.repos has no effect without review.independent.required"]
+    );
+    let zero = |c: &mut Config| {
+        seen(c);
+        c.review.independent.required = Required::Count(0);
+    };
+    assert_eq!(with(zero), Vec::<String>::new());
 }
 
 #[test]

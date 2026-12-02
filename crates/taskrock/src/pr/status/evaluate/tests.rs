@@ -11,6 +11,7 @@ mod blockers;
 mod fixtures;
 mod independent;
 mod order;
+mod seen;
 mod waits;
 
 pub(super) const HEAD: &str = "1234567890abcdef1234567890abcdef12345678";
@@ -52,6 +53,7 @@ pub(super) fn ready() -> PullSnapshot {
         },
         bot_states: Vec::new(),
         requests: Vec::new(),
+        head_since: None,
         read_at: NOW,
         thread_resolution: Some(true),
         problems: Vec::new(),

@@ -1,4 +1,4 @@
-use crate::gh::FakeGh;
+use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
 use crate::pr::status::{self, evaluate::State};
 use serde_json::{Value, json};
@@ -51,7 +51,7 @@ fn fake_rules(
         .ok("issues/5/comments", "[[]]")
         .ok(&format!("commits/{HEAD}/check-runs?"), &checks_json)
         .ok("/status", status)
-        .ok("pulls/5", &pull.to_string())
+        .ok("pulls/5", &included(FAKE_DATE, &pull.to_string()))
         .ok("graphql", &graph.to_string());
     let gh = match rule {
         Ok(rule) => gh.ok("rules/branches", &rule.to_string()),

@@ -1,5 +1,5 @@
 use super::{parse, read};
-use crate::config::{Ability, IndependentReview, ProjectKind, Visibility, default};
+use crate::config::{Ability, ProjectKind, Required, Visibility, default};
 use crate::error::Error;
 use std::path::Path;
 
@@ -20,7 +20,7 @@ fn the_good_fixture_parses_into_every_part() {
     let independent = &config.review.independent;
     assert_eq!(
         (independent.required, independent.stuck_after_minutes),
-        (1, 30)
+        (Required::Count(1), 30)
     );
     assert_eq!(independent.repos, ["velnor-new"]);
     assert_eq!(
@@ -53,64 +53,6 @@ fn a_small_file_gets_the_defaults() {
     let config = parse(&format!("version = 1\n{project}")).expect("the file parses");
     assert!(config.projects[0].workflows.pr_merged);
 }
-#[test]
-fn config_independent_defaults_to_an_advisory_codex_review() {
-    let config = parse("version = 1\n[review]\nmax_rounds = 2\n").expect("the file parses");
-    assert_eq!(config.review.independent, IndependentReview::default());
-    assert_eq!(config.review.independent.required, 0);
-    assert_eq!(
-        config.review.independent.reviewers[0].login,
-        "chatgpt-codex-connector[bot]"
-    );
-}
-
-#[test]
-fn config_independent_alone_keeps_the_default_max_rounds() {
-    let text = "version = 1\n[review.independent]\nrequired = 1\nrepos = [\"a\"]\n";
-    let config = parse(text).expect("parses");
-    assert_eq!(config.review.independent.required, 1);
-    assert_eq!(config.review.independent.repos, ["a"]);
-    assert_eq!(
-        config.review.independent.reviewers,
-        IndependentReview::default().reviewers
-    );
-    assert_eq!(config.review.max_rounds, 3);
-}
-
-#[test]
-fn config_independent_reads_reviewers_and_refuses_an_unknown_kind() {
-    let reviewer = "[[review.independent.reviewer]]\nlogin = \"x[bot]\"\nkind = \"codex_state\"\n";
-    let config = parse(&format!("version = 1\n{reviewer}")).expect("parses");
-    let list = &config.review.independent.reviewers;
-    assert_eq!(
-        (list.len(), list[0].login.as_str(), list[0].request.clone()),
-        (1, "x[bot]", None)
-    );
-    let bad = reviewer.replace("codex_state", "review_verdict");
-    assert!(matches!(
-        parse(&format!("version = 1\n{bad}")),
-        Err(Error::Config(_))
-    ));
-}
-
-#[test]
-fn config_review_codex_is_removed_and_the_error_names_the_replacement() {
-    for text in [
-        "version = 1\n[review]\ncodex = [\"a\"]\n",
-        "version = 1\n[review]\ncodex = []\n",
-        "version = 1\n[review]\ncodex = \"a\"\n",
-    ] {
-        let Err(Error::Config(message)) = parse(text) else {
-            panic!("{text} should be refused");
-        };
-        assert!(message.contains("review.codex was removed"), "{message}");
-        assert!(
-            message.contains("[review.independent]") && message.contains("required"),
-            "{message}"
-        );
-    }
-}
-
 #[test]
 fn an_unknown_key_is_refused() {
     for text in [

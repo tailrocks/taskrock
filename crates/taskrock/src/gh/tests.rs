@@ -35,3 +35,11 @@ fn calls_returns_arguments_and_input() {
         [("api path".to_owned(), Some("body".to_owned()))]
     );
 }
+
+#[test]
+fn included_puts_the_date_header_before_the_body() {
+    let reply = crate::gh::included("Wed, 02 Dec 2026 12:00:00 GMT", "{\"a\":1}");
+    let (head, body) = reply.split_once("\r\n\r\n").expect("an empty line");
+    assert!(head.starts_with("HTTP/2.0 200 OK\r\n") && head.contains("\r\nDate: Wed, 02 Dec"));
+    assert_eq!(body, "{\"a\":1}");
+}

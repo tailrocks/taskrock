@@ -12,7 +12,7 @@ mod retarget;
 mod scene;
 mod stop;
 
-use scene::{HEAD, Kind, OLD, Scene, link, required};
+use scene::{HEAD, Kind, OLD, Scene, advisory, link, required};
 
 pub(super) fn writes(gh: &FakeGh) -> Vec<String> {
     gh.calls()

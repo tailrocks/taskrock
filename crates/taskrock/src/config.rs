@@ -8,7 +8,7 @@ pub mod parse;
 #[cfg(test)]
 mod tests;
 
-pub use independent::{IndependentReview, Reviewer, ReviewerKind};
+pub use independent::{IndependentReview, Required, Reviewer, ReviewerKind};
 
 /// The config of an organization.
 #[derive(Debug, Clone, PartialEq, Eq)]

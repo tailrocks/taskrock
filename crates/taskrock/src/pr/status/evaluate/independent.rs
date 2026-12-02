@@ -5,7 +5,7 @@
 //! creation of the request comment. A timer never turns a missing review into a pass.
 
 use super::Finding;
-use crate::config::{Config, Reviewer};
+use crate::config::{Config, Required, Reviewer};
 use crate::link::PullLink;
 use crate::pr::snapshot::{BotState, BotStatus, PullSnapshot, Timestamp};
 use crate::pr::status::code::Code;
@@ -52,8 +52,7 @@ pub(crate) fn head_review(
 ) -> HeadReview {
     let head = &snapshot.head_sha;
     let same = |login: &str| login.eq_ignore_ascii_case(&reviewer.login);
-    let stuck =
-        |since: Timestamp| snapshot.read_at.since(since) >= u64::from(stuck_after_minutes) * 60;
+    let stuck = |since| is_stuck(snapshot, since, stuck_after_minutes);
     let latest = snapshot.bot_states.iter().rfind(|state| same(&state.login));
     if let Some(state) = latest.filter(|state| on_head(state, head)) {
         let here = [&state.code, &state.security]
@@ -87,6 +86,39 @@ pub(crate) fn head_review(
     }
 }
 
+/// Whether `stuck_after_minutes` have passed since `since`, by the clock of GitHub.
+fn is_stuck(snapshot: &PullSnapshot, since: Timestamp, stuck_after_minutes: u32) -> bool {
+    snapshot.read_at.since(since) >= u64::from(stuck_after_minutes) * 60
+}
+
+/// The review that [`Required::Seen`] waits for, or `None` when the reviewer never reviewed or
+/// was asked about this pull request. A reviewer that attested an older head is expected to
+/// review the new one: the wait starts when GitHub first wrote about the head, so it ends in
+/// a blocker and never lasts for ever. Without such a time the review is missing.
+fn seen(
+    review: HeadReview,
+    snapshot: &PullSnapshot,
+    stuck_after_minutes: u32,
+) -> Option<HeadReview> {
+    match review {
+        HeadReview::Missing {
+            requested: None,
+            stale: false,
+        } => None,
+        HeadReview::Missing {
+            requested: None,
+            stale: true,
+        } => Some(snapshot.head_since.map_or(review, |since| {
+            if is_stuck(snapshot, since, stuck_after_minutes) {
+                HeadReview::Stuck { since }
+            } else {
+                HeadReview::Running { since }
+            }
+        })),
+        _ => Some(review),
+    }
+}
+
 fn on_head(state: &BotState, head: &str) -> bool {
     [&state.code, &state.security]
         .iter()
@@ -108,9 +140,11 @@ pub(crate) fn head_reviews<'a>(
 }
 
 /// The findings about the independent review. Findings of a reviewer block in every mode.
-/// Where `required` is 0 the rest is advisory: a wait while a review is in flight, a note when
-/// a review is stale or stuck, nothing when the reviewer never reviewed this pull request.
-/// Where `required` is n, n reviewers must attest the head, and the ones nearest to done owe it.
+/// Without `required` ([`Required::Seen`], the default) a reviewer that reviewed or was asked on
+/// this pull request must attest the head: a wait, then a blocker. With `required = 0` the rest
+/// is advisory: a wait while a review is in flight, a note when a review is stale or stuck,
+/// nothing when the reviewer never reviewed this pull request. With `required = n`, n reviewers
+/// must attest the head, and the ones nearest to done owe it.
 pub(super) fn judge(
     snapshot: &PullSnapshot,
     config: &Config,
@@ -118,7 +152,11 @@ pub(super) fn judge(
     out: &mut Vec<Finding>,
 ) {
     let independent = &config.review.independent;
-    let required = independent.required_in(&link.repo) as usize;
+    let mode = independent.required_in(&link.repo);
+    let required = match mode {
+        Required::Count(count) => count as usize,
+        Required::Seen => 0,
+    };
     let mut reviews = head_reviews(snapshot, config);
     let attested = reviews
         .iter()
@@ -133,7 +171,7 @@ pub(super) fn judge(
         stuck_after: independent.stuck_after_minutes,
     };
     for (reviewer, review) in reviews {
-        let binding = match review {
+        let (review, binding) = match review {
             HeadReview::Satisfied => continue,
             HeadReview::Findings => {
                 out.push(words.findings(reviewer));
@@ -141,9 +179,15 @@ pub(super) fn judge(
             }
             _ if owed > 0 => {
                 owed -= 1;
-                true
+                (review, true)
             }
-            _ if required == 0 => false,
+            _ if mode == Required::Seen => {
+                match seen(review, snapshot, independent.stuck_after_minutes) {
+                    Some(review) => (review, true),
+                    None => continue,
+                }
+            }
+            _ if required == 0 => (review, false),
             _ => continue,
         };
         // A draft is not reviewed by the bots: its blocker is the draft itself.
@@ -218,7 +262,7 @@ impl Words<'_> {
             }
             HeadReview::Stuck { since } => {
                 let detail = format!(
-                    "{login} has not reviewed {head} {} minutes after the review started or was asked for ({} allowed).",
+                    "{login} has not reviewed {head} {} minutes after the head appeared, the review started or it was asked for ({} allowed).",
                     minutes(since),
                     self.stuck_after
                 );

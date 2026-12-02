@@ -16,6 +16,8 @@ pub use time::Timestamp;
 #[cfg(test)]
 pub(crate) mod case_tests;
 #[cfg(test)]
+mod clock_tests;
+#[cfg(test)]
 mod comments_tests;
 #[cfg(test)]
 mod facts_tests;
@@ -137,7 +139,11 @@ pub struct PullSnapshot {
     /// author is its current one.
     pub bot_states: Vec<BotState>,
     pub requests: Vec<ReviewRequest>,
-    /// The time of this machine when the pull request was read.
+    /// When GitHub started the first check run of the head: the first time that GitHub wrote
+    /// about this head. `None` when the head has no check run with a start.
+    pub head_since: Option<Timestamp>,
+    /// The `Date` of the answer of GitHub to the read of the pull request: the time of GitHub, never
+    /// the time of this machine.
     pub read_at: Timestamp,
     /// Whether the rules of the base branch wait for the review threads to be resolved.
     pub thread_resolution: Option<bool>,
@@ -148,7 +154,8 @@ pub struct PullSnapshot {
     pub threads_unread: Vec<String>,
 }
 
-/// Read the pull request: six REST reads and one GraphQL query.
+/// Read the pull request: six REST reads and one GraphQL query, and a second GraphQL query for
+/// who edited the review state comments last, only when an App has such a comment.
 ///
 /// # Errors
 ///
@@ -157,9 +164,9 @@ pub struct PullSnapshot {
 pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let mut snapshot = rest::pull(gh, link)?;
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
-    let mut problems = Vec::new();
+    let mut problems = std::mem::take(&mut snapshot.problems);
     let runs = rest::check_runs(gh, link, &head, &mut problems);
-    snapshot.checks = settle(runs, "check runs", &mut problems);
+    (snapshot.checks, snapshot.head_since) = settle(runs, "check runs", &mut problems);
     let statuses = rest::statuses(gh, link, &head, &mut problems);
     snapshot
         .checks

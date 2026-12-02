@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 
 use super::{execute, request_marker};
 use crate::error::Error;
-use crate::gh::FakeGh;
+use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
+use crate::pr::snapshot::case_tests::{edits_for, with_ids};
 
 mod stuck;
 
@@ -59,15 +60,20 @@ impl Scene {
             None => FakeGh::new().fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)"),
         };
         let gh = gh.ok("pulls/5/reviews", "[[]]");
+        let comments = with_ids(&self.comments);
         let gh = if self.unreadable {
             gh.fail("issues/5/comments", "gh: Server Error (HTTP 500)")
         } else {
-            gh.ok("issues/5/comments", &json!([self.comments]).to_string())
+            gh.ok("issues/5/comments", &json!([comments]).to_string())
+        };
+        let gh = match edits_for(&comments) {
+            Some(edits) => gh.ok("graphql", &edits),
+            None => gh,
         };
         gh.ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", "[[]]")
-            .ok("pulls/5", &pull.to_string())
+            .ok("pulls/5", &included(FAKE_DATE, &pull.to_string()))
             .ok("graphql", &graph.to_string())
             .ok("issues/5/comments", r#"{"id":1}"#)
     }
