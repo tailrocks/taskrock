@@ -32,8 +32,8 @@ fn request_review_again_does_nothing_while_the_request_is_in_time() {
 
 #[test]
 fn request_review_does_not_ask_a_reviewer_that_reviewed_the_head() {
-    let state = json!({"code_review": {"commit_sha": HEAD, "status": "completed"},
-        "security_review": {"commit_sha": HEAD, "status": "completed"}});
+    let state = json!({"code_review": {"commit_sha": HEAD, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false},
+        "security_review": {"commit_sha": HEAD, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false}});
     let review = json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
         "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}});
     let (gh, result) = run(&Scene::at(HEAD, vec![review]), false);

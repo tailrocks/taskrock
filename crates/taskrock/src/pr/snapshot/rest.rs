@@ -1,4 +1,4 @@
-//! The REST reads of a snapshot, except the comments.
+//! The REST reads of a snapshot.
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -75,7 +75,17 @@ struct Run {
     name: String,
     status: String,
     conclusion: Option<String>,
-    started_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Suites {
+    total_count: u64,
+    check_suites: Vec<Suite>,
+}
+
+#[derive(Deserialize)]
+struct Suite {
+    created_at: String,
 }
 
 #[derive(Deserialize)]
@@ -173,6 +183,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
             entry: None,
         },
         bot_states: Vec::new(),
+        review_ledger: super::ReviewLedger::default(),
         requests: Vec::new(),
         head_since: None,
         read_at: read_at.unwrap_or_default(),
@@ -182,14 +193,13 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
     })
 }
 
-/// Read 2: the check runs of the head commit, and the time GitHub started the first of them: the
-/// first time that GitHub wrote about the head. The answer is an object.
+/// Read 2: the check runs of the head commit. The answer is an object.
 pub(super) fn check_runs(
     gh: &dyn Gh,
     link: &PullLink,
     head: &str,
     problems: &mut Vec<String>,
-) -> Result<(Vec<CheckFact>, Option<Timestamp>), Error> {
+) -> Result<Vec<CheckFact>, Error> {
     let path = format!(
         "{}/commits/{head}/check-runs?per_page={PAGE}",
         link.repo_path()
@@ -204,9 +214,6 @@ pub(super) fn check_runs(
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
     // second check suite, so a name can come back more than once. Only its newest run, the one
     // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
-    let first = (runs.check_runs.iter())
-        .filter_map(|run| Timestamp::parse(run.started_at.as_deref()?))
-        .min();
     let mut facts: Vec<(u64, CheckFact)> = Vec::new();
     for run in runs.check_runs {
         let fact = CheckFact {
@@ -220,7 +227,40 @@ pub(super) fn check_runs(
             None => facts.push((run.id, fact)),
         }
     }
-    Ok((facts.into_iter().map(|(_, fact)| fact).collect(), first))
+    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
+}
+
+/// The first time GitHub created a check suite for this commit.
+pub(super) fn check_suites(
+    gh: &dyn Gh,
+    link: &PullLink,
+    head: &str,
+) -> Result<Option<Timestamp>, Error> {
+    let path = format!(
+        "{}/commits/{head}/check-suites?per_page={PAGE}",
+        link.repo_path()
+    );
+    let stdout = gh.run(&["api", "--paginate", "--slurp", &path], None)?;
+    let pages: Vec<Suites> =
+        serde_json::from_str(&stdout).map_err(|error| Error::Json(error.to_string()))?;
+    let Some(count) = pages.first().map(|page| page.total_count) else {
+        return Err(Error::Json("no check suite page was returned".into()));
+    };
+    let suites = pages.into_iter().flat_map(|page| page.check_suites);
+    let mut earliest: Option<Timestamp> = None;
+    let mut seen = 0;
+    for suite in suites {
+        seen += 1;
+        let time = Timestamp::parse(&suite.created_at)
+            .ok_or_else(|| Error::Json("a check suite has no readable creation time".into()))?;
+        earliest = Some(earliest.map_or(time, |old| old.min(time)));
+    }
+    if seen < count {
+        return Err(Error::Json(format!(
+            "only {seen} of {count} check suites were read"
+        )));
+    }
+    Ok(earliest)
 }
 
 /// Read 3: the combined commit status of the head commit.

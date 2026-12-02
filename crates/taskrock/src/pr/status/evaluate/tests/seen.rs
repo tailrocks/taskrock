@@ -49,7 +49,7 @@ fn seen_a_head_without_a_time_of_github_is_missing_review_and_never_a_note() {
 }
 
 #[test]
-fn seen_a_reviewer_that_never_reviewed_or_was_asked_is_not_waited_for() {
+fn seen_an_empty_ledger_has_no_finding() {
     let mut snapshot = ready();
     snapshot.head_since = Some(ago(100 * STUCK));
     assert_eq!(judged(&snapshot, &config::default()).findings, []);
@@ -97,7 +97,11 @@ fn seen_only_an_explicit_required_zero_turns_the_wait_into_a_note() {
     );
     assert_eq!(
         (codes(&note), note.state),
-        (vec!["bot_review_stale"], State::Ready)
+        (vec!["bot_review_pending"], State::Waiting)
+    );
+    assert_eq!(
+        codes(&judged(&pushed(STUCK), &advisory)),
+        ["bot_review_stale"]
     );
 }
 

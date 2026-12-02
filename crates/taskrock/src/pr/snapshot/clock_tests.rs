@@ -2,6 +2,7 @@
 
 use super::case_tests::Case;
 use super::{PullSnapshot, Timestamp, read};
+use serde_json::json;
 
 fn read_dated(date: &str) -> PullSnapshot {
     let mut case = Case::recorded(2963);
@@ -31,4 +32,45 @@ fn clock_a_date_that_cannot_be_read_is_a_problem_and_not_a_guess() {
         assert_eq!(snapshot.read_at, Timestamp::default(), "{date}");
         assert!(snapshot.problems[0].contains("Date header"), "{date}");
     }
+}
+
+#[test]
+fn clock_uses_the_earliest_check_suite_creation_across_pages() {
+    let mut case = Case::recorded(2963);
+    case.checks = json!({"total_count": 1, "check_runs": [
+        {"id": 1, "name": "Required", "status": "in_progress", "started_at": "2026-11-20T00:00:00Z"}
+    ]})
+    .to_string();
+    case.suites = json!([
+        {"total_count": 2, "check_suites": [{"created_at": "2026-12-02T11:50:00Z"}]},
+        {"total_count": 2, "check_suites": [{"created_at": "2026-12-02T11:40:00Z"}]}
+    ])
+    .to_string();
+    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    assert_eq!(
+        snapshot.head_since,
+        Timestamp::parse("2026-12-02T11:40:00Z")
+    );
+    assert_eq!(
+        snapshot
+            .read_at
+            .since(snapshot.head_since.expect("a suite")),
+        20 * 60
+    );
+    assert_eq!(snapshot.problems, [] as [String; 0]);
+}
+
+#[test]
+fn clock_incomplete_check_suite_data_cannot_start_the_wait() {
+    let mut case = Case::recorded(2963);
+    case.suites =
+        r#"[{"total_count":2,"check_suites":[{"created_at":"2026-12-02T11:50:00Z"}]}]"#.to_owned();
+    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    assert!(snapshot.head_since.is_none());
+    assert!(
+        snapshot
+            .problems
+            .iter()
+            .any(|problem| problem.contains("only 1 of 2 check suites"))
+    );
 }

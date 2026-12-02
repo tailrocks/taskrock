@@ -12,12 +12,13 @@ pub(crate) struct Case {
     pub(crate) number: u64,
     pub pull: String,
     pub checks: String,
+    pub suites: String,
     pub status: String,
     pub reviews: String,
     pub rules: Result<String, String>,
     pub comments: String,
-    /// The last edits of the comments, when a test needs other than `edits`.
-    pub edits: Option<String>,
+    /// Explicit ledger responses when a test needs other than comments from the fixture.
+    pub ledger: Option<Vec<Result<String, String>>>,
     pub graphs: Vec<String>,
     /// The `Date` header of the reply to the read of the pull request.
     pub date: String,
@@ -38,11 +39,12 @@ impl Case {
             number,
             pull: fixture("pull", &n),
             checks: fixture("checks", &n),
+            suites: EMPTY_SUITES.to_owned(),
             status: fixture("status", &n),
             reviews: fixture("reviews", &n),
             rules: Ok(fixture("rules", "main")),
             comments: fixture("comments", &n),
-            edits: None,
+            ledger: None,
             graphs: vec![fixture("threads", &n)],
             date: FAKE_DATE.to_owned(),
         }
@@ -61,17 +63,24 @@ impl Case {
         let n = self.number;
         let gh = FakeGh::new()
             .ok(&format!("pulls/{n}/reviews"), &self.reviews)
-            .ok(&format!("issues/{n}/comments"), &self.comments)
             .ok("check-runs", &self.checks)
+            .ok("check-suites", &self.suites)
             .ok("/status", &self.status);
         let gh = match &self.rules {
             Ok(rules) => gh.ok("rules/branches", rules),
             Err(stderr) => gh.fail("rules/branches", stderr),
         };
-        let gh = match self.edits() {
-            Some(edits) => gh.ok("graphql", &edits),
-            None => gh,
-        };
+        let ledger = self.ledger.clone().unwrap_or_else(|| {
+            let pages: Vec<Vec<serde_json::Value>> =
+                serde_json::from_str(&self.comments).expect("comments are JSON");
+            vec![Ok(ledger_for(
+                &pages.into_iter().flatten().collect::<Vec<_>>(),
+            ))]
+        });
+        let gh = ledger.into_iter().fold(gh, |gh, reply| match reply {
+            Ok(page) => gh.ok("graphql", &page),
+            Err(error) => gh.fail("graphql", &error),
+        });
         let gh = self
             .graphs
             .iter()
@@ -99,68 +108,37 @@ pub(super) fn queued(page: &str) -> String {
     answer.to_string()
 }
 
-impl Case {
-    /// The reply to the read of the last edits of the comments, when `read` makes it.
-    fn edits(&self) -> Option<String> {
-        let pages: Vec<Vec<serde_json::Value>> = serde_json::from_str(&self.comments).ok()?;
-        let comments: Vec<_> = pages.into_iter().flatten().collect();
-        self.edits
-            .clone()
-            .filter(|_| has_app_state(&comments))
-            .or_else(|| edits_for(&comments))
-    }
+pub(crate) const EMPTY_SUITES: &str = r#"[{"total_count":0,"check_suites":[]}]"#;
+
+/// Project recorded REST comments into ledger nodes. The fixture does not record editors.
+pub(crate) fn ledger_for(comments: &[serde_json::Value]) -> String {
+    let comments: Vec<_> = comments.iter().map(ledger_comment).collect();
+    ledger_page(&comments, &[], &[]).to_string()
 }
 
-/// Whether an App has a review state in `comments`: then `read` asks who edited them last.
-fn has_app_state(comments: &[serde_json::Value]) -> bool {
-    comments.iter().any(|c| {
-        let login = c["user"]["login"].as_str().unwrap_or("");
-        c["body"]
+pub(crate) fn ledger_comment(comment: &serde_json::Value) -> serde_json::Value {
+    let author = comment["user"]["login"].as_str().map(|login| {
+        let is_bot = comment["user"]["type"]
             .as_str()
-            .unwrap_or("")
-            .contains("codex-review-state:v1")
-            && login.ends_with("[bot]")
-    })
+            .map_or_else(|| login.ends_with("[bot]"), |kind| kind == "Bot");
+        json!({"login": login.trim_end_matches("[bot]"),
+            "__typename": if is_bot { "Bot" } else { "User" }})
+    });
+    let created = comment["created_at"]
+        .as_str()
+        .unwrap_or("2026-11-26T19:50:26Z");
+    let updated = comment["updated_at"].as_str().unwrap_or(created);
+    json!({"body": comment["body"].as_str().unwrap_or(""), "author": author,
+        "createdAt": created, "updatedAt": updated, "lastEditedAt": null, "editor": null})
 }
 
-/// The reply of GitHub to that read, when `read` makes it: every comment edited by its author.
-pub(crate) fn edits_for(comments: &[serde_json::Value]) -> Option<String> {
-    has_app_state(comments).then(|| {
-        let nodes: Vec<_> = comments
-            .iter()
-            .map(|c| {
-                edited_by_author(
-                    c["id"].as_u64().unwrap_or(0),
-                    c["user"]["login"].as_str().unwrap_or(""),
-                )
-            })
-            .collect();
-        edits_page(&nodes)
-    })
-}
-
-/// `comments` with the `id` that GitHub gives each one, by position where a test left it out.
-pub(crate) fn with_ids(comments: &[serde_json::Value]) -> Vec<serde_json::Value> {
-    let numbered = comments.iter().enumerate();
-    numbered
-        .map(|(i, c)| {
-            let mut c = c.clone();
-            c["id"] = c.get("id").cloned().unwrap_or_else(|| json!(i + 1));
-            c
-        })
-        .collect()
-}
-
-/// The node of one comment that its author, `login` as REST writes it, edited.
-pub(crate) fn edited_by_author(id: u64, login: &str) -> serde_json::Value {
-    let editor = json!({"login": login.trim_end_matches("[bot]"),
-        "__typename": if login.ends_with("[bot]") { "Bot" } else { "User" }});
-    json!({"databaseId": id, "lastEditedAt": "2026-11-27T20:35:55Z", "editor": editor})
-}
-
-/// The answer of the query of the last edits, with `nodes` as its only page.
-pub(crate) fn edits_page(nodes: &[serde_json::Value]) -> String {
-    json!({"data": {"repository": {"pullRequest": {"comments": {
-        "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": nodes}}}}})
-    .to_string()
+/// One complete page for each of the ledger's three connections.
+pub(crate) fn ledger_page(
+    comments: &[serde_json::Value],
+    reviews: &[serde_json::Value],
+    events: &[serde_json::Value],
+) -> serde_json::Value {
+    let page = |nodes: &[serde_json::Value]| json!({"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": nodes});
+    json!({"data": {"repository": {"pullRequest": {
+        "comments": page(comments), "reviews": page(reviews), "timelineItems": page(events)}}}})
 }

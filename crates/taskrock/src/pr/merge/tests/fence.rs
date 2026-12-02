@@ -81,7 +81,7 @@ fn fence_a_review_state_that_a_user_rewrites_after_the_gate_stops_the_merge() {
         codex_editor: Some("the-shared-agent"),
         ..reviewed()
     };
-    stopped(&reviewed().then(&later), 20, "unknown_state");
+    stopped(&reviewed().then(&later), 20, "bot_review_tampered");
 }
 
 #[test]
@@ -94,6 +94,16 @@ fn fence_a_review_state_that_is_deleted_after_the_gate_stops_the_merge() {
 }
 
 #[test]
+fn fence_a_deletion_event_after_the_gate_stops_the_merge() {
+    let later = Scene {
+        codex_head: None,
+        codex_deleted_by: Some("editor"),
+        ..reviewed()
+    };
+    stopped(&reviewed().then(&later), 20, "bot_review_tampered");
+}
+
+#[test]
 fn gate_a_review_state_that_a_user_edited_to_completed_keeps_the_merge_closed() {
     // The comment is still authored by the connector, and its text says completed, no findings.
     for config in [None, Some(super::required()), Some(super::advisory())] {
@@ -102,13 +112,7 @@ fn gate_a_review_state_that_a_user_edited_to_completed_keeps_the_merge_closed() 
             config,
             ..reviewed()
         };
-        stopped(&scene.gh(), 20, "unknown_state");
-        let done = run(&scene.gh()).expect("not ready");
-        assert!(
-            done.lines[0].contains("last edited by the-shared-agent"),
-            "{:?}",
-            done.lines
-        );
+        stopped(&scene.gh(), 20, "bot_review_tampered");
     }
 }
 

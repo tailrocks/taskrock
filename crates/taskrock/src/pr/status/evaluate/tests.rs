@@ -4,12 +4,13 @@ use super::{State, Verdict, evaluate};
 use crate::config;
 use crate::link::PullLink;
 use crate::pr::snapshot::{
-    CheckFact, PullSnapshot, PullState, QueueFact, ThreadFact, Timestamp, VerdictFact,
+    CheckFact, PullSnapshot, PullState, QueueFact, ReviewLedger, ThreadFact, Timestamp, VerdictFact,
 };
 
 mod blockers;
 mod fixtures;
 mod independent;
+mod ledger;
 mod order;
 mod seen;
 mod waits;
@@ -52,6 +53,7 @@ pub(super) fn ready() -> PullSnapshot {
             entry: None,
         },
         bot_states: Vec::new(),
+        review_ledger: ReviewLedger::default(),
         requests: Vec::new(),
         head_since: None,
         read_at: NOW,

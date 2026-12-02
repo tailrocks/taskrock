@@ -7,7 +7,7 @@ use super::{execute, request_marker};
 use crate::error::Error;
 use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
-use crate::pr::snapshot::case_tests::{edits_for, with_ids};
+use crate::pr::snapshot::case_tests::{EMPTY_SUITES, ledger_comment, ledger_page};
 
 mod stuck;
 
@@ -60,22 +60,41 @@ impl Scene {
             None => FakeGh::new().fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)"),
         };
         let gh = gh.ok("pulls/5/reviews", "[[]]");
-        let comments = with_ids(&self.comments);
         let gh = if self.unreadable {
-            gh.fail("issues/5/comments", "gh: Server Error (HTTP 500)")
+            gh.fail("graphql", "gh: Server Error (HTTP 500)")
         } else {
-            gh.ok("issues/5/comments", &json!([comments]).to_string())
-        };
-        let gh = match edits_for(&comments) {
-            Some(edits) => gh.ok("graphql", &edits),
-            None => gh,
+            gh.ok("graphql", &self.ledger())
         };
         gh.ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
+            .ok("check-suites", EMPTY_SUITES)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", "[[]]")
             .ok("pulls/5", &included(FAKE_DATE, &pull.to_string()))
             .ok("graphql", &graph.to_string())
             .ok("issues/5/comments", r#"{"id":1}"#)
+    }
+
+    fn ledger(&self) -> String {
+        let comments: Vec<_> = self.comments.iter().map(ledger_comment).collect();
+        let reviews: Vec<_> = self
+            .comments
+            .iter()
+            .filter_map(|comment| {
+                let body = comment["body"].as_str()?;
+                let state = body
+                    .split_once("<!-- codex-review-state:v1 ")?
+                    .1
+                    .split_once(" -->")?
+                    .0;
+                let state: Value = serde_json::from_str(state).ok()?;
+                let head = state["code_review"]["commit_sha"].as_str()?;
+                Some(json!({"id":"R", "body":"<!-- codex-review-receipt:v1 -->",
+                "author":{"login":"chatgpt-codex-connector", "__typename":"Bot"},
+                "commit":{"oid":head}, "state":"COMMENTED", "isMinimized":false,
+                "lastEditedAt":null, "editor":null, "comments":{"totalCount":1}}))
+            })
+            .collect();
+        ledger_page(&comments, &reviews, &[]).to_string()
     }
 }
 

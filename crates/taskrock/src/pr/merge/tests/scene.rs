@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
-use crate::pr::snapshot::case_tests::{edited_by_author, edits_page};
+use crate::pr::snapshot::case_tests::{EMPTY_SUITES, ledger_comment, ledger_page};
 
 pub(super) const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 pub(super) const OLD: &str = "fedcba9876543210fedcba9876543210fedcba98";
@@ -51,6 +51,7 @@ pub(super) struct Scene {
     pub codex_findings: Option<bool>,
     /// The login that last edited the Codex state comment. `None`: the connector itself.
     pub codex_editor: Option<&'static str>,
+    pub codex_deleted_by: Option<&'static str>,
     /// How many unresolved blocking threads of a bot the pull request has.
     pub threads: usize,
     /// The `taskrock.toml` of the owner, or none.
@@ -70,6 +71,7 @@ impl Scene {
             codex_head: None,
             codex_findings: None,
             codex_editor: None,
+            codex_deleted_by: None,
             threads: 0,
             config: None,
             check_failed: Some(false),
@@ -106,8 +108,8 @@ impl Scene {
 
     fn comments(&self) -> String {
         let note = |sha: &str| {
-            let state = json!({"code_review": {"commit_sha": sha, "status": "completed"},
-                "security_review": {"commit_sha": sha, "status": "completed"}});
+            let state = json!({"code_review": {"commit_sha": sha, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false},
+                "security_review": {"commit_sha": sha, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false}});
             let state = if let Some(found) = self.codex_findings {
                 let mut state = state;
                 state["code_review"]["has_unresolved_findings"] = json!(found);
@@ -146,6 +148,40 @@ impl Scene {
         .to_string()
     }
 
+    fn ledger(&self) -> String {
+        let comments: Vec<Vec<serde_json::Value>> =
+            serde_json::from_str(&self.comments()).expect("scene comments are JSON");
+        let mut comments: Vec<_> = comments.iter().flatten().map(ledger_comment).collect();
+        if let (Some(editor), Some(comment)) = (self.codex_editor, comments.first_mut()) {
+            comment["lastEditedAt"] = json!("2026-11-28T10:00:01Z");
+            comment["editor"] = json!({"login": editor.trim_end_matches("[bot]"),
+                "__typename": if editor.ends_with("[bot]") { "Bot" } else { "User" }});
+        }
+        let reviews: Vec<_> = self
+            .codex_head
+            .map(|head| {
+                json!({
+                    "id": "R", "body": "<!-- codex-review-receipt:v1 -->",
+                    "author": {"login": "chatgpt-codex-connector", "__typename": "Bot"},
+                    "commit": {"oid": head}, "state": "COMMENTED", "isMinimized": false,
+                    "lastEditedAt": null, "editor": null, "comments": {"totalCount": 1}
+                })
+            })
+            .into_iter()
+            .collect();
+        let events: Vec<_> = self
+            .codex_deleted_by
+            .map(|login| {
+                json!({
+                    "__typename":"CommentDeletedEvent", "actor":{"login":login,"__typename":"User"},
+                    "deletedCommentAuthor":{"login":"chatgpt-codex-connector","__typename":"Bot"}
+                })
+            })
+            .into_iter()
+            .collect();
+        ledger_page(&comments, &reviews, &events).to_string()
+    }
+
     /// The replies of one read of the pull request, after those of `gh`.
     fn reads(&self, gh: FakeGh) -> FakeGh {
         let gh = match &self.config {
@@ -155,13 +191,9 @@ impl Scene {
         let gh = gh
             .ok("pulls/5/reviews", &self.reviews())
             .ok("issues/5/comments", &self.comments());
-        let gh = if self.codex_head.is_some() {
-            let editor = self.codex_editor.unwrap_or("chatgpt-codex-connector[bot]");
-            gh.ok("graphql", &edits_page(&[edited_by_author(11, editor)]))
-        } else {
-            gh
-        };
+        let gh = gh.ok("graphql", &self.ledger());
         gh.ok("check-runs", &self.check_runs())
+            .ok("check-suites", EMPTY_SUITES)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", RULES)
             .ok("pulls/5", &included(FAKE_DATE, &self.pull()))

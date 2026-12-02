@@ -106,6 +106,7 @@ struct RawIndependent {
     required: Option<u32>,
     stuck_after_minutes: u32,
     repos: Vec<String>,
+    trusted_actors: Vec<String>,
     /// `None`: the default reviewer, the Codex connector.
     reviewer: Option<Vec<RawReviewer>>,
 }
@@ -117,6 +118,7 @@ impl Default for RawIndependent {
             required: None,
             stuck_after_minutes: default.stuck_after_minutes,
             repos: default.repos,
+            trusted_actors: default.trusted_actors,
             reviewer: None,
         }
     }
@@ -271,6 +273,7 @@ impl From<RawIndependent> for IndependentReview {
             required: raw.required.map_or(Required::Seen, Required::Count),
             stuck_after_minutes: raw.stuck_after_minutes,
             repos: raw.repos,
+            trusted_actors: raw.trusted_actors,
             reviewers,
         }
     }

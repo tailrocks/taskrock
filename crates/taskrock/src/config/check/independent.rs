@@ -19,6 +19,16 @@ pub(super) fn check(config: &Config, out: &mut Vec<String>) {
         ),
         Required::Seen | Required::Count(_) => {}
     }
+    if !independent.trusted_actors.is_empty() {
+        out.push("review.independent.trusted_actors must be empty until the shared agent identity can be verified".to_owned());
+    }
+    for login in &independent.trusted_actors {
+        if login.to_ascii_lowercase().ends_with("[bot]") {
+            out.push(format!(
+                "review.independent.trusted_actors cannot include the bot login {login:?}"
+            ));
+        }
+    }
     let keys: Vec<String> = (independent.repos.iter())
         .map(|repo| repo.to_ascii_lowercase())
         .collect();

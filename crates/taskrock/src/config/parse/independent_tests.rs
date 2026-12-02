@@ -9,6 +9,7 @@ fn config_independent_defaults_to_waiting_for_a_reviewer_that_was_seen() {
     let config = parse("version = 1\n[review]\nmax_rounds = 2\n").expect("the file parses");
     assert_eq!(config.review.independent, IndependentReview::default());
     assert_eq!(config.review.independent.required, Required::Seen);
+    assert_eq!(config.review.independent.trusted_actors, [] as [String; 0]);
     assert_eq!(
         config.review.independent.reviewers[0].login,
         "chatgpt-codex-connector[bot]"
@@ -16,6 +17,13 @@ fn config_independent_defaults_to_waiting_for_a_reviewer_that_was_seen() {
     let table = parse("version = 1\n[review.independent]\nstuck_after_minutes = 10\n")
         .expect("the file parses");
     assert_eq!(table.review.independent.required, Required::Seen);
+}
+
+#[test]
+fn config_independent_reads_trusted_actors() {
+    let text = "version = 1\n[review.independent]\ntrusted_actors = [\"a-maintainer\"]\n";
+    let config = parse(text).expect("the file parses");
+    assert_eq!(config.review.independent.trusted_actors, ["a-maintainer"]);
 }
 
 #[test]

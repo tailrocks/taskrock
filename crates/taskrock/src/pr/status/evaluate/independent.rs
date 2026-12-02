@@ -54,14 +54,37 @@ pub(crate) fn head_review(
     let same = |login: &str| login.eq_ignore_ascii_case(&reviewer.login);
     let stuck = |since| is_stuck(snapshot, since, stuck_after_minutes);
     let latest = snapshot.bot_states.iter().rfind(|state| same(&state.login));
+    let receipts = snapshot.review_ledger.receipts.iter().filter(|receipt| {
+        same(&receipt.login)
+            && receipt.is_receipt
+            && receipt
+                .head
+                .as_deref()
+                .is_some_and(|sha| sha.eq_ignore_ascii_case(head))
+    });
+    let has_receipt = receipts.count() > 0;
     if let Some(state) = latest.filter(|state| on_head(state, head)) {
         let here = [&state.code, &state.security]
             .into_iter()
             .filter(|r| r.sha.eq_ignore_ascii_case(head));
         let here: Vec<_> = here.collect();
-        return if here.iter().any(|review| review.findings == Some(true)) {
+        return if here.iter().any(|review| review.findings == Some(true))
+            || snapshot.threads.iter().any(|thread| {
+                !thread.resolved
+                    && thread.first_is_bot
+                    && (same(&thread.first_author)
+                        || format!("{}[bot]", thread.first_author)
+                            .eq_ignore_ascii_case(&reviewer.login))
+            }) {
             HeadReview::Findings
-        } else if here.len() == 2 && here.iter().all(|r| r.status == BotStatus::Completed) {
+        } else if has_receipt
+            && here.len() == 2
+            && here.iter().all(|r| {
+                r.status == BotStatus::Completed
+                    && r.findings.is_some()
+                    && r.has_any_findings.is_some()
+            })
+        {
             HeadReview::Satisfied
         } else if stuck(state.seen_at) {
             HeadReview::Stuck {
@@ -81,7 +104,22 @@ pub(crate) fn head_review(
         Some(at) if stuck(at) => HeadReview::Stuck { since: at },
         _ => HeadReview::Missing {
             requested,
-            stale: latest.is_some(),
+            stale: latest.is_some()
+                || snapshot
+                    .review_ledger
+                    .bot_comments
+                    .iter()
+                    .any(|login| same(login))
+                || snapshot
+                    .review_ledger
+                    .receipts
+                    .iter()
+                    .any(|receipt| same(&receipt.login))
+                || snapshot
+                    .review_ledger
+                    .changes
+                    .iter()
+                    .any(|change| same(&change.login)),
         },
     }
 }
@@ -171,6 +209,17 @@ pub(super) fn judge(
         stuck_after: independent.stuck_after_minutes,
     };
     for (reviewer, review) in reviews {
+        if tampered(snapshot, reviewer, &independent.trusted_actors) {
+            out.push(Finding::new(
+                Code::BotReviewTampered,
+                format!(
+                    "The review records of {} were changed or contradict each other.",
+                    reviewer.login
+                ),
+                "human: investigate the review records before merging",
+            ));
+            continue;
+        }
         let (review, binding) = match review {
             HeadReview::Satisfied => continue,
             HeadReview::Findings => {
@@ -187,7 +236,10 @@ pub(super) fn judge(
                     None => continue,
                 }
             }
-            _ if required == 0 => (review, false),
+            _ if required == 0 => match seen(review, snapshot, independent.stuck_after_minutes) {
+                Some(review) => (review, false),
+                None => continue,
+            },
             _ => continue,
         };
         // A draft is not reviewed by the bots: its blocker is the draft itself.
@@ -195,6 +247,59 @@ pub(super) fn judge(
             out.extend(words.finding(reviewer, review, binding));
         }
     }
+}
+
+fn tampered(snapshot: &PullSnapshot, reviewer: &Reviewer, _trusted: &[String]) -> bool {
+    let same = |login: &str| login.eq_ignore_ascii_case(&reviewer.login);
+    if snapshot
+        .review_ledger
+        .changes
+        .iter()
+        .filter(|change| same(&change.login))
+        .any(|change| {
+            !change.actor.as_ref().is_some_and(|actor| {
+                actor.is_bot
+                    && (same(&actor.login)
+                        || format!("{}[bot]", actor.login).eq_ignore_ascii_case(&reviewer.login))
+            })
+        })
+    {
+        return true;
+    }
+    let receipts: Vec<_> = snapshot
+        .review_ledger
+        .receipts
+        .iter()
+        .filter(|receipt| {
+            same(&receipt.login)
+                && receipt.is_receipt
+                && receipt
+                    .head
+                    .as_deref()
+                    .is_some_and(|head| head.eq_ignore_ascii_case(&snapshot.head_sha))
+        })
+        .collect();
+    if receipts.is_empty() {
+        return false;
+    }
+    let Some(state) = snapshot
+        .bot_states
+        .iter()
+        .rfind(|state| same(&state.login) && on_head(state, &snapshot.head_sha))
+    else {
+        return true;
+    };
+    if [&state.code, &state.security].iter().any(|review| {
+        review.sha.eq_ignore_ascii_case(&snapshot.head_sha)
+            && review.status == BotStatus::Completed
+            && (review.findings.is_none() || review.has_any_findings.is_none())
+    }) {
+        return true;
+    }
+    let findings = [&state.code, &state.security].iter().any(|review| {
+        review.sha.eq_ignore_ascii_case(&snapshot.head_sha) && review.has_any_findings == Some(true)
+    });
+    findings && receipts.iter().all(|receipt| receipt.inline_comments == 0)
 }
 
 /// The texts of the findings of one pull request.

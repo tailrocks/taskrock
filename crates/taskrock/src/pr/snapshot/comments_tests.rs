@@ -1,25 +1,26 @@
-//! The review states and the requests that the snapshot reads from the issue comments, and the
-//! rule of the base branch about review threads.
+//! The review state and request markers of the ledger's issue comments.
 
 use serde_json::{Value, json};
 
-use super::case_tests::{Case, edits_page, with_ids};
-use super::{BotStatus, PullSnapshot, Timestamp, read, request_marker};
+use super::case_tests::{Case, ledger_comment, ledger_page};
+use super::{BotStatus, PullSnapshot, ReviewChangeKind, Timestamp, read, request_marker};
+
+const CODEX: &str = "chatgpt-codex-connector[bot]";
 
 fn read_with(comments: &[Value]) -> PullSnapshot {
     let mut case = Case::recorded(2963);
-    case.comments = json!([with_ids(comments)]).to_string();
+    case.ledger = Some(vec![Ok(ledger_page(comments, &[], &[]).to_string())]);
     read(&case.gh(), &case.link()).expect("the pull is read")
 }
 
 fn comment(login: &str, body: &str) -> Value {
-    json!({"body": body, "created_at": "2026-11-26T19:50:26Z", "updated_at": "2026-11-27T20:35:55Z",
-        "user": {"login": login}})
+    ledger_comment(&json!({"body": body, "created_at": "2026-11-26T19:50:26Z",
+        "updated_at": "2026-11-27T20:35:55Z", "user": {"login": login}}))
 }
 
 fn state(code_status: &str, findings: Option<bool>) -> String {
     let code = json!({"commit_sha": "a".repeat(40), "status": code_status,
-        "has_unresolved_findings": findings});
+        "has_unresolved_findings": findings, "has_any_findings": true});
     let security = json!({"commit_sha": "b".repeat(40), "status": "completed"});
     format!(
         "<!-- codex-review-state:v1 {} -->",
@@ -28,10 +29,10 @@ fn state(code_status: &str, findings: Option<bool>) -> String {
 }
 
 #[test]
-fn comments_keep_the_author_and_the_last_edit_of_each_state() {
-    let found = read_with(&[comment("the-shared-agent", &state("completed", None))]);
+fn comments_keep_the_author_and_the_last_update_of_a_bot_state() {
+    let found = read_with(&[comment(CODEX, &state("completed", None))]);
     let seen = &found.bot_states[0];
-    assert_eq!(seen.login, "the-shared-agent");
+    assert_eq!(seen.login, CODEX);
     let edited = Timestamp::parse("2026-11-27T20:35:55Z").expect("a time");
     assert_eq!(seen.seen_at, edited);
     assert_eq!(
@@ -41,12 +42,23 @@ fn comments_keep_the_author_and_the_last_edit_of_each_state() {
 }
 
 #[test]
-fn comments_read_the_findings_flag_as_true_false_or_unknown() {
+fn comments_distinguish_any_findings_from_unresolved_findings() {
     let all = [Some(true), Some(false), None]
         .map(|findings| comment("x[bot]", &state("completed", findings)));
     let found = read_with(&all);
-    let flags: Vec<_> = found.bot_states.iter().map(|s| s.code.findings).collect();
-    assert_eq!(flags, [Some(true), Some(false), None]);
+    let flags: Vec<_> = found
+        .bot_states
+        .iter()
+        .map(|s| (s.code.findings, s.code.has_any_findings))
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            (Some(true), Some(true)),
+            (Some(false), Some(true)),
+            (None, Some(true))
+        ]
+    );
 }
 
 #[test]
@@ -57,10 +69,51 @@ fn comments_read_a_status_that_is_not_completed_as_running() {
 }
 
 #[test]
+fn comments_read_null_security_review_as_incomplete() {
+    let code = json!({"commit_sha":"a".repeat(40), "status":"completed", "has_any_findings":true, "has_unresolved_findings":true});
+    let security = json!({"commit_sha":null,"status":null,"has_any_findings":null,"has_unresolved_findings":null});
+    let body = format!(
+        "<!-- codex-review-state:v1 {} -->",
+        json!({"code_review":code,"security_review":security})
+    );
+    let found = read_with(&[comment(CODEX, &body)]);
+    assert_eq!(found.bot_states.len(), 1);
+    assert_eq!(found.bot_states[0].security.status, BotStatus::Running);
+    assert_eq!(found.bot_states[0].security.sha, "");
+    assert_eq!(found.problems, [] as [String; 0]);
+}
+
+#[test]
+fn comments_parse_recorded_public_state_projections() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/pr/review-ledger-public.json"
+    );
+    let fixture: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("fixture is readable"))
+            .expect("fixture is JSON");
+    let cases = fixture["fixtures"].as_array().expect("public cases");
+    assert_eq!(cases.len(), 3);
+    for case in cases {
+        let state = &case["state_comment"]["state"];
+        let body = format!("<!-- codex-review-state:v1 {state} -->");
+        let found = read_with(&[comment(CODEX, &body)]);
+        assert_eq!(found.bot_states.len(), 1);
+        assert_eq!(
+            found.bot_states[0].code.sha,
+            case["head"]["oid"].as_str().expect("head")
+        );
+        assert_eq!(found.bot_states[0].code.findings, Some(true));
+        assert_eq!(found.bot_states[0].security.status, BotStatus::Running);
+        assert_eq!(found.problems, [] as [String; 0]);
+    }
+}
+
+#[test]
 fn comments_read_a_request_of_a_head_and_a_login() {
     let head = "c".repeat(40);
     let body = format!("@codex review\n\n{}", request_marker(&head, "x[bot]"));
-    let found = read_with(&[comment("the-shared-agent", &body)]);
+    let found = read_with(&[comment("reviewer", &body)]);
     let request = &found.requests[0];
     assert_eq!(
         (request.head.as_str(), request.login.as_str()),
@@ -73,16 +126,48 @@ fn comments_read_a_request_of_a_head_and_a_login() {
 }
 
 #[test]
-fn comments_with_a_state_that_does_not_parse_are_a_problem_only_for_an_app() {
+fn comments_ignore_user_state_and_report_a_malformed_bot_state() {
     let bad = "<!-- codex-review-state:v1 {\"nope\":1} -->";
-    let found = read_with(&[comment("someone", bad)]);
-    assert!(
-        found.bot_states.is_empty() && found.problems.is_empty(),
-        "{:?}",
-        found.problems
-    );
-    let found = read_with(&[comment("x[bot]", bad)]);
-    assert!(found.bot_states.is_empty() && found.problems[0].contains("x[bot]"));
+    let user = read_with(&[
+        comment("chatgpt-codex-connector", &state("completed", None)),
+        comment("someone", bad),
+    ]);
+    assert!(user.bot_states.is_empty() && user.problems.is_empty());
+    assert_eq!(user.review_ledger.bot_comments, [] as [String; 0]);
+    let bot = read_with(&[comment("x[bot]", bad)]);
+    assert!(bot.bot_states.is_empty() && bot.problems[0].contains("x[bot]"));
+    assert_eq!(bot.review_ledger.bot_comments, ["x[bot]"]);
+}
+
+fn edited_state(editor: Value) -> PullSnapshot {
+    let mut node = comment(CODEX, &state("completed", Some(false)));
+    node["lastEditedAt"] = json!("2026-11-28T09:00:00Z");
+    node["editor"] = editor;
+    read_with(&[node])
+}
+
+#[test]
+fn comments_another_editor_cannot_attest_the_state() {
+    for editor in [
+        json!({"login": "chatgpt-codex-connector", "__typename": "User"}),
+        json!({"login": "other-app", "__typename": "Bot"}),
+        Value::Null,
+    ] {
+        let found = edited_state(editor);
+        assert_eq!(found.bot_states, []);
+        let change = &found.review_ledger.changes[0];
+        assert_eq!(change.kind, ReviewChangeKind::CommentEdited);
+        assert_eq!(change.login, CODEX);
+    }
+}
+
+#[test]
+fn comments_the_bot_can_edit_its_own_state() {
+    for login in ["chatgpt-codex-connector", CODEX] {
+        let found = edited_state(json!({"login": login, "__typename": "Bot"}));
+        assert_eq!(found.bot_states.len(), 1, "{login}");
+        assert_eq!(found.review_ledger.changes, []);
+    }
 }
 
 #[test]
@@ -102,98 +187,4 @@ fn rules_say_whether_the_base_waits_for_review_threads() {
     assert_eq!(rules(Ok(thread(false))), Some(false));
     assert_eq!(rules(Ok("[[]]".to_owned())), Some(false));
     assert_eq!(rules(Err("gh: Forbidden (HTTP 403)".to_owned())), None);
-}
-
-/// One state comment of the Codex connector, as the REST read lists it, with `edits` as the
-/// answer to the read of the last edits.
-fn read_edited(login: &str, edits: &str) -> PullSnapshot {
-    let mut case = Case::recorded(2963);
-    case.comments = json!([with_ids(&[comment(
-        login,
-        &state("completed", Some(false))
-    )])])
-    .to_string();
-    case.edits = Some(edits.to_owned());
-    read(&case.gh(), &case.link()).expect("the pull is read")
-}
-
-fn edit_of(id: u64, editor: &Value) -> Value {
-    json!({"databaseId": id, "lastEditedAt": "2026-11-28T09:00:00Z", "editor": editor})
-}
-
-const CODEX: &str = "chatgpt-codex-connector[bot]";
-
-#[test]
-fn comments_a_state_that_someone_else_edited_is_a_problem_and_not_a_state() {
-    let user = json!({"login": "the-shared-agent", "__typename": "User"});
-    let found = read_edited(CODEX, &edits_page(&[edit_of(1, &user)]));
-    assert!(found.bot_states.is_empty(), "{:?}", found.bot_states);
-    assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
-    assert!(found.problems[0].contains("last edited by the-shared-agent"));
-}
-
-#[test]
-fn comments_a_state_that_a_user_with_the_login_of_the_app_edited_is_not_trusted() {
-    // The REST login of an App ends in [bot], and GraphQL drops the suffix: a user account
-    // named like the App is a User, not a Bot.
-    let lookalike = json!({"login": "chatgpt-codex-connector", "__typename": "User"});
-    let found = read_edited(CODEX, &edits_page(&[edit_of(1, &lookalike)]));
-    assert!(found.bot_states.is_empty() && found.problems.len() == 1);
-}
-
-#[test]
-fn comments_a_state_that_another_app_edited_is_not_trusted() {
-    let other = json!({"login": "other-app", "__typename": "Bot"});
-    let found = read_edited(CODEX, &edits_page(&[edit_of(1, &other)]));
-    assert!(found.bot_states.is_empty() && found.problems.len() == 1);
-}
-
-#[test]
-fn comments_a_state_that_the_app_edited_itself_is_kept_in_any_spelling_of_its_login() {
-    for login in ["chatgpt-codex-connector", "chatgpt-codex-connector[bot]"] {
-        let app = json!({"login": login, "__typename": "Bot"});
-        let found = read_edited(CODEX, &edits_page(&[edit_of(1, &app)]));
-        assert_eq!(found.bot_states.len(), 1, "{login}");
-        assert!(found.problems.is_empty(), "{:?}", found.problems);
-    }
-    let never = json!({"databaseId": 1, "lastEditedAt": null, "editor": null});
-    assert_eq!(
-        read_edited(CODEX, &edits_page(&[never])).bot_states.len(),
-        1
-    );
-}
-
-#[test]
-fn comments_a_state_with_no_named_editor_or_no_edit_record_is_not_trusted() {
-    let nobody = edit_of(1, &Value::Null);
-    let found = read_edited(CODEX, &edits_page(&[nobody]));
-    assert!(found.bot_states.is_empty() && found.problems.len() == 1);
-    let missing = read_edited(CODEX, &edits_page(&[]));
-    assert!(missing.bot_states.is_empty() && missing.problems.len() == 1);
-}
-
-#[test]
-fn comments_no_state_is_trusted_when_the_last_edits_cannot_be_read() {
-    let found = read_edited(CODEX, "not json");
-    assert!(found.bot_states.is_empty(), "{:?}", found.bot_states);
-    assert!(found.problems[0].contains("last edits of the comments could not be read"));
-}
-
-#[test]
-fn comments_the_last_edits_are_read_only_for_the_state_of_an_app() {
-    let mut case = Case::recorded(2963);
-    case.comments = json!([with_ids(&[comment(
-        "the-shared-agent",
-        &state("completed", None)
-    )])])
-    .to_string();
-    let gh = case.gh();
-    let found = read(&gh, &case.link()).expect("the pull is read");
-    assert_eq!(found.bot_states.len(), 1);
-    let asked_edits = (gh.calls().iter()).any(|(_, input)| {
-        input
-            .as_deref()
-            .is_some_and(|input| input.contains("lastEditedAt"))
-    });
-    assert!(!asked_edits);
 }

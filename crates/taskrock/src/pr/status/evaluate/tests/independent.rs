@@ -31,7 +31,8 @@ fn part(sha: &str, status: BotStatus, findings: Option<bool>) -> BotReview {
     BotReview {
         sha: sha.to_owned(),
         status,
-        findings,
+        findings: findings.or(Some(false)),
+        has_any_findings: Some(false),
     }
 }
 
@@ -57,6 +58,17 @@ pub(super) fn done(login: &str, sha: &str) -> BotState {
 
 pub(super) fn with(state: BotState) -> PullSnapshot {
     let mut snapshot = ready();
+    if state.login.ends_with("[bot]") {
+        snapshot
+            .review_ledger
+            .receipts
+            .push(crate::pr::snapshot::ReviewReceipt {
+                login: state.login.clone(),
+                head: Some(state.code.sha.clone()),
+                inline_comments: 1,
+                is_receipt: true,
+            });
+    }
     snapshot.bot_states = vec![state];
     snapshot
 }
@@ -140,6 +152,10 @@ fn independent_i2_required_two_needs_two_distinct_logins() {
     assert_eq!(codes(&verdict), ["bot_review_missing"]);
     assert!(verdict.findings[0].detail.contains("second[bot]"));
     snapshot.bot_states.push(done("second[bot]", HEAD));
+    snapshot
+        .review_ledger
+        .receipts
+        .extend(with(done("second[bot]", HEAD)).review_ledger.receipts);
     assert_eq!(judged(&snapshot, &config).findings, []);
 }
 
@@ -167,15 +183,9 @@ fn independent_i3_findings_on_the_head_block_a_completed_review() {
 }
 
 #[test]
-fn independent_i3_no_findings_or_an_unknown_answer_do_not_block() {
-    for findings in [None, Some(false)] {
-        let seen = state(CODEX, HEAD, BotStatus::Completed, findings, ago(60));
-        assert_eq!(
-            judged(&with(seen), &needing(1)).findings,
-            [],
-            "{findings:?}"
-        );
-    }
+fn independent_i3_no_findings_do_not_block() {
+    let seen = state(CODEX, HEAD, BotStatus::Completed, Some(false), ago(60));
+    assert_eq!(judged(&with(seen), &needing(1)).findings, []);
 }
 
 #[test]

@@ -7,10 +7,12 @@ use crate::link::PullLink;
 
 mod comments;
 mod graph;
+mod ledger;
 mod rest;
 mod time;
 
 pub use comments::request_marker;
+pub use ledger::{ReviewActor, ReviewChange, ReviewChangeKind, ReviewLedger, ReviewReceipt};
 pub use time::Timestamp;
 
 #[cfg(test)]
@@ -92,11 +94,11 @@ pub struct BotReview {
     pub status: BotStatus,
     /// `has_unresolved_findings`: `None` when the bot has not said.
     pub findings: Option<bool>,
+    pub has_any_findings: Option<bool>,
 }
 
 /// The review state that a bot keeps in one comment, with the author that GitHub set and the
-/// last time GitHub saw the comment change. A person can post the same text, so the author
-/// is the only thing that gives it weight.
+/// last time GitHub saw the comment change. A bot state is kept only if the bot wrote it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotState {
     pub login: String,
@@ -138,9 +140,9 @@ pub struct PullSnapshot {
     /// The review states of the comments, in the order of the comments. The last one of an
     /// author is its current one.
     pub bot_states: Vec<BotState>,
+    pub review_ledger: ReviewLedger,
     pub requests: Vec<ReviewRequest>,
-    /// When GitHub started the first check run of the head: the first time that GitHub wrote
-    /// about this head. `None` when the head has no check run with a start.
+    /// When GitHub created the head's earliest check suite. `None` when there are no suites.
     pub head_since: Option<Timestamp>,
     /// The `Date` of the answer of GitHub to the read of the pull request: the time of GitHub, never
     /// the time of this machine.
@@ -154,8 +156,7 @@ pub struct PullSnapshot {
     pub threads_unread: Vec<String>,
 }
 
-/// Read the pull request: six REST reads and one GraphQL query, and a second GraphQL query for
-/// who edited the review state comments last, only when an App has such a comment.
+/// Read the pull request, including its review threads, merge queue and review ledger.
 ///
 /// # Errors
 ///
@@ -166,7 +167,12 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = std::mem::take(&mut snapshot.problems);
     let runs = rest::check_runs(gh, link, &head, &mut problems);
-    (snapshot.checks, snapshot.head_since) = settle(runs, "check runs", &mut problems);
+    snapshot.checks = settle(runs, "check runs", &mut problems);
+    snapshot.head_since = settle(
+        rest::check_suites(gh, link, &head),
+        "check suites",
+        &mut problems,
+    );
     let statuses = rest::statuses(gh, link, &head, &mut problems);
     snapshot
         .checks
@@ -177,10 +183,11 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));
-    let comments = comments::read(gh, link, &mut problems);
-    let found = settle(comments, "comments", &mut problems);
-    snapshot.bot_states = found.states;
-    snapshot.requests = found.requests;
+    let ledger = settle(ledger::read(gh, link), "review ledger", &mut problems);
+    snapshot.bot_states = ledger.comments.states;
+    snapshot.requests = ledger.comments.requests;
+    snapshot.review_ledger = ledger.facts;
+    problems.extend(ledger.comments.problems);
     let found = graph::read(gh, link, &base, &mut problems);
     let graph = found.unwrap_or_else(|error| {
         graph::Graph::failed(unreadable("review threads and the merge queue", &error))

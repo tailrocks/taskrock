@@ -90,6 +90,32 @@ fn config_independent_reviewer_must_be_an_app_login() {
 }
 
 #[test]
+fn config_independent_refuses_bot_logins_in_trusted_actors() {
+    let problems = with(|c| {
+        c.review.independent.trusted_actors =
+            vec!["a-maintainer".to_owned(), "an-app[BOT]".to_owned()];
+    });
+    assert_eq!(
+        problems,
+        [
+            "review.independent.trusted_actors must be empty until the shared agent identity can be verified",
+            "review.independent.trusted_actors cannot include the bot login \"an-app[BOT]\""
+        ]
+    );
+}
+
+#[test]
+fn config_independent_refuses_unverified_cleanup_exceptions() {
+    let problems = with(|c| c.review.independent.trusted_actors = vec!["maintainer".into()]);
+    assert_eq!(
+        problems,
+        [
+            "review.independent.trusted_actors must be empty until the shared agent identity can be verified"
+        ]
+    );
+}
+
+#[test]
 fn config_independent_lists_a_reviewer_once_ignoring_case() {
     let problems = with(|c| {
         c.review.independent.reviewers = vec![reviewer("a[bot]", None), reviewer("A[BOT]", None)];

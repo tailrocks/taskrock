@@ -47,6 +47,8 @@ pub struct IndependentReview {
     /// Repositories of the owner where `required` applies. Empty: every repository. Only with
     /// an explicit `required`.
     pub repos: Vec<String>,
+    /// Maintainer logins permitted to clean up bot records. Empty by default.
+    pub trusted_actors: Vec<String>,
     /// TOML `[[review.independent.reviewer]]`.
     pub reviewers: Vec<Reviewer>,
 }
@@ -57,6 +59,7 @@ impl Default for IndependentReview {
             required: Required::Seen,
             stuck_after_minutes: 30,
             repos: Vec::new(),
+            trusted_actors: Vec::new(),
             reviewers: vec![Reviewer {
                 login: CODEX_LOGIN.to_owned(),
                 kind: ReviewerKind::CodexState,
