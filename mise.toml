@@ -24,7 +24,7 @@ cargo-binstall = "1.26.2"
 # the x86_64 archive into the linux-arm64 slots of mise.lock.
 # Bump both with `velnor-gen pin-helper <version>`.
 "github:tailrocks/velnor-new" = { version = "tools-v0.1.124", matching = "velnor-gen", os = ["linux"] }
-"cargo:https://github.com/tailrocks/velnor-new" = { version = "rev:4652dfef59d5f2a3a2e8e963067e4df98aa0bafd", crate = "velnor-gen", os = ["macos"] }
+"cargo:https://github.com/tailrocks/velnor-new" = { version = "rev:4652dfef59d5f2a3e2a8e963067e4df98aa0bafd", crate = "velnor-gen", os = ["macos"] }
 
 [settings]
 cargo.binstall = true
