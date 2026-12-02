@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded in this file.
 
+## Unreleased
+
+- **Breaking:** the key `[review] codex` is removed. `taskrock check` and every command that loads the config refuse it and name the replacement, `[review.independent]`. A listed repository becomes `required = 1` with `repos = [...]`. Without it, `required` is 0 and the Codex review is advisory.
+- New table `[review.independent]` with `required`, `stuck_after_minutes` (default 30), `repos` and `[[review.independent.reviewer]]` (`login`, `kind`, `request`). A reviewer attests a head only when GitHub set its login as the author of the review state comment, and the code review and the security review of exactly that head are `completed`. A review of an older head attests nothing at any time.
+- A review that is asked for or running becomes `bot_review_stuck`, a blocker for a human, after `stuck_after_minutes` counted from a time that GitHub wrote. Before, one Codex comment made every later head wait for ever (`bot_review_pending`) when the connector did not review it. A missing review of a required head is the blocker `bot_review_missing`; `bot_review_pending` now waits only while a review was asked for or runs.
+- `has_unresolved_findings` `true` in the review state of a head is the blocker `bot_review_findings`, with any `required`. Before, it was ignored.
+- With `required = 0`, a stale or stuck bot review is the note `bot_review_stale`, and a reviewer that never reviewed the pull request says nothing. A verdict now has the finding kind `note`, which never stops a merge; `pr status` gives the note `thread_resolution_off` when the rulesets of the base do not require resolved review threads.
+- New command `taskrock pr request-review <link> [--again]` posts the `request` of each reviewer once for each head and reviewer.
+- `pr merge` reads the pull request a second time right before it merges, and stops when a thread, a finding, a review or the head changed since the first read.
+
 ## 0.5.2
 
 - `pr status` reads a verdict only from a pull request review whose body has a line that starts with `Reviewer:` and whose last non-blank line is `VERDICT: PASS head=<sha>` or `VERDICT: FAIL head=<sha>`. A `VERDICT` line in an issue comment no longer counts, because every agent posts as one account and a builder's comment could pass the gate. The Codex state comment is still read.
