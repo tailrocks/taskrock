@@ -159,7 +159,16 @@ use      = "The default builder."
 
 [review]
 max_rounds = 3                     # reviewed heads before the task goes to the owner
-codex      = ["velnor-new"]        # repositories of the owner where the Codex connector reviews
+
+[review.independent]
+required            = 1            # 0 makes bot reviews advisory
+stuck_after_minutes = 30           # a review that is asked for or running this long blocks
+repos               = ["velnor-new"]  # empty: every repository of the owner
+
+[[review.independent.reviewer]]
+login   = "chatgpt-codex-connector[bot]"
+kind    = "codex_state"
+request = "@codex review"          # leave out when the reviewer cannot be asked
 
 # Issue types and their formats. Initiative, Epic, Task, Bug and Feature are required.
 [[issue_type]]

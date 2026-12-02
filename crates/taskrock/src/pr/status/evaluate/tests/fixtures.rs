@@ -3,11 +3,13 @@
 use super::{State, Verdict, codes, evaluate};
 use crate::config;
 use crate::pr::snapshot::case_tests::Case;
-use crate::pr::snapshot::read;
+use crate::pr::snapshot::{Timestamp, read};
 
+/// The recorded pull request, read two minutes after its Codex comment was last edited.
 fn recorded(number: u64) -> Verdict {
     let case = Case::recorded(number);
-    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    let mut snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    snapshot.read_at = Timestamp::parse("2026-11-28T02:30:00Z").expect("a time");
     evaluate(&snapshot, &config::default(), &case.link())
 }
 

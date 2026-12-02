@@ -1,0 +1,69 @@
+//! The read right before the merge: what appeared after the gate stops the merge.
+
+use super::{HEAD, OLD, Scene, run, writes};
+use crate::pr::merge::Outcome;
+
+fn stopped(gh: &crate::gh::FakeGh, code: u8, text: &str) {
+    let done = run(gh).expect("not ready");
+    assert_eq!(done.report.outcome, Outcome::NotReady);
+    assert_eq!(done.code, code, "{:?}", done.lines);
+    assert!(done.lines[0].contains(text), "{:?}", done.lines);
+    assert_eq!(writes(gh), Vec::<String>::new());
+}
+
+#[test]
+fn fence_a_thread_that_appears_after_the_gate_stops_the_merge() {
+    let later = Scene {
+        threads: 1,
+        ..Scene::ready()
+    };
+    stopped(&Scene::ready().then(&later), 20, "threads_blocking");
+}
+
+#[test]
+fn fence_a_bot_finding_that_appears_after_the_gate_stops_the_merge() {
+    let later = Scene {
+        codex_head: Some(HEAD),
+        codex_findings: Some(true),
+        ..Scene::ready()
+    };
+    stopped(&Scene::ready().then(&later), 20, "bot_review_findings");
+}
+
+#[test]
+fn fence_a_bot_review_that_goes_stale_after_the_gate_stops_the_merge() {
+    let gate = Scene {
+        codex_head: Some(HEAD),
+        config: Some(super::required()),
+        ..Scene::ready()
+    };
+    let later = Scene {
+        codex_head: Some(OLD),
+        ..gate.clone()
+    };
+    stopped(&gate.then(&later), 20, "bot_review_missing");
+}
+
+#[test]
+fn fence_a_push_after_the_gate_stops_the_merge_even_when_the_new_head_passes() {
+    let later = Scene {
+        head: OLD,
+        ..Scene::ready()
+    };
+    stopped(
+        &Scene::ready().then(&later),
+        10,
+        "the head moved from 0123456 to fedcba9",
+    );
+}
+
+#[test]
+fn fence_a_quiet_pull_request_still_merges_at_the_judged_head() {
+    let gh = Scene::ready()
+        .gh()
+        .ok("pulls?base=", "[[]]")
+        .ok("pulls/5/merge", r#"{"sha":"abc1234"}"#);
+    let done = run(&gh).expect("merged");
+    assert_eq!(done.report.outcome, Outcome::Merged);
+    assert_eq!(writes(&gh).len(), 1);
+}

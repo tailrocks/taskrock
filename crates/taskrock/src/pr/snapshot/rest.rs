@@ -1,9 +1,10 @@
-//! The six REST reads of a snapshot.
+//! The REST reads of a snapshot, except the comments.
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
+use super::time::Timestamp;
+use super::{CheckFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get, get_all, is_status};
@@ -11,9 +12,6 @@ use crate::link::PullLink;
 
 /// The size of one page of a read that returns an object, so `get_all` cannot page it.
 const PAGE: u64 = 100;
-/// The bot that posts the state of its review as a hidden comment.
-const CODEX_BOT: &str = "chatgpt-codex-connector[bot]";
-const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 /// The start of the line that names the reviewer in the review of the manager.
 const REVIEWER: &str = "Reviewer:";
 
@@ -22,6 +20,9 @@ const REVIEWER: &str = "Reviewer:";
 pub(super) struct Rules {
     pub required_checks: Vec<String>,
     pub merge_queue: bool,
+    /// Whether a rule makes a pull request wait for its review threads to be resolved. `None`
+    /// when the rules could not be read.
+    pub thread_resolution: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +100,8 @@ struct Rule {
 struct Parameters {
     #[serde(default)]
     required_status_checks: Vec<Required>,
+    #[serde(default)]
+    required_review_thread_resolution: bool,
 }
 
 #[derive(Deserialize)]
@@ -106,29 +109,11 @@ struct Required {
     context: String,
 }
 
-/// A review or an issue comment.
+/// A review.
 #[derive(Deserialize)]
 struct Note {
     body: Option<String>,
     submitted_at: Option<String>,
-    user: Option<User>,
-}
-
-#[derive(Deserialize)]
-struct User {
-    login: String,
-}
-
-#[derive(Deserialize)]
-struct State {
-    code_review: Review,
-    security_review: Review,
-}
-
-#[derive(Deserialize)]
-struct Review {
-    commit_sha: String,
-    status: String,
 }
 
 fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
@@ -179,7 +164,10 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
             has_queue: false,
             entry: None,
         },
-        codex: None,
+        bot_states: Vec::new(),
+        requests: Vec::new(),
+        read_at: Timestamp::now(),
+        thread_resolution: None,
         problems: Vec::new(),
         threads_unread: Vec::new(),
     })
@@ -271,10 +259,19 @@ pub(super) fn rules(gh: &dyn Gh, link: &PullLink, base: &str) -> Result<Rules, E
         }
         Err(error) => return Err(error),
     };
-    let mut found = Rules::default();
+    let mut found = Rules {
+        thread_resolution: Some(false),
+        ..Rules::default()
+    };
     for rule in decode_all::<Rule>(values)? {
         match rule.kind.as_str() {
             "merge_queue" => found.merge_queue = true,
+            "pull_request" => {
+                let on = rule
+                    .parameters
+                    .is_some_and(|p| p.required_review_thread_resolution);
+                found.thread_resolution = Some(on || found.thread_resolution == Some(true));
+            }
             "required_status_checks" => found.required_checks.extend(
                 rule.parameters
                     .into_iter()
@@ -298,49 +295,6 @@ pub(super) fn reviews(gh: &dyn Gh, link: &PullLink) -> Result<Vec<VerdictFact>, 
         .iter()
         .filter_map(|note| verdict(note.body.as_deref()?, note.submitted_at.as_deref()?))
         .collect())
-}
-
-/// Read 6: the Codex state in the issue comments.
-pub(super) fn comments(
-    gh: &dyn Gh,
-    link: &PullLink,
-    problems: &mut Vec<String>,
-) -> Result<Option<CodexFact>, Error> {
-    let path = format!(
-        "{}/issues/{}/comments?per_page={PAGE}",
-        link.repo_path(),
-        link.number
-    );
-    let notes = decode_all::<Note>(get_all(gh, &path)?)?;
-    let mut codex = None;
-    for note in notes.iter().filter(|note| {
-        note.user
-            .as_ref()
-            .is_some_and(|user| user.login == CODEX_BOT)
-    }) {
-        match note.body.as_deref().and_then(codex_state) {
-            Some(Ok(fact)) => codex = Some(fact),
-            Some(Err(error)) => {
-                problems.push(format!("The Codex review state does not parse: {error}."));
-            }
-            None => {}
-        }
-    }
-    Ok(codex)
-}
-
-/// The Codex state in a comment body: `None` when it has no state.
-fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
-    let (_, after) = body.split_once(CODEX_MARKER)?;
-    let json = after.split_once(" -->").map_or(after, |(json, _)| json);
-    let state: Result<State, Error> =
-        serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
-    Some(state.map(|state| CodexFact {
-        code_sha: state.code_review.commit_sha,
-        code_status: state.code_review.status,
-        security_sha: state.security_review.commit_sha,
-        security_status: state.security_review.status,
-    }))
 }
 
 /// The verdict of a review body that has a line starting with `Reviewer:` and whose last

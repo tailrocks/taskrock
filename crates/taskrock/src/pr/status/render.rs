@@ -30,6 +30,7 @@ const fn kind_name(kind: Kind) -> &'static str {
     match kind {
         Kind::Blocker => "blocker",
         Kind::Wait => "wait",
+        Kind::Note => "note",
     }
 }
 

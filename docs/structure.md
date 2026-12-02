@@ -75,7 +75,7 @@ There are three kinds of tests.
   - `src/claim/body_tests.rs`
   - `src/claim/refuse_tests.rs`
   - `src/claim/release_tests.rs`
-  - `src/config/check/codex_tests.rs`
+  - `src/config/check/independent_tests.rs`
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`
   - `src/draft/check/title_tests.rs`
@@ -91,11 +91,13 @@ There are three kinds of tests.
 - Unit tests can also sit in a `tests/` folder next to the `tests.rs` of their module. Both layouts are allowed. The `tests.rs` file declares each file of that folder with `mod <name>;`. The parent module declares that `tests.rs` file with `#[cfg(test)] mod tests;`, or with `#[cfg(test)] pub(super) mod tests;` when the tests of sibling modules import from it. These files use the `tests/` folder layout:
   - `src/apply/status/tests/rerun.rs`
   - `src/edit/tests/support.rs`
+  - `src/pr/merge/tests/fence.rs`
   - `src/pr/merge/tests/land.rs`
   - `src/pr/merge/tests/retarget.rs`
   - `src/pr/merge/tests/stop.rs`
   - `src/pr/status/evaluate/tests/blockers.rs`
   - `src/pr/status/evaluate/tests/fixtures.rs`
+  - `src/pr/status/evaluate/tests/independent.rs`
   - `src/pr/status/evaluate/tests/order.rs`
   - `src/pr/status/evaluate/tests/waits.rs`
   - `src/pr/status/render/tests/json.rs`

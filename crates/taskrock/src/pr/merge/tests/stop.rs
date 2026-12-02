@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{Kind, OLD, Scene, run, writes};
+use super::{Kind, OLD, Scene, required, run, writes};
 use crate::error::Error;
 
 fn nothing(gh: &crate::gh::FakeGh) {
@@ -10,17 +10,18 @@ fn nothing(gh: &crate::gh::FakeGh) {
 }
 
 #[test]
-fn merge_waits_for_bot_review() {
+fn merge_refuses_a_head_that_the_required_bot_has_not_reviewed() {
     let gh = Scene {
         codex_head: Some(OLD),
+        config: Some(required()),
         ..Scene::ready()
     }
     .gh();
     let done = run(&gh).expect("not ready");
-    assert_eq!(done.code, 10);
+    assert_eq!(done.code, 20);
     assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
     assert!(
-        done.lines[0].contains("bot_review_pending"),
+        done.lines[0].contains("bot_review_missing"),
         "{:?}",
         done.lines
     );

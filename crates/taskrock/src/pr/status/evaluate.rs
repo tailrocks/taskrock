@@ -5,17 +5,20 @@ use crate::config::Config;
 use crate::link::PullLink;
 use crate::pr::snapshot::{PullSnapshot, PullState};
 
+pub(crate) mod independent;
 mod review;
 mod rules;
 
 #[cfg(test)]
 mod tests;
 
-/// Whether a finding stops the merge or only waits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whether a finding stops the merge, waits, or only informs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Blocker,
     Wait,
+    /// Information that never stops a merge.
+    Note,
 }
 
 /// Where the pull request stands.
@@ -42,7 +45,7 @@ pub struct Finding {
 pub struct Verdict {
     pub state: State,
     pub head: String,
-    /// Blockers first, then waits, each group in [`Code`] order.
+    /// Blockers first, then waits, then notes, each group in [`Code`] order.
     pub findings: Vec<Finding>,
     pub next: String,
 }
@@ -75,21 +78,22 @@ pub fn evaluate(snapshot: &PullSnapshot, config: &Config, link: &PullLink) -> Ve
         )],
         PullState::Open => open(snapshot, config, link),
     };
-    findings.sort_by_key(|finding| (finding.code.kind() == Kind::Wait, finding.code));
-    let blocked = findings
-        .iter()
-        .any(|finding| finding.code.kind() == Kind::Blocker);
-    let state = if blocked {
+    findings.sort_by_key(|finding| (finding.code.kind(), finding.code));
+    let has = |kind| findings.iter().any(|finding| finding.code.kind() == kind);
+    let state = if has(Kind::Blocker) {
         State::Blocked
-    } else if findings.is_empty() {
-        State::Ready
-    } else {
+    } else if has(Kind::Wait) {
         State::Waiting
+    } else {
+        State::Ready
     };
-    let next = findings.first().map_or_else(
-        || format!("taskrock pr merge {}", link.url()),
-        |finding| finding.next.clone(),
-    );
+    let next = findings
+        .first()
+        .filter(|finding| finding.code.kind() != Kind::Note)
+        .map_or_else(
+            || format!("taskrock pr merge {}", link.url()),
+            |finding| finding.next.clone(),
+        );
     Verdict {
         state,
         head: snapshot.head_sha.clone(),
@@ -121,7 +125,8 @@ fn open(snapshot: &PullSnapshot, config: &Config, link: &PullLink) -> Vec<Findin
     review::threads(snapshot, link, &mut out);
     rules::draft(snapshot, &mut out);
     rules::closes(snapshot, &mut out);
-    review::codex(snapshot, config, link, &mut out);
+    independent::judge(snapshot, config, link, &mut out);
+    rules::thread_resolution(snapshot, &mut out);
     rules::queue(snapshot, &mut out);
     out
 }

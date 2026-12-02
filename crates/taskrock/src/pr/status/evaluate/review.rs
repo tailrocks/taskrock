@@ -1,4 +1,4 @@
-//! The rules about reviews: verdicts, rounds, threads and the Codex review.
+//! The rules about reviews: verdicts, rounds and threads.
 
 use super::Finding;
 use crate::config::Config;
@@ -99,35 +99,5 @@ pub(super) fn threads(snapshot: &PullSnapshot, link: &PullLink, out: &mut Vec<Fi
             let detail = format!("{} unresolved {} thread(s).", items.len(), class.as_str());
             out.push(Finding::new(code, detail, next).items(items));
         }
-    }
-}
-
-/// Codex has not reviewed the head yet, or is still running. With no Codex comment there is
-/// nothing to wait for, except on a ready pull request of a repository in `review.codex`: the
-/// connector posts the comment about 14 seconds after the pull request is marked ready.
-pub(super) fn codex(
-    snapshot: &PullSnapshot,
-    config: &Config,
-    link: &PullLink,
-    out: &mut Vec<Finding>,
-) {
-    let head = &snapshot.head_sha;
-    let done = |sha: &str, status: &str| sha == head && status == "completed";
-    let pending = if let Some(codex) = &snapshot.codex {
-        !(done(&codex.code_sha, &codex.code_status)
-            && done(&codex.security_sha, &codex.security_status))
-    } else {
-        let listed = (config.review.codex.iter()).any(|repo| repo.eq_ignore_ascii_case(&link.repo));
-        !snapshot.draft && listed
-    };
-    if pending {
-        out.push(Finding::new(
-            Code::BotReviewPending,
-            "The Codex code and security review of the head has not completed.",
-            format!(
-                "wait for the Codex code and security review of {}",
-                short(head)
-            ),
-        ));
     }
 }

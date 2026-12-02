@@ -1,7 +1,7 @@
 //! Tests of the snapshot, from the recorded pull requests of tailrocks/velnor-new.
 
 use super::case_tests::{Case, page};
-use super::{PullState, read};
+use super::{BotStatus, PullState, Timestamp, read};
 use crate::gh::FakeGh;
 
 fn snapshot(case: &Case) -> super::PullSnapshot {
@@ -18,7 +18,12 @@ fn snapshot_reads_a_merged_pull_in_full() {
     assert!(snapshot.queue.has_queue && snapshot.queue.entry.is_none());
     let last = snapshot.verdicts.last().expect("a verdict");
     assert!(last.pass && last.head == snapshot.head_sha);
-    assert_eq!(snapshot.codex.expect("codex").code_status, "completed");
+    let state = snapshot.bot_states.last().expect("a bot state");
+    assert_eq!(
+        (state.login.as_str(), state.code.status),
+        ("chatgpt-codex-connector[bot]", BotStatus::Completed)
+    );
+    assert_eq!(snapshot.thread_resolution, Some(true));
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
 }
 
@@ -30,7 +35,12 @@ fn snapshot_reads_a_running_codex_review_on_a_stacked_pull() {
     assert_eq!(snapshot.state, PullState::Open);
     assert_eq!(snapshot.base_ref, "feat/issue-2899");
     assert_eq!(snapshot.mergeable, Some(true));
-    assert_eq!(snapshot.codex.expect("codex").security_status, "running");
+    let state = snapshot.bot_states.last().expect("a bot state");
+    assert_eq!(state.security.status, BotStatus::Running);
+    assert_eq!(
+        state.seen_at,
+        Timestamp::parse("2026-11-28T02:27:55Z").expect("a time")
+    );
     assert!(!snapshot.queue.has_queue && snapshot.problems.is_empty());
 }
 
@@ -118,7 +128,9 @@ fn snapshot_a_codex_comment_that_does_not_parse_is_a_problem() {
     let mut case = Case::recorded(2963);
     case.comments = case.comments.replace(r#"{\"code_review\""#, r#"{\"nope\""#);
     let snapshot = snapshot(&case);
-    assert!(snapshot.codex.is_none() && snapshot.problems[0].contains("Codex"));
+    assert!(
+        snapshot.bot_states.is_empty() && snapshot.problems[0].contains("chatgpt-codex-connector")
+    );
 }
 
 #[test]

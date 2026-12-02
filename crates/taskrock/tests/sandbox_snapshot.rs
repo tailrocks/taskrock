@@ -18,6 +18,11 @@ fn reads_a_merged_pull_request_of_velnor_new() {
     assert_eq!(snapshot.checks.len(), 18);
     assert_eq!(snapshot.threads.len(), 76);
     assert!(snapshot.queue.has_queue);
-    assert!(snapshot.codex.is_some());
+    assert!(
+        snapshot
+            .bot_states
+            .iter()
+            .any(|state| state.login.ends_with("[bot]"))
+    );
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
 }
