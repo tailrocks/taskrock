@@ -23,8 +23,8 @@ cargo-binstall = "1.26.2"
 # (not a glob `asset_pattern`) keeps the asset choice arch-aware: a glob locks
 # the x86_64 archive into the linux-arm64 slots of mise.lock.
 # Bump both with `velnor-gen pin-helper <version>`.
-"github:tailrocks/velnor-new" = { version = "tools-v0.1.121", matching = "velnor-gen", os = ["linux"] }
-"cargo:https://github.com/tailrocks/velnor-new" = { version = "rev:8b534845205109f435c13fa9801e05f6f91adfbe", crate = "velnor-gen", os = ["macos"] }
+"github:tailrocks/velnor-new" = { version = "tools-v0.1.124", matching = "velnor-gen", os = ["linux"] }
+"cargo:https://github.com/tailrocks/velnor-new" = { version = "rev:4652dfef59d5f2a3a2e8e963067e4df98aa0bafd", crate = "velnor-gen", os = ["macos"] }
 
 [settings]
 cargo.binstall = true
