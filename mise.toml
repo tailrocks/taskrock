@@ -14,7 +14,7 @@ rust = { version = "1.100.0", profile = "minimal", components = [
 ], mr_boxington = true }
 cargo-binstall = "1.26.2"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.151"
-"github:bnjbvr/cargo-machete" = "0.9.2"
+"github:bnjbvr/cargo-machete" = "v0.10.1"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 "github:asamarts/alint" = "0.21.1"
 # velnor-gen writes the CI workflows. Linux takes the release asset. The
