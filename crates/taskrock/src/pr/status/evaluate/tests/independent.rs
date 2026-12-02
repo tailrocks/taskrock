@@ -123,7 +123,11 @@ fn independent_i2_a_review_of_an_older_head_is_missing_at_any_time() {
         snapshot.read_at = now;
         let verdict = judged(&snapshot, &needing(1));
         assert_eq!(codes(&verdict), ["bot_review_missing"], "{now:?}");
-        assert!(verdict.findings[0].detail.contains("older head"));
+        assert!(
+            verdict.findings[0]
+                .detail
+                .contains("earlier review activity")
+        );
     }
 }
 

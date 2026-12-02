@@ -49,6 +49,26 @@ fn request_review_again_respects_a_recent_request_after_an_old_state() {
 }
 
 #[test]
+fn request_review_two_consecutive_again_calls_post_only_once() {
+    for status in ["running", "completed"] {
+        let state = json!({"code_review": {"commit_sha": HEAD, "status": status, "has_any_findings": false, "has_unresolved_findings": false},
+            "security_review": {"commit_sha": HEAD, "status": status, "has_any_findings": false, "has_unresolved_findings": false}});
+        let review = json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
+            "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}});
+        let mut scene = Scene::at(HEAD, vec![review]);
+        scene.receipt = false;
+        let (first, result) = run(&scene, true);
+        assert_eq!(result.expect("asked again").code, 0);
+        let bodies = posts(&first);
+        assert_eq!(bodies.len(), 1);
+        scene.comments.push(json!({"body": bodies[0], "created_at": "2026-12-02T11:59:00Z", "user": {"login": "the-shared-agent"}}));
+        let (second, result) = run(&scene, true);
+        assert_eq!(result.expect("waits").code, 0);
+        assert_eq!(posts(&second), Vec::<String>::new());
+    }
+}
+
+#[test]
 fn request_review_does_not_ask_a_reviewer_that_reviewed_the_head() {
     let state = json!({"code_review": {"commit_sha": HEAD, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false},
         "security_review": {"commit_sha": HEAD, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false}});

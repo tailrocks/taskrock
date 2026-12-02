@@ -82,6 +82,28 @@ fn seen_an_older_head_request_keeps_the_next_head_waiting() {
 }
 
 #[test]
+fn previous_request_without_a_review_does_not_claim_a_review_happened() {
+    let mut snapshot = ready();
+    snapshot.requests = vec![request(&old(), CODEX, ago(STUCK))];
+    for mode in [Required::Seen, Required::Count(1), Required::Count(0)] {
+        let mut config = config::default();
+        config.review.independent.required = mode;
+        let verdict = judged(&snapshot, &config);
+        assert_eq!(verdict.findings.len(), 1);
+        assert!(
+            verdict.findings[0]
+                .detail
+                .contains("earlier review activity")
+        );
+        assert!(
+            !verdict.findings[0]
+                .detail
+                .contains("reviewed an older head")
+        );
+    }
+}
+
+#[test]
 fn seen_a_new_request_restarts_the_wait_for_an_incomplete_state() {
     for status in [BotStatus::Running, BotStatus::Completed] {
         let mut snapshot = with(state(CODEX, &ready().head_sha, status, None, ago(STUCK)));

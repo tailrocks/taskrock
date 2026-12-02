@@ -19,7 +19,7 @@ pub(crate) enum HeadReview {
     /// Every review of the head is completed and has no unresolved findings.
     Satisfied,
     /// The reviewer has not started on this head. `requested` is the newest request for it,
-    /// `stale` says the reviewer attested an older head.
+    /// `stale` says the pull request has earlier review activity.
     Missing {
         requested: Option<Timestamp>,
         stale: bool,
@@ -302,7 +302,7 @@ impl Words<'_> {
             )),
             HeadReview::Missing { stale, .. } => {
                 let older = if stale {
-                    " It reviewed an older head."
+                    " There was earlier review activity on this pull request."
                 } else {
                     ""
                 };
@@ -320,7 +320,7 @@ impl Words<'_> {
                     stale.then(|| {
                         Finding::new(
                             Code::BotReviewStale,
-                            format!("{login} has not reviewed {head}; it reviewed an older head. Its review is advisory."),
+                            format!("{login} has not reviewed {head}; there was earlier review activity on this pull request. Its review is advisory."),
                             "none: the review of this reviewer is not required",
                         )
                     })
