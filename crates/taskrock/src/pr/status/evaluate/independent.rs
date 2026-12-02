@@ -10,6 +10,9 @@ use crate::link::PullLink;
 use crate::pr::snapshot::{BotState, BotStatus, PullSnapshot, Timestamp};
 use crate::pr::status::code::Code;
 
+mod tampered;
+use tampered::tampered;
+
 /// Where the review of one reviewer is for the head of a pull request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeadReview {
@@ -54,6 +57,13 @@ pub(crate) fn head_review(
     let same = |login: &str| login.eq_ignore_ascii_case(&reviewer.login);
     let stuck = |since| is_stuck(snapshot, since, stuck_after_minutes);
     let latest = snapshot.bot_states.iter().rfind(|state| same(&state.login));
+    let current = state_for_head(snapshot, reviewer);
+    let requested = snapshot
+        .requests
+        .iter()
+        .filter(|request| same(&request.login) && request.head.eq_ignore_ascii_case(head))
+        .map(|request| request.at)
+        .max();
     let receipts = snapshot.review_ledger.receipts.iter().filter(|receipt| {
         same(&receipt.login)
             && receipt.is_receipt
@@ -63,7 +73,8 @@ pub(crate) fn head_review(
                 .is_some_and(|sha| sha.eq_ignore_ascii_case(head))
     });
     let has_receipt = receipts.count() > 0;
-    if let Some(state) = latest.filter(|state| on_head(state, head)) {
+    if let Some(state) = current {
+        let since = requested.map_or(state.seen_at, |at| at.max(state.seen_at));
         let here = [&state.code, &state.security]
             .into_iter()
             .filter(|r| r.sha.eq_ignore_ascii_case(head));
@@ -86,25 +97,18 @@ pub(crate) fn head_review(
             })
         {
             HeadReview::Satisfied
-        } else if stuck(state.seen_at) {
-            HeadReview::Stuck {
-                since: state.seen_at,
-            }
+        } else if stuck(since) {
+            HeadReview::Stuck { since }
         } else {
-            HeadReview::Running {
-                since: state.seen_at,
-            }
+            HeadReview::Running { since }
         };
     }
-    let requested = (snapshot.requests.iter())
-        .filter(|request| same(&request.login) && request.head.eq_ignore_ascii_case(head))
-        .map(|request| request.at)
-        .max();
     match requested {
         Some(at) if stuck(at) => HeadReview::Stuck { since: at },
         _ => HeadReview::Missing {
             requested,
             stale: latest.is_some()
+                || snapshot.requests.iter().any(|request| same(&request.login))
                 || snapshot
                     .review_ledger
                     .bot_comments
@@ -161,6 +165,16 @@ fn on_head(state: &BotState, head: &str) -> bool {
     [&state.code, &state.security]
         .iter()
         .any(|review| review.sha.eq_ignore_ascii_case(head))
+}
+
+fn state_for_head<'a>(snapshot: &'a PullSnapshot, reviewer: &Reviewer) -> Option<&'a BotState> {
+    snapshot
+        .bot_states
+        .iter()
+        .filter(|state| {
+            state.login.eq_ignore_ascii_case(&reviewer.login) && on_head(state, &snapshot.head_sha)
+        })
+        .max_by_key(|state| state.seen_at)
 }
 
 /// The reviews of every configured reviewer for the head, in the order of the config.
@@ -247,59 +261,6 @@ pub(super) fn judge(
             out.extend(words.finding(reviewer, review, binding));
         }
     }
-}
-
-fn tampered(snapshot: &PullSnapshot, reviewer: &Reviewer, _trusted: &[String]) -> bool {
-    let same = |login: &str| login.eq_ignore_ascii_case(&reviewer.login);
-    if snapshot
-        .review_ledger
-        .changes
-        .iter()
-        .filter(|change| same(&change.login))
-        .any(|change| {
-            !change.actor.as_ref().is_some_and(|actor| {
-                actor.is_bot
-                    && (same(&actor.login)
-                        || format!("{}[bot]", actor.login).eq_ignore_ascii_case(&reviewer.login))
-            })
-        })
-    {
-        return true;
-    }
-    let receipts: Vec<_> = snapshot
-        .review_ledger
-        .receipts
-        .iter()
-        .filter(|receipt| {
-            same(&receipt.login)
-                && receipt.is_receipt
-                && receipt
-                    .head
-                    .as_deref()
-                    .is_some_and(|head| head.eq_ignore_ascii_case(&snapshot.head_sha))
-        })
-        .collect();
-    if receipts.is_empty() {
-        return false;
-    }
-    let Some(state) = snapshot
-        .bot_states
-        .iter()
-        .rfind(|state| same(&state.login) && on_head(state, &snapshot.head_sha))
-    else {
-        return true;
-    };
-    if [&state.code, &state.security].iter().any(|review| {
-        review.sha.eq_ignore_ascii_case(&snapshot.head_sha)
-            && review.status == BotStatus::Completed
-            && (review.findings.is_none() || review.has_any_findings.is_none())
-    }) {
-        return true;
-    }
-    let findings = [&state.code, &state.security].iter().any(|review| {
-        review.sha.eq_ignore_ascii_case(&snapshot.head_sha) && review.has_any_findings == Some(true)
-    });
-    findings && receipts.iter().all(|receipt| receipt.inline_comments == 0)
 }
 
 /// The texts of the findings of one pull request.

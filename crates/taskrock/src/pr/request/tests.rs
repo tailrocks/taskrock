@@ -33,6 +33,7 @@ pub(super) struct Scene {
     /// The read of the comments fails.
     pub unreadable: bool,
     pub config: Option<String>,
+    pub receipt: bool,
 }
 
 impl Scene {
@@ -43,6 +44,7 @@ impl Scene {
             comments,
             unreadable: false,
             config: None,
+            receipt: true,
         }
     }
 
@@ -94,7 +96,7 @@ impl Scene {
                 "lastEditedAt":null, "editor":null, "comments":{"totalCount":1}}))
             })
             .collect();
-        ledger_page(&comments, &reviews, &[]).to_string()
+        ledger_page(&comments, if self.receipt { &reviews } else { &[] }, &[]).to_string()
     }
 }
 

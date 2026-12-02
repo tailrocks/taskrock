@@ -122,3 +122,57 @@ fn completed_review_with_unknown_findings_is_not_valid_state() {
         );
     }
 }
+
+#[test]
+fn state_for_head_is_consistent_when_other_heads_are_mixed_in() {
+    let mut snapshot = with(done(CODEX, HEAD));
+    snapshot
+        .bot_states
+        .push(done(CODEX, &super::independent::old()));
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        [] as [&str; 0]
+    );
+    snapshot.bot_states.insert(
+        0,
+        state(CODEX, HEAD, BotStatus::Completed, Some(true), ago(90)),
+    );
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        [] as [&str; 0]
+    );
+    snapshot.bot_states.push(state(
+        CODEX,
+        HEAD,
+        BotStatus::Completed,
+        Some(true),
+        ago(10),
+    ));
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        ["bot_review_findings"]
+    );
+}
+
+#[test]
+fn contradiction_uses_the_same_latest_head_state_as_attestation() {
+    let mut older = done(CODEX, HEAD);
+    older.code.has_any_findings = Some(true);
+    let mut snapshot = with(older);
+    snapshot.review_ledger.receipts[0].inline_comments = 0;
+    snapshot.bot_states.push(done(CODEX, HEAD));
+    snapshot
+        .bot_states
+        .push(done(CODEX, &super::independent::old()));
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        [] as [&str; 0]
+    );
+    let mut latest = done(CODEX, HEAD);
+    latest.code.has_any_findings = Some(true);
+    snapshot.bot_states.push(latest);
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        ["bot_review_tampered"]
+    );
+}

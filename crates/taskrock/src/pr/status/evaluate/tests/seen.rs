@@ -66,6 +66,40 @@ fn seen_a_request_for_the_head_is_waited_for_and_then_blocks() {
 }
 
 #[test]
+fn seen_an_older_head_request_keeps_the_next_head_waiting() {
+    let mut snapshot = ready();
+    snapshot.requests = vec![request(&old(), CODEX, ago(STUCK))];
+    snapshot.head_since = Some(ago(STUCK - 1));
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        ["bot_review_pending"]
+    );
+    snapshot.head_since = Some(ago(STUCK));
+    assert_eq!(
+        codes(&judged(&snapshot, &config::default())),
+        ["bot_review_stuck"]
+    );
+}
+
+#[test]
+fn seen_a_new_request_restarts_the_wait_for_an_incomplete_state() {
+    for status in [BotStatus::Running, BotStatus::Completed] {
+        let mut snapshot = with(state(CODEX, &ready().head_sha, status, None, ago(STUCK)));
+        snapshot.review_ledger.receipts.clear();
+        snapshot.requests = vec![request(&snapshot.head_sha, CODEX, ago(STUCK - 1))];
+        assert_eq!(
+            codes(&judged(&snapshot, &config::default())),
+            ["bot_review_pending"]
+        );
+        snapshot.requests = vec![request(&snapshot.head_sha, CODEX, ago(STUCK))];
+        assert_eq!(
+            codes(&judged(&snapshot, &config::default())),
+            ["bot_review_stuck"]
+        );
+    }
+}
+
+#[test]
 fn seen_a_review_of_the_head_satisfies_and_its_findings_block() {
     let config = config::default();
     let head = ready().head_sha;
