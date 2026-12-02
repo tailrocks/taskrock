@@ -82,6 +82,7 @@ There are three kinds of tests.
   - `src/github/items/project_tests.rs`
   - `src/link/pull_tests.rs`
   - `src/pr/snapshot/case_tests.rs`
+  - `src/pr/snapshot/comments_tests.rs`
   - `src/pr/snapshot/facts_tests.rs`
   - `src/pr/snapshot/verdict_tests.rs`
   - `src/ready/loose_tests.rs`
@@ -95,6 +96,7 @@ There are three kinds of tests.
   - `src/pr/merge/tests/land.rs`
   - `src/pr/merge/tests/retarget.rs`
   - `src/pr/merge/tests/stop.rs`
+  - `src/pr/request/tests/stuck.rs`
   - `src/pr/status/evaluate/tests/blockers.rs`
   - `src/pr/status/evaluate/tests/fixtures.rs`
   - `src/pr/status/evaluate/tests/independent.rs`

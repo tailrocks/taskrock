@@ -16,6 +16,8 @@ pub use time::Timestamp;
 #[cfg(test)]
 pub(crate) mod case_tests;
 #[cfg(test)]
+mod comments_tests;
+#[cfg(test)]
 mod facts_tests;
 #[cfg(test)]
 mod tests;
