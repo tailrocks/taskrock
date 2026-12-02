@@ -9,7 +9,10 @@ use crate::pr::{EXIT_BLOCKED, EXIT_DONE, EXIT_WAITING};
 
 /// The output and the exit code of `status` on a recorded pull request.
 fn recorded(number: u64, json: bool) -> (State, String, u8) {
-    let case = Case::recorded(number);
+    let mut case = Case::recorded(number);
+    if number == 3084 {
+        case.date = "Sat, 28 Nov 2026 02:30:00 GMT".to_owned();
+    }
     let link = case.link();
     let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
     let (snapshot, judged) = verdict(&gh, &link).expect("the pull is judged");
@@ -58,4 +61,7 @@ fn status_run_the_json_flag_switches_the_output() {
     );
     let value: Value = serde_json::from_str(&json).expect("JSON");
     assert_eq!(value["state"], "WAITING");
+    assert_eq!(value["findings"][0]["code"], "bot_review_pending");
+    assert_eq!(value["findings"][0]["kind"], "wait");
+    assert_eq!(value["findings"][1]["code"], "queued");
 }
