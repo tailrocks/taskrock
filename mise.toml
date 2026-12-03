@@ -16,7 +16,7 @@ cargo-binstall = "1.29.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.151"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
-"github:asamarts/alint" = "0.21.1"
+"github:asamarts/alint" = "v0.24.0"
 # velnor-gen writes the CI workflows. Linux takes the release asset. The
 # release has no macOS asset, so macOS builds the same commit from source.
 # The version here must equal the version in .velnor/rust-ci.lock. `matching`
