@@ -3,14 +3,21 @@
 use super::{State, Verdict, evaluate};
 use crate::config;
 use crate::link::PullLink;
-use crate::pr::snapshot::{CheckFact, PullSnapshot, PullState, QueueFact, ThreadFact, VerdictFact};
+use crate::pr::snapshot::{
+    CheckFact, PullSnapshot, PullState, QueueFact, ReviewLedger, ThreadFact, Timestamp, VerdictFact,
+};
 
 mod blockers;
 mod fixtures;
+mod independent;
+mod ledger;
 mod order;
+mod seen;
 mod waits;
 
 pub(super) const HEAD: &str = "1234567890abcdef1234567890abcdef12345678";
+/// The time of the read in the snapshots of these tests.
+pub(super) const NOW: Timestamp = Timestamp(1_800_000_000);
 
 pub(super) fn link() -> PullLink {
     PullLink {
@@ -45,7 +52,12 @@ pub(super) fn ready() -> PullSnapshot {
             has_queue: true,
             entry: None,
         },
-        codex: None,
+        bot_states: Vec::new(),
+        review_ledger: ReviewLedger::default(),
+        requests: Vec::new(),
+        head_since: None,
+        read_at: NOW,
+        thread_resolution: Some(true),
         problems: Vec::new(),
         threads_unread: Vec::new(),
     }

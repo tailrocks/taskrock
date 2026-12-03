@@ -6,6 +6,8 @@ use crate::gh::Gh;
 pub mod items;
 
 #[cfg(test)]
+mod dated_tests;
+#[cfg(test)]
 mod tests;
 
 /// `gh api <path>`. Returns the parsed JSON.
@@ -16,6 +18,30 @@ mod tests;
 pub fn get(gh: &dyn Gh, path: &str) -> Result<serde_json::Value, Error> {
     let stdout = gh.run(&["api", path], None)?;
     parse(&stdout)
+}
+
+/// `gh api --include <path>`. Returns the parsed JSON and the `Date` header of the answer: the
+/// time of GitHub when it answered, which is not the time of this machine. The header is `None`
+/// when the output has no headers or no `Date`.
+///
+/// # Errors
+///
+/// Returns [`Error::Gh`] when `gh` fails, [`Error::Json`] when the body is not JSON.
+pub fn get_dated(gh: &dyn Gh, path: &str) -> Result<(serde_json::Value, Option<String>), Error> {
+    let stdout = gh.run(&["api", "--include", path], None)?;
+    if !stdout.starts_with("HTTP/") {
+        return Ok((parse(&stdout)?, None));
+    }
+    let (head, body) = stdout
+        .split_once("\r\n\r\n")
+        .or_else(|| stdout.split_once("\n\n"))
+        .unwrap_or((&stdout, ""));
+    let date = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("date")
+            .then(|| value.trim().to_owned())
+    });
+    Ok((parse(body)?, date))
 }
 
 /// `gh api --paginate --slurp <path>`. GitHub returns one array per page.

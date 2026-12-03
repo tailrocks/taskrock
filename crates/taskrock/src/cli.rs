@@ -144,4 +144,12 @@ pub enum PrCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Ask the independent reviewers for a review of the head, once for each head and reviewer.
+    RequestReview {
+        /// The link of the pull request.
+        link: String,
+        /// Ask again a reviewer whose review is stuck.
+        #[arg(long)]
+        again: bool,
+    },
 }

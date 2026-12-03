@@ -1,11 +1,14 @@
 //! The config of an organization: `taskrock.toml`.
 
 pub mod check;
+pub mod independent;
 pub mod load;
 pub mod parse;
 
 #[cfg(test)]
 mod tests;
+
+pub use independent::{IndependentReview, Required, Reviewer, ReviewerKind};
 
 /// The config of an organization.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +73,8 @@ pub struct Model {
 pub struct ReviewConfig {
     /// Reviewed heads before the task goes to the owner.
     pub max_rounds: u32,
-    /// Repositories of the owner where the Codex connector reviews pull requests.
-    pub codex: Vec<String>,
+    /// TOML `[review.independent]`.
+    pub independent: IndependentReview,
 }
 
 /// An issue type and its format.
@@ -178,7 +181,7 @@ impl Default for ReviewConfig {
     fn default() -> Self {
         Self {
             max_rounds: 3,
-            codex: Vec::new(),
+            independent: IndependentReview::default(),
         }
     }
 }

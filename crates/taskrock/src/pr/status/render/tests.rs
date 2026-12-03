@@ -10,7 +10,10 @@ use crate::pr::status::evaluate::{State, Verdict, evaluate};
 mod json;
 
 fn recorded(number: u64) -> (PullLink, PullSnapshot, Verdict) {
-    let case = Case::recorded(number);
+    let mut case = Case::recorded(number);
+    if number == 3084 {
+        case.date = "Sat, 28 Nov 2026 02:30:00 GMT".to_owned();
+    }
     let link = case.link();
     let snapshot = read(&case.gh(), &link).expect("the pull is read");
     let verdict = evaluate(&snapshot, &config::default(), &link);
@@ -47,10 +50,12 @@ fn status_render_waiting_marks_the_finding_as_a_wait() {
     let out = text(&link, &snapshot, &verdict);
     let lines: Vec<&str> = out.lines().collect();
     assert!(lines[0].starts_with("tailrocks/velnor-new#3084: WAITING (head "));
-    assert!(lines[0].ends_with("-> wait for the merge queue"));
+    assert!(lines[0].ends_with("-> wait for chatgpt-codex-connector[bot] to review 86282a9"));
     assert_eq!(
         lines[1..],
         [
+            "  [wait] bot_review_pending (bot): chatgpt-codex-connector[bot] has not finished the review of 86282a9.",
+            "      next: wait for chatgpt-codex-connector[bot] to review 86282a9",
             "  [wait] queued (taskrock): The pull request is in the merge queue.",
             "      next: wait for the merge queue"
         ]
@@ -63,10 +68,11 @@ fn status_render_blocked_lists_each_blocker() {
     let out = text(&link, &snapshot, &verdict);
     let heads: Vec<&str> = out.lines().filter(|l| l.starts_with("  [")).collect();
     assert!(out.starts_with("tailrocks/velnor-new#2963: BLOCKED (head "));
-    assert_eq!(heads.len(), 3);
+    assert_eq!(heads.len(), 4);
     assert!(heads[0].starts_with("  [blocker] conflict (builder): The branch conflicts with"));
     assert!(heads[1].starts_with("  [blocker] check_failed (builder): "));
-    assert!(heads[2].starts_with("  [blocker] closes_missing (builder): "));
+    assert!(heads[2].starts_with("  [blocker] bot_review_stuck (human): "));
+    assert!(heads[3].starts_with("  [blocker] closes_missing (builder): "));
 }
 
 #[test]

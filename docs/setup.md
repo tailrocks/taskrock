@@ -159,7 +159,17 @@ use      = "The default builder."
 
 [review]
 max_rounds = 3                     # reviewed heads before the task goes to the owner
-codex      = ["velnor-new"]        # repositories of the owner where the Codex connector reviews
+
+[review.independent]
+required            = 1            # leave out: wait for a bot that reviewed. 0: advisory (the owner's choice)
+stuck_after_minutes = 30           # a review that is asked for or running this long blocks
+repos               = ["velnor-new"]  # empty: every repository of the owner
+trusted_actors      = []           # cleanup exceptions are currently fail-closed
+
+[[review.independent.reviewer]]
+login   = "chatgpt-codex-connector[bot]"
+kind    = "codex_state"
+request = "@codex review"          # leave out when the reviewer cannot be asked
 
 # Issue types and their formats. Initiative, Epic, Task, Bug and Feature are required.
 [[issue_type]]
@@ -210,7 +220,26 @@ kind  = "portfolio"
 
 The folder `crates/taskrock/fixtures/` holds a complete example, `config-good.toml`.
 
-**Codex repositories.** `review.codex` names the repositories of the owner where the Codex connector reviews pull requests. In them `taskrock pr status` gives the wait `bot_review_pending` for a ready pull request that has no Codex comment yet, because the connector posts its comment some seconds after the pull request is marked ready. In any other repository a missing comment gives nothing. The default is no repository. taskrock does not detect Codex.
+**Independent review.** `[review.independent]` says how many reviewers must attest each pull request head. `required` is optional. Without it, the default waits for a reviewer that has left a bot comment, submitted a review or been asked on the pull request. A reviewer with no recorded activity is not waited for. `required = 0` makes reviews advisory, but findings and tampering still block. `repos` names the owner's repositories where an explicit `required` applies. An empty list means every repository. Other repositories use the default, and `repos` without `required` is refused. `stuck_after_minutes` defaults to 30. Each `[[review.independent.reviewer]]` has a `login`, a `kind` (`codex_state`) and an optional `request`. The default reviewer is `chatgpt-codex-connector[bot]`, requested with `@codex review`.
+
+GitHub's author field alone does not prove that a bot review is intact. Anyone with repository write access can edit or delete bot comments. The snapshot reads bot comments, submitted bot reviews and review deletion or dismissal events through `snapshot::ledger::read` in `crates/taskrock/src/pr/snapshot/ledger.rs`. It pages each connection to the end. A read error or incomplete page makes the snapshot unknown, which blocks the operation. `snapshot::ledger::read` also records who last edited a bot comment or review. `status::evaluate::independent::tampered::tampered` in `crates/taskrock/src/pr/status/evaluate/independent/tampered.rs` blocks when a non-bot actor changed a bot record, when the current-head receipt has no matching state, or when the state reports findings but the receipt has no inline comments. These blockers apply when `required = 0` too.
+
+`status::evaluate::independent::head_review` requires a submitted review receipt whose commit matches the current head, along with completed code and security state for that head. An older receipt never satisfies the current head. A review state without its receipt remains pending or missing. An open bot thread or a state with unresolved findings produces `bot_review_findings`. The default waits when the ledger shows prior reviewer activity, then uses `bot_review_stuck` after the configured delay. The delay for a new head starts at the earliest check suite creation time from `rest::check_suites`; the snapshot's current time comes from GitHub's pull request response `Date` header. If the `Date` header or suite data cannot be read, the verdict blocks with `unknown_state`.
+
+`trusted_actors` is reserved for maintainer cleanup exceptions. The config checker requires it to be empty because taskrock has no verified shared-agent identity to compare with that list. Every non-bot change remains a `bot_review_tampered` blocker. The checker also rejects `[bot]` logins in the list.
+
+- A reviewer attests a head when its submitted receipt names that head and its comment has code and security reviews of exactly that head, both `completed`, with explicit finding flags and no unresolved findings. A review of an older head attests nothing, at any time.
+- Without `required`, a bot with earlier ledger activity or a request owes the head. While it has not reviewed it, `bot_review_pending` waits, and the wait ends in `bot_review_stuck` once `stuck_after_minutes` have passed since GitHub created the first check suite of the head, last wrote the state comment, or recorded the request, whichever applies. A head with no check suite has no such time, and a bot that attested only an older head is then `bot_review_missing`, a blocker. A bot with no ledger activity is not waited for. Findings block in every mode.
+- With `required` of 1 or more, a head without an attested receipt has `bot_review_missing` when no review is running or requested. It has `bot_review_pending` while a review was asked for or runs, then `bot_review_stuck` after the configured delay. A timer never counts as a pass. `bot_review_findings` blocks when a reviewer reports findings, regardless of `required`.
+- With `required = 0`, an in-flight review gives `bot_review_pending`; an older or stuck review gives the note `bot_review_stale`. A reviewer with no ledger activity gives nothing. Findings and tampering still block. Notes do not stop a merge.
+- The wait or the stuck time of a head always starts at a time that GitHub wrote, never at a date of a commit, which a client sets, and it ends at the `Date` header of the answer of GitHub to the read of the pull request (`Timestamp::parse_http_date`). taskrock never reads the clock of the machine that runs it, so a clock that is wrong in either direction changes no wait. If the `Date` header is missing or unreadable, that is a problem and the verdict is `unknown_state`.
+- A draft owes no review, because the connector skips drafts.
+- Bot runs and requests never count as a round of `review.max_rounds`: a round is a head with a taskrock verdict.
+
+`taskrock pr request-review <link>` posts each reviewer's request once for a head and reviewer. It reads its request markers (`<!-- taskrock-review-request:v1 head=<sha> login=<login> -->`) first. Use `--again` to ask again after a review gets stuck. The command refuses drafts, closed pull requests and incomplete reads. Concurrent runs can both post because GitHub has no compare-and-swap for comments. `taskrock pr merge` reads the pull request again immediately before merging and stops if a thread, finding, review or head changed. GitHub also checks the head named by the merge write. Turn on `required_review_thread_resolution` in the base branch ruleset to make GitHub reject unresolved review threads; taskrock does not manage that rule. `pr status` reports `thread_resolution_off` when its ruleset read shows the requirement is off. The merge fence also stops when a bot state that appeared in the first snapshot is missing in the second snapshot (`vanished` in `crates/taskrock/src/pr/merge.rs`). The persistent review ledger catches edits and deletions recorded before the first snapshot.
+
+**Moving from `review.codex`.** The key `review.codex` was removed, and `taskrock check` and every command that loads the config refuse it with the replacement. A repository that was listed becomes `[review.independent]` with `required = 1` and `repos = [<the repositories>]`. An organization that listed none needs no edit: without `required` a bot that reviewed a pull request is still waited for on each head, now with an end (`bot_review_stuck`) instead of for ever. Only an owner who wants the bot reviews to be advisory writes `required = 0`.
+
 
 **What becomes a GitHub field.** Only the names. Subagent names fill Agent and Review agent, by `can`. Model names fill Model and Review model. All efforts of all models fill Effort and Review effort. Runtimes fill Runtime and Review runtime.
 
@@ -221,7 +250,7 @@ The folder `crates/taskrock/fixtures/` holds a complete example, `config-good.to
 **Checking the file.** `taskrock check <file>` checks the file offline and prints `OK config, <n> projects`, or one line for each problem. It checks that:
 
 - `version` is 1 and `review.max_rounds` is at least 1.
-- Each `review.codex` entry is a repository name with no `/`, listed once, ignoring case.
+- `review.independent.stuck_after_minutes` is at least 1, `review.independent.required`, when given, is at most the number of reviewers, and `review.independent.repos` is given only with a `required`. Each `review.independent.repos` entry is a repository name with no `/`, listed once, ignoring case. Reviewer logins end in `[bot]` and are listed once, ignoring case. `trusted_actors` must be empty until a shared-agent identity can be verified. A `request` cannot be empty. `review.codex` is refused with the replacement (`config::parse::parse`).
 - Subagent names, model names, issue type names and project keys are unique, and so are the milestone titles of a project.
 - Each subagent and model runtime is in `routing.runtimes`. Each subagent has at least one `can` value, and each model has at least one effort.
 - Each of the five required issue types is present, and the `file` and `checklist` sections of each format are also `build` sections.

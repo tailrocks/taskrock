@@ -2,6 +2,17 @@
 
 All notable changes to this project are recorded in this file.
 
+## Unreleased
+
+- **Breaking:** the key `[review] codex` is removed. `taskrock check` and every command that loads the config refuse it and name the replacement, `[review.independent]`. A listed repository becomes `required = 1` with `repos = [...]`. An organization that listed none needs no edit: without `required` the default is what it was before.
+- New table `[review.independent]` with `required`, `stuck_after_minutes` (default 30), `repos` and `[[review.independent.reviewer]]` (`login`, `kind`, `request`). A reviewer attests a head only when GitHub set its login as the author of the review state comment, the App itself wrote the body last, and the code review and the security review of exactly that head are `completed`. A review of an older head attests nothing at any time.
+- Without `required` (the default, and the behaviour before this change), a bot that has reviewed or been asked on a pull request is waited for on every head: `bot_review_pending`, then the blocker `bot_review_stuck` once `stuck_after_minutes` have passed since GitHub first started a check run for the head. Before, the wait had no end. A bot that never reviewed the pull request is not waited for. `required = 0` is the owner's explicit opt-in to advisory bot reviews: a stale or stuck review is then the note `bot_review_stale`, and a head that the bot has not reviewed can merge. `required = n` (n of 1 or more) makes n reviewers owe every head, and `repos` needs an explicit `required`.
+- A review state counts only when the App wrote its body last. taskrock reads `lastEditedAt` and `editor` of the comment over GraphQL, and a state that anyone else edited is a problem (`unknown_state`) in every mode, because anyone with write access can edit the comment of a bot. `pr merge` also stops when a review state it read at the gate is gone at the second read.
+- A wait is measured against the `Date` header that GitHub sends with the read of the pull request. The clock of the machine that runs taskrock is never read, so a clock that runs ahead cannot end a wait early.
+- A missing review of a required head is the blocker `bot_review_missing`; `bot_review_pending` waits only while a review was asked for or runs. `has_unresolved_findings` `true` in the review state of a head is the blocker `bot_review_findings`, with any `required`. Before, it was ignored. A verdict now has the finding kind `note`, which never stops a merge; `pr status` gives the note `thread_resolution_off` when the rulesets of the base do not require resolved review threads.
+- New command `taskrock pr request-review <link> [--again]` posts the `request` of each reviewer once for each head and reviewer.
+- `pr merge` reads the pull request a second time right before it merges, and stops when a thread, a finding, a review or the head changed since the first read.
+
 ## 0.5.2
 
 - `pr status` reads a verdict only from a pull request review whose body has a line that starts with `Reviewer:` and whose last non-blank line is `VERDICT: PASS head=<sha>` or `VERDICT: FAIL head=<sha>`. A `VERDICT` line in an issue comment no longer counts, because every agent posts as one account and a builder's comment could pass the gate. The Codex state comment is still read.

@@ -186,10 +186,11 @@ impl crate::gh::Gh for ForkPull<'_> {
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, crate::error::Error> {
         let body = self.0.run(args, input)?;
         if args.iter().any(|arg| arg.ends_with("/pulls/5")) {
-            let mut value: Value = serde_json::from_str(&body)
-                .map_err(|e| crate::error::Error::Json(e.to_string()))?;
+            let (head, json) = body.split_once("\r\n\r\n").unwrap_or(("", &body));
+            let mut value: Value =
+                serde_json::from_str(json).map_err(|e| crate::error::Error::Json(e.to_string()))?;
             value["head"]["repo"]["full_name"] = json!("author/fork");
-            Ok(value.to_string())
+            Ok(format!("{head}\r\n\r\n{value}"))
         } else {
             Ok(body)
         }

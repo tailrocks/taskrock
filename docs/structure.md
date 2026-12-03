@@ -6,7 +6,7 @@ taskrock is one Rust crate at `crates/taskrock`. It holds a library and the `tas
 
 | Part | Where it lives | What it holds |
 |---|---|---|
-| The command | `tailrocks/taskrock`, crate `crates/taskrock` | The `taskrock` binary and its library. It has the commands `check`, `apply`, `ready`, `claim`, `release`, `setup`, `template`, `edit` and `pr`. The `pr` command has the subcommands `status`, `threads` and `merge`. |
+| The command | `tailrocks/taskrock`, crate `crates/taskrock` | The `taskrock` binary and its library. It has the commands `check`, `apply`, `ready`, `claim`, `release`, `setup`, `template`, `edit` and `pr`. The `pr` command has the subcommands `status`, `threads`, `merge` and `request-review`. |
 | The skills | `tailrocks/taskrock-plugins`, folder `plugins/taskrock/skills/` | Five skills: `taskrock-plan`, `taskrock-issue`, `taskrock-goal`, `taskrock-triage` and `taskrock-setup`. Each skill has a `SKILL.md` file. The plugin also holds one manifest for each of the five agent CLIs. |
 | The marketplace | `tailrocks/taskrock-plugins`, files `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` | The catalog that lists the plugin `taskrock` by its local path. Claude Code and Grok Build read the first file, Codex and Muse Code the second. Antigravity installs the plugin folder from a clone. |
 | The config | `<owner>/.github/taskrock.toml` | The routing blocks, the issue formats, the projects with their repositories, workflows and shared milestones, of one organization. The views of each kind of project are fixed by the tool. |
@@ -43,10 +43,10 @@ The workspace has one member, `crates/taskrock`. The file `src/main.rs` only par
 | `projects` | `src/projects.rs` | The README marker of a project, the list of the projects of an organization and the kind of a project. |
 | `template` | `src/template.rs` | Prints an empty body with the file sections of a type. |
 | `edit` | `src/edit.rs` | Replaces the body of an issue after it checks the body against the type and the frozen sections. |
-| `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run` or `merge::run`. `snapshot` reads a pull request with six REST reads and one GraphQL query. `status` judges the snapshot into a verdict, and `render` prints it. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request. |
+| `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run`, `merge::run` or `request::run`. `snapshot::read` gathers REST facts, then reads the review ledger in `snapshot::ledger::read`. The ledger pages bot comments, submitted reviews and deletion or dismissal events through GraphQL. It records the reviewer's head, receipt marker, inline comment count, edits and actor. A failed or incomplete ledger read adds a problem, which `status::evaluate` reports as `unknown_state`. `status::evaluate::independent::head_review` requires both state reviews and a submitted receipt for the current head. `tampered` blocks when a non-bot changes a bot record or when a receipt has no matching state, or the state reports findings without inline comments. `rest::check_suites` gets the head's first suite creation time. The snapshot clock remains the `Date` header of the pull request read. `request` posts each review request once for a head and reviewer. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request after a second read right before the write. |
 | `link` | `src/link.rs` | Parses the links that a person pastes into `IssueLink`, `ProjectLink` and `Link`. It builds the URLs and API paths of each. |
 | `fields` | `src/fields.rs` | The eight routing fields in the constant `ROUTING`, and `Routing`, the field values of one issue. |
-| `github` | `src/github.rs`, `src/github/items.rs` | The REST helpers `get`, `get_all`, `send` and `is_status`. `graphql` posts a GraphQL query and returns its `data`. An `errors` array becomes `Error::GraphQl`, and any other failure of `gh` stays `Error::Gh`. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
+| `github` | `src/github.rs`, `src/github/items.rs` | The REST helpers `get`, `get_dated` (the body and the `Date` header), `get_all`, `send` and `is_status`. `graphql` posts a GraphQL query and returns its `data`. An `errors` array becomes `Error::GraphQl`, and any other failure of `gh` stays `Error::Gh`. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
 | `gh` | `src/gh.rs`, `src/gh/fake.rs` | The `Gh` trait, `RealGh` that runs the `gh` program, and `FakeGh` for tests. |
 | `error` | `src/error.rs` | The `Error` type. A refusal exits with status 3. Every other error exits with status 1. |
 
@@ -75,13 +75,19 @@ There are three kinds of tests.
   - `src/claim/body_tests.rs`
   - `src/claim/refuse_tests.rs`
   - `src/claim/release_tests.rs`
-  - `src/config/check/codex_tests.rs`
+  - `src/config/check/independent_tests.rs`
+  - `src/config/parse/independent_tests.rs`
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`
   - `src/draft/check/title_tests.rs`
+  - `src/github/dated_tests.rs`
   - `src/github/items/project_tests.rs`
   - `src/link/pull_tests.rs`
   - `src/pr/snapshot/case_tests.rs`
+  - `src/pr/snapshot/clock_tests.rs`
+  - `src/pr/snapshot/comments_tests.rs`
+  - `src/pr/snapshot/ledger/tests.rs`
+  - `src/pr/snapshot/time/tests.rs`
   - `src/pr/snapshot/facts_tests.rs`
   - `src/pr/snapshot/verdict_tests.rs`
   - `src/ready/loose_tests.rs`
@@ -91,12 +97,18 @@ There are three kinds of tests.
 - Unit tests can also sit in a `tests/` folder next to the `tests.rs` of their module. Both layouts are allowed. The `tests.rs` file declares each file of that folder with `mod <name>;`. The parent module declares that `tests.rs` file with `#[cfg(test)] mod tests;`, or with `#[cfg(test)] pub(super) mod tests;` when the tests of sibling modules import from it. These files use the `tests/` folder layout:
   - `src/apply/status/tests/rerun.rs`
   - `src/edit/tests/support.rs`
+  - `src/pr/merge/tests/fence.rs`
   - `src/pr/merge/tests/land.rs`
   - `src/pr/merge/tests/retarget.rs`
+  - `src/pr/merge/tests/scene.rs`
   - `src/pr/merge/tests/stop.rs`
+  - `src/pr/request/tests/stuck.rs`
   - `src/pr/status/evaluate/tests/blockers.rs`
   - `src/pr/status/evaluate/tests/fixtures.rs`
+  - `src/pr/status/evaluate/tests/independent.rs`
+  - `src/pr/status/evaluate/tests/ledger.rs`
   - `src/pr/status/evaluate/tests/order.rs`
+  - `src/pr/status/evaluate/tests/seen.rs`
   - `src/pr/status/evaluate/tests/waits.rs`
   - `src/pr/status/render/tests/json.rs`
   - `src/pr/status/workflow/tests/cases.rs`

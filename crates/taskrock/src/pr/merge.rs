@@ -173,6 +173,36 @@ fn execute(gh: &dyn Gh, link: &PullLink) -> Result<Done, Error> {
         let code = status::exit_code(verdict.state);
         return Ok(Done::new(link, head, Outcome::NotReady).ending(text, code));
     }
+    // The fence: a thread or a bot review that appeared since the read stops the merge. The
+    // judged head is the one that is read again, so a push stops it too.
+    let (fresh, again) = status::verdict(gh, link)?;
+    if again.state == State::Merged {
+        return execute(gh, link);
+    }
+    if fresh.head_sha != snapshot.head_sha {
+        let text = format!(
+            "the head moved from {} to {} after the gate; run taskrock pr merge {} again",
+            short(head),
+            short(&fresh.head_sha),
+            link.url()
+        );
+        return Ok(Done::new(link, &fresh.head_sha, Outcome::NotReady).ending(text, EXIT_WAITING));
+    }
+    if again.state != State::Ready {
+        let text = render::text(link, &fresh, &again);
+        let code = status::exit_code(again.state);
+        return Ok(Done::new(link, head, Outcome::NotReady).ending(text, code));
+    }
+    // A review state that was there at the gate and is gone was deleted. A deleted state is
+    // not a pass, and a bot that is not required would otherwise be silent.
+    if let Some(login) = vanished(&snapshot, &fresh) {
+        let text = format!(
+            "the review state of {login} was there at the gate and is gone; run taskrock pr merge {} again once the bot has written it",
+            link.url()
+        );
+        return Ok(Done::new(link, head, Outcome::NotReady).ending(text, crate::pr::EXIT_BLOCKED));
+    }
+    let snapshot = fresh;
     let mut done = Done::new(link, head, Outcome::Merged);
     match write::land(gh, link, &snapshot)? {
         write::Land::Queued(position) => {
@@ -200,6 +230,15 @@ fn execute(gh: &dyn Gh, link: &PullLink) -> Result<Done, Error> {
             Ok(done.ending(message, crate::pr::EXIT_BLOCKED))
         }
     }
+}
+
+/// The login of a review state that `before` read and `after` did not.
+fn vanished<'a>(before: &'a PullSnapshot, after: &PullSnapshot) -> Option<&'a str> {
+    let logins = before.bot_states.iter().map(|state| state.login.as_str());
+    let mut gone = logins.filter(|login| {
+        !(after.bot_states.iter()).any(|state| state.login.eq_ignore_ascii_case(login))
+    });
+    gone.next()
 }
 
 /// The first seven characters of a commit.
