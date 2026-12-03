@@ -65,7 +65,16 @@ run = "cargo test --workspace --doc --all-features --locked"
 
 [tasks.deny]
 description = "Licenses, bans, sources and advisories"
-run = "cargo deny --locked check"
+run = """
+{% set host = os() ~ "/" ~ arch() -%}
+{% set platforms = read_toml(path=config_root ~ "/mise.toml")["tools"]["aqua:EmbarkStudios/cargo-deny"]["os"] -%}
+{% if host in platforms -%}
+cargo deny --locked check
+{% else -%}
+echo "Cargo Deny is unavailable on {{ host }}. Run this check on a supported host listed in README.md."
+exit 1
+{% endif -%}
+"""
 
 [tasks.machete]
 description = "Unused dependencies"
