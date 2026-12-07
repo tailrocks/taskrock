@@ -11,22 +11,20 @@ mod tests;
 #[must_use]
 pub fn section(body: &str, name: &str) -> Option<String> {
     let heading = format!("## {name}");
-    let mut fenced = false;
+    let mut fence = None;
     let mut found = false;
     let mut lines: Vec<&str> = Vec::new();
     for line in body.lines() {
-        let fence = line.starts_with("```");
+        let in_fence = fence.is_some();
         if found {
-            if !fenced && line.starts_with("## ") {
+            if !in_fence && line.starts_with("## ") {
                 break;
             }
             lines.push(line);
-        } else if !fenced && line.trim() == heading {
+        } else if !in_fence && line.trim() == heading {
             found = true;
         }
-        if fence {
-            fenced = !fenced;
-        }
+        fence = fence_transition(line, fence);
     }
     found.then(|| lines.join("\n").trim().to_owned())
 }
@@ -103,19 +101,44 @@ fn outside_code(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
+/// Update an active Markdown fence, or open one on this line.
+fn fence_transition(line: &str, active: Option<(u8, usize)>) -> Option<(u8, usize)> {
+    let indent = line.bytes().take_while(|byte| *byte == b' ').count();
+    if indent > 3 {
+        return active;
+    }
+    let rest = &line[indent..];
+    let Some(&marker) = rest.as_bytes().first() else {
+        return active;
+    };
+    if marker != b'`' && marker != b'~' {
+        return active;
+    }
+    let length = rest.bytes().take_while(|byte| *byte == marker).count();
+    if length < 3 {
+        return active;
+    }
+    match active {
+        Some((open, open_length)) => {
+            (marker != open || length < open_length || !rest[length..].trim().is_empty())
+                .then_some((open, open_length))
+        }
+        None => Some((marker, length)),
+    }
+}
+
 /// One message per bare issue number outside code.
 #[must_use]
 pub fn bare_numbers(body: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut fenced = false;
+    let mut fence = None;
     for line in body.lines() {
-        if line.starts_with("```") {
-            fenced = !fenced;
+        let in_fence = fence.is_some();
+        fence = fence_transition(line, fence);
+        if in_fence || fence.is_some() {
             continue;
         }
-        if !fenced {
-            out.extend(line_numbers(line));
-        }
+        out.extend(line_numbers(line));
     }
     out
 }
