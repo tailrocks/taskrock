@@ -202,6 +202,13 @@ fn execute(gh: &dyn Gh, link: &PullLink) -> Result<Done, Error> {
         );
         return Ok(Done::new(link, head, Outcome::NotReady).ending(text, crate::pr::EXIT_BLOCKED));
     }
+    if let Some(login) = changed_review(&snapshot, &fresh) {
+        let text = format!(
+            "the review facts of {login} changed after the gate; run taskrock pr merge {} again",
+            link.url()
+        );
+        return Ok(Done::new(link, head, Outcome::NotReady).ending(text, crate::pr::EXIT_BLOCKED));
+    }
     let snapshot = fresh;
     let mut done = Done::new(link, head, Outcome::Merged);
     match write::land(gh, link, &snapshot)? {
@@ -239,6 +246,48 @@ fn vanished<'a>(before: &'a PullSnapshot, after: &PullSnapshot) -> Option<&'a st
         !(after.bot_states.iter()).any(|state| state.login.eq_ignore_ascii_case(login))
     });
     gone.next()
+}
+
+/// The login whose gated state or receipt changed before the fresh read.
+fn changed_review<'a>(before: &'a PullSnapshot, after: &PullSnapshot) -> Option<&'a str> {
+    before
+        .bot_states
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, state)| {
+            let same = |login: &str| login.eq_ignore_ascii_case(&state.login);
+            if before.bot_states[index + 1..]
+                .iter()
+                .any(|item| same(&item.login))
+            {
+                return None;
+            }
+            let fresh = after.bot_states.iter().rfind(|item| same(&item.login));
+            let same_state = fresh.is_some_and(|item| {
+                item.code == state.code
+                    && item.security == state.security
+                    && item.seen_at == state.seen_at
+            });
+            let receipt_ids = |snapshot: &PullSnapshot| {
+                snapshot
+                    .review_ledger
+                    .receipts
+                    .iter()
+                    .filter(|receipt| {
+                        same(&receipt.login)
+                            && receipt.is_receipt
+                            && receipt
+                                .head
+                                .as_deref()
+                                .is_some_and(|head| head.eq_ignore_ascii_case(&before.head_sha))
+                    })
+                    .map(|receipt| receipt.id.clone())
+                    .collect::<Vec<_>>()
+            };
+            (!same_state || receipt_ids(before) != receipt_ids(after))
+                .then_some(state.login.as_str())
+        })
 }
 
 /// The first seven characters of a commit.

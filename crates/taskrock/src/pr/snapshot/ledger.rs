@@ -82,6 +82,7 @@ impl ReviewActor {
 /// A submitted bot review. A receipt marks the review the bot submitted for a specific commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewReceipt {
+    pub id: String,
     pub login: String,
     pub head: Option<String>,
     pub inline_comments: u64,
@@ -260,6 +261,7 @@ impl Ledger {
             return;
         }
         self.facts.receipts.push(ReviewReceipt {
+            id: review.id.clone(),
             login: login.clone(),
             head: review.commit.map(|commit| commit.oid),
             inline_comments: review.comments.total_count,

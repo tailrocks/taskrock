@@ -90,6 +90,7 @@ There are three kinds of tests.
   - `src/pr/snapshot/time/tests.rs`
   - `src/pr/snapshot/facts_tests.rs`
   - `src/pr/snapshot/verdict_tests.rs`
+  - `src/pr/request/support_tests.rs`
   - `src/ready/loose_tests.rs`
   - `src/ready/problems_tests.rs`
   - `src/ready/stacked_tests.rs`

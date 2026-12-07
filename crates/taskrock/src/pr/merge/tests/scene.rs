@@ -49,6 +49,8 @@ pub(super) struct Scene {
     pub codex_head: Option<&'static str>,
     /// `has_unresolved_findings` of the Codex state of `codex_head`.
     pub codex_findings: Option<bool>,
+    pub codex_any_findings: Option<bool>,
+    pub receipt_id: &'static str,
     /// The login that last edited the Codex state comment. `None`: the connector itself.
     pub codex_editor: Option<&'static str>,
     pub codex_deleted_by: Option<&'static str>,
@@ -70,6 +72,8 @@ impl Scene {
             passed: true,
             codex_head: None,
             codex_findings: None,
+            codex_any_findings: None,
+            receipt_id: "R",
             codex_editor: None,
             codex_deleted_by: None,
             threads: 0,
@@ -113,6 +117,13 @@ impl Scene {
             let state = if let Some(found) = self.codex_findings {
                 let mut state = state;
                 state["code_review"]["has_unresolved_findings"] = json!(found);
+                state
+            } else {
+                state
+            };
+            let state = if let Some(found) = self.codex_any_findings {
+                let mut state = state;
+                state["code_review"]["has_any_findings"] = json!(found);
                 state
             } else {
                 state
@@ -161,7 +172,7 @@ impl Scene {
             .codex_head
             .map(|head| {
                 json!({
-                    "id": "R", "body": "<!-- codex-review-receipt:v1 -->",
+                    "id": self.receipt_id, "body": "<!-- codex-review-receipt:v1 -->",
                     "author": {"login": "chatgpt-codex-connector", "__typename": "Bot"},
                     "commit": {"oid": head}, "state": "COMMENTED", "isMinimized": false,
                     "lastEditedAt": null, "editor": null, "comments": {"totalCount": 1}

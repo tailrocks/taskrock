@@ -17,6 +17,8 @@ use crate::pr::status::evaluate::independent::{HeadReview, head_reviews};
 use crate::pr::{EXIT_BLOCKED, EXIT_DONE};
 
 #[cfg(test)]
+mod support_tests;
+#[cfg(test)]
 mod tests;
 
 /// What a run did, one line per reviewer, and its exit code.

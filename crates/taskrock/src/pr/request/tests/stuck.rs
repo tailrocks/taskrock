@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{CODEX, FAR_AHEAD, HEAD, LONG_AGO, Scene, asked, posts, run};
+use super::super::support_tests::{CODEX, FAR_AHEAD, HEAD, LONG_AGO, Scene, asked, posts, run};
 use crate::error::Error;
 
 #[test]

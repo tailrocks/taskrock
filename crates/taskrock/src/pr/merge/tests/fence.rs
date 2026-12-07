@@ -85,6 +85,46 @@ fn fence_a_review_state_that_a_user_rewrites_after_the_gate_stops_the_merge() {
 }
 
 #[test]
+fn fence_a_changed_but_complete_review_state_stops_the_merge() {
+    let later = Scene {
+        codex_any_findings: Some(true),
+        ..reviewed()
+    };
+    stopped(
+        &reviewed().then(&later),
+        20,
+        "review facts of chatgpt-codex-connector",
+    );
+}
+
+#[test]
+fn fence_identical_review_facts_allow_the_merge() {
+    let scene = Scene {
+        config: Some(super::required()),
+        ..reviewed()
+    };
+    let gh = scene
+        .gh()
+        .ok("pulls?base=", "[[]]")
+        .ok("pulls/5/merge", r#"{"sha":"abc1234"}"#);
+    assert_eq!(run(&gh).expect("merged").report.outcome, Outcome::Merged);
+}
+
+#[test]
+fn fence_a_receipt_for_another_head_does_not_replace_the_gated_receipt() {
+    let gate = Scene {
+        config: Some(super::required()),
+        ..reviewed()
+    };
+    let later = Scene {
+        receipt_id: "R2",
+        codex_head: Some(OLD),
+        ..gate.clone()
+    };
+    stopped(&gate.then(&later), 20, "bot_review_missing");
+}
+
+#[test]
 fn fence_a_review_state_that_is_deleted_after_the_gate_stops_the_merge() {
     let later = Scene {
         codex_head: None,

@@ -63,6 +63,7 @@ pub(super) fn with(state: BotState) -> PullSnapshot {
             .review_ledger
             .receipts
             .push(crate::pr::snapshot::ReviewReceipt {
+                id: "R".to_owned(),
                 login: state.login.clone(),
                 head: Some(state.code.sha.clone()),
                 inline_comments: 1,
