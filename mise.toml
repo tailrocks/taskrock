@@ -15,7 +15,7 @@ rust = { version = "1.100.1", profile = "minimal", components = [
 cargo-binstall = "1.29.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.151"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
-"aqua:EmbarkStudios/cargo-deny" = "0.20.2"
+"aqua:EmbarkStudios/cargo-deny" = { version = "0.22.2", os = ["linux/arm64", "linux/x64", "macos/arm64", "windows/x64"] }
 "github:asamarts/alint" = "v0.24.0"
 # velnor-gen writes the CI workflows. Linux takes the release asset. The
 # release has no macOS asset, so macOS builds the same commit from source.
@@ -65,7 +65,16 @@ run = "cargo test --workspace --doc --all-features --locked"
 
 [tasks.deny]
 description = "Licenses, bans, sources and advisories"
-run = "cargo deny --locked check"
+run = """
+{% set host = os() ~ "/" ~ arch() -%}
+{% set platforms = read_toml(path=config_root ~ "/mise.toml")["tools"]["aqua:EmbarkStudios/cargo-deny"]["os"] -%}
+{% if host in platforms -%}
+cargo deny --locked check
+{% else -%}
+echo "Cargo Deny is unavailable on {{ host }}. Run this check on a supported host listed in README.md."
+exit 1
+{% endif -%}
+"""
 
 [tasks.machete]
 description = "Unused dependencies"
