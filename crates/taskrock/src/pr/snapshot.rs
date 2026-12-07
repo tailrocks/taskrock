@@ -108,6 +108,15 @@ pub struct PullSnapshot {
     pub threads_unread: Vec<String>,
 }
 
+/// Read only the REST pull request metadata needed by `pr restack`.
+///
+/// # Errors
+///
+/// Returns the error of the read of `pulls/<n>`.
+pub fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
+    rest::pull(gh, link)
+}
+
 /// Read the pull request: six REST reads and one GraphQL query.
 ///
 /// # Errors

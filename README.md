@@ -116,6 +116,7 @@ The owner works in three ways, each through a skill of the plugin `taskrock`. Al
 | `setup` | Make GitHub match the `taskrock.toml` of an organization. `--file <path>` reads a local copy, `--dry-run` changes nothing |
 | `template` | Print an empty body with the file sections of an issue type |
 | `edit` | Replace the body of an issue after checking it against its type. `--replan` allows a change to the frozen sections |
+| `pr restack` | Rebase a retargeted pull request on the default branch, verify every commit with `range-diff`, then push with a force-with-lease. Pass `--onto-from <sha>` for the old parent head |
 
 ## Documentation
 

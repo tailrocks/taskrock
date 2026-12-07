@@ -7,6 +7,7 @@ use crate::link::PullLink;
 
 pub mod classify;
 pub mod merge;
+pub mod restack;
 pub mod severity;
 pub mod snapshot;
 pub mod status;
@@ -50,5 +51,11 @@ pub fn run(gh: &dyn Gh, command: &PrCommand) -> Result<u8, Error> {
             threads::run(gh, &link.parse::<PullLink>()?, &action, *json)
         }
         PrCommand::Merge { link, json } => merge::run(gh, &link.parse::<PullLink>()?, *json),
+        PrCommand::Restack { link, onto_from } => restack::run(
+            gh,
+            &link.parse::<PullLink>()?,
+            onto_from.as_deref(),
+            &restack::RealGit,
+        ),
     }
 }

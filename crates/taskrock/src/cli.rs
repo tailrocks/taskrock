@@ -144,4 +144,12 @@ pub enum PrCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Rebase a retargeted pull request on the default branch and push it safely.
+    Restack {
+        /// The link of the pull request.
+        link: String,
+        /// The old parent commit, when it cannot be found from the default branch.
+        #[arg(long, required = true)]
+        onto_from: Option<String>,
+    },
 }
