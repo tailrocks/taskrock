@@ -9,11 +9,10 @@ use crate::gh::Gh;
 use crate::github::{get, get_all, is_status};
 use crate::link::PullLink;
 
+mod codex_status;
+
 /// The size of one page of a read that returns an object, so `get_all` cannot page it.
 const PAGE: u64 = 100;
-/// The bot that posts the state of its review as a hidden comment.
-const CODEX_BOT: &str = "chatgpt-codex-connector[bot]";
-const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 /// The start of the line that names the reviewer in the review of the manager.
 const REVIEWER: &str = "Reviewer:";
 
@@ -117,18 +116,6 @@ struct Note {
 #[derive(Deserialize)]
 struct User {
     login: String,
-}
-
-#[derive(Deserialize)]
-struct State {
-    code_review: Review,
-    security_review: Review,
-}
-
-#[derive(Deserialize)]
-struct Review {
-    commit_sha: String,
-    status: String,
 }
 
 fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
@@ -316,9 +303,9 @@ pub(super) fn comments(
     for note in notes.iter().filter(|note| {
         note.user
             .as_ref()
-            .is_some_and(|user| user.login == CODEX_BOT)
+            .is_some_and(|user| codex_status::is_bot(&user.login))
     }) {
-        match note.body.as_deref().and_then(codex_state) {
+        match note.body.as_deref().and_then(codex_status::codex_state) {
             Some(Ok(fact)) => codex = Some(fact),
             Some(Err(error)) => {
                 problems.push(format!("The Codex review state does not parse: {error}."));
@@ -327,20 +314,6 @@ pub(super) fn comments(
         }
     }
     Ok(codex)
-}
-
-/// The Codex state in a comment body: `None` when it has no state.
-fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
-    let (_, after) = body.split_once(CODEX_MARKER)?;
-    let json = after.split_once(" -->").map_or(after, |(json, _)| json);
-    let state: Result<State, Error> =
-        serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
-    Some(state.map(|state| CodexFact {
-        code_sha: state.code_review.commit_sha,
-        code_status: state.code_review.status,
-        security_sha: state.security_review.commit_sha,
-        security_status: state.security_review.status,
-    }))
 }
 
 /// The verdict of a review body that has a line starting with `Reviewer:` and whose last
