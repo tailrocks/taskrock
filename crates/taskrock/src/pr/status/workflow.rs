@@ -31,14 +31,14 @@ impl Gh for Capture<'_> {
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, Error> {
         let result = self.gh.run(args, input);
         if args.iter().any(|arg| arg.contains("/check-runs?"))
-            && let Ok(body) = &result
+            && let Ok(stdout) = &result
         {
-            *self.checks.borrow_mut() = Some(body.clone());
+            *self.checks.borrow_mut() = Some(crate::github::response_body(stdout).to_owned());
         }
         if args.iter().any(|arg| arg.contains("/rules/branches/"))
-            && let Ok(body) = &result
+            && let Ok(stdout) = &result
         {
-            *self.rules.borrow_mut() = Some(body.clone());
+            *self.rules.borrow_mut() = Some(crate::github::response_body(stdout).to_owned());
         }
         result
     }

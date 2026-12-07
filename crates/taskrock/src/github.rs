@@ -158,6 +158,10 @@ struct Response<'a> {
     stderr: &'a str,
 }
 
+pub(crate) fn response_body(stdout: &str) -> &str {
+    response(stdout, "").body
+}
+
 fn response<'a>(stdout: &'a str, stderr: &'a str) -> Response<'a> {
     let mut status = None;
     let mut headers = BTreeMap::new();
