@@ -147,7 +147,7 @@ const PORTFOLIO: &[ViewSpec] = &[
 /// The name of the view GitHub puts in a new project.
 const DEFAULT_VIEW: &str = "View 1";
 
-const READ: &str = "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{... on ProjectV2FieldCommon{id name}}} views(first:50){nodes{id name layout filter fields(first:30){nodes{... on ProjectV2FieldCommon{id name}}}}}}}}";
+const READ: &str = "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{... on ProjectV2FieldCommon{id name}}} views(first:50){nodes{id name layout filter fields(first:50){nodes{... on ProjectV2FieldCommon{id name}} pageInfo{hasNextPage}}}}}}}";
 const CREATE: &str =
     "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{id}}}";
 const UPDATE: &str =
@@ -156,6 +156,14 @@ const UPDATE: &str =
 #[derive(Debug, Deserialize)]
 struct Nodes<T> {
     nodes: Vec<T>,
+    #[serde(default, rename = "pageInfo")]
+    page_info: PageInfo,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PageInfo {
+    #[serde(default, rename = "hasNextPage")]
+    has_next_page: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,6 +225,15 @@ fn project_views(run: &mut Run<'_>, project: &OrgProject, specs: &[ViewSpec]) ->
     let present: Present =
         serde_json::from_value(node).map_err(|error| Error::Json(error.to_string()))?;
     let views = &present.views.nodes;
+    if let Some(view) = views
+        .iter()
+        .find(|view| view.fields.page_info.has_next_page)
+    {
+        return Err(Error::Project(format!(
+            "view {}: visible fields are truncated",
+            view.name
+        )));
+    }
     let mut default = views.iter().find(|view| view.name == DEFAULT_VIEW);
     let mut renamed = None;
     for spec in specs {

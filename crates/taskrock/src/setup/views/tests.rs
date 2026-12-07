@@ -62,7 +62,7 @@ pub(super) fn view(name: &str, layout: &str, filter: &str, columns: &[&str]) -> 
         .iter()
         .map(|column| json!({"id": column, "name": column}))
         .collect();
-    json!({"id": format!("V_{name}"), "name": name, "layout": layout, "filter": filter, "fields": {"nodes": columns}})
+    json!({"id": format!("V_{name}"), "name": name, "layout": layout, "filter": filter, "fields": {"nodes": columns, "pageInfo": {"hasNextPage": false}}})
 }
 
 /// The answer with these fields (all columns when `None`) and views.
@@ -73,7 +73,7 @@ pub(super) fn answer(fields: Option<&[&str]>, views: &[Value]) -> String {
         .iter()
         .map(|name| json!({"id": name, "name": name}))
         .collect();
-    json!({"data": {"node": {"fields": {"nodes": fields}, "views": {"nodes": views}}}}).to_string()
+    json!({"data": {"node": {"fields": {"nodes": fields, "pageInfo": {"hasNextPage": false}}, "views": {"nodes": views}}}}).to_string()
 }
 
 /// The views of a project that needs no change.
