@@ -105,6 +105,7 @@ There are three kinds of tests.
   - `src/pr/status/workflow/tests/cases.rs`
   - `src/pr/status/workflow/tests/boundary.rs`
   - `src/pr/restack/tests/guards.rs`
+  - `src/pr/restack/tests/real_git.rs`
   - `src/pr/restack/tests/state.rs`
   - `src/pr/restack/tests/support.rs`
   - `src/pr/threads/tests/defer.rs`

@@ -86,9 +86,7 @@ pub fn run(
     if !successful(&rebased) {
         return Err(match git.run(&["rebase", "--abort"]) {
             Ok(out) if out.success => Error::Refused("rebase failed; branch restored".to_owned()),
-            _ => Error::Refused(
-                "rebase failed; abort failed and repository is left mid-rebase".to_owned(),
-            ),
+            _ => Error::Refused("rebase failed; abort failed; inspect git status".to_owned()),
         });
     }
     verify_and_push(git, parent, &default, &old, &branch)
@@ -135,10 +133,14 @@ fn verify_and_push(
 /// the range holds a merge commit, whose changes `rebase` and `range-diff` would skip.
 fn preflight(git: &dyn Git, link: &PullLink, parent: &str, old: &str) -> Result<(), Error> {
     let url = required(git, &["remote", "get-url", "origin"])?;
-    let push_url = required(git, &["remote", "get-url", "--push", "origin"])?;
-    if !repository_url(&url, link) || !repository_url(&push_url, link) {
+    let push_urls = required(git, &["remote", "get-url", "--push", "--all", "origin"])?;
+    if !repository_url(&url, link)
+        || push_urls
+            .lines()
+            .any(|push_url| !repository_url(push_url, link))
+    {
         return Err(Error::Refused(format!(
-            "origin and push URL must be {}/{}; they are {url} and {push_url}",
+            "origin and every push URL must be {}/{}; they are {url} and {push_urls}",
             link.owner, link.repo
         )));
     }
@@ -171,19 +173,27 @@ fn refuse_ignored_collisions(git: &dyn Git, old: &str, default: &str) -> Result<
         git,
         &[
             "ls-files",
+            "-z",
             "--others",
             "--ignored",
             "--exclude-standard",
             "--directory",
         ],
     )?;
-    let changed = output(git, &["diff", "--name-only", old, default])?;
-    let entries: Vec<_> = ignored.lines().collect();
-    if changed.lines().any(|path| {
-        entries
-            .iter()
-            .any(|entry| path == *entry || (entry.ends_with('/') && path.starts_with(*entry)))
-    }) {
+    let changed = output(git, &["diff", "-z", "--name-only", old, default])?;
+    let entries: Vec<_> = ignored
+        .split('\0')
+        .filter(|entry| !entry.is_empty())
+        .collect();
+    if changed
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .any(|path| {
+            entries
+                .iter()
+                .any(|entry| path == *entry || (entry.ends_with('/') && path.starts_with(*entry)))
+        })
+    {
         return Err(Error::Refused(
             "ignored files collide with paths changed by the target branch".to_owned(),
         ));

@@ -12,7 +12,11 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
         ("status --porcelain", ok("")),
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
-        ("remote get-url --push origin", ok("https://github.com/o/r")),
+        ("remote get-url origin", ok("https://github.com/o/r")),
+        (
+            "remote get-url --push --all origin",
+            ok("https://github.com/o/r"),
+        ),
     ];
     for (pattern, output) in replies {
         if let Some((_, existing)) = all.iter_mut().find(|(key, _)| *key == pattern) {
@@ -55,7 +59,7 @@ fn foreign_origin_refuses_before_fetch() {
     )]);
     let error =
         super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("foreign origin");
-    assert!(error.to_string().contains("origin and push URL"), "{error}");
+    assert!(error.to_string().contains("origin and"), "{error}");
     assert!(!mutated(&git));
 }
 
@@ -66,7 +70,7 @@ fn same_repository_path_on_foreign_host_refuses_before_fetch() {
         ok("https://evil.example/o/r"),
     )]);
     let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("foreign host");
-    assert!(error.to_string().contains("origin and push URL"), "{error}");
+    assert!(error.to_string().contains("origin and"), "{error}");
     assert!(!mutated(&git));
 }
 
@@ -75,12 +79,27 @@ fn foreign_push_url_refuses_before_fetch() {
     let git = bare(vec![
         ("remote get-url origin", ok("git@github.com:o/r.git")),
         (
-            "remote get-url --push origin",
+            "remote get-url --push --all origin",
             ok("git@evil.example:o/r.git"),
         ),
     ]);
     let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("foreign push");
-    assert!(error.to_string().contains("origin and push URL"), "{error}");
+    assert!(error.to_string().contains("origin and"), "{error}");
+    assert!(!mutated(&git));
+}
+
+#[test]
+fn foreign_second_push_url_refuses_before_fetch() {
+    let git = bare(vec![
+        ("remote get-url origin", ok("git@github.com:o/r.git")),
+        (
+            "remote get-url --push --all origin",
+            ok("git@github.com:o/r.git\ngit@evil.example:o/r.git"),
+        ),
+    ]);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git)
+        .expect_err("foreign second push URL");
+    assert!(error.to_string().contains("every push URL"), "{error}");
     assert!(!mutated(&git));
 }
 
@@ -90,16 +109,16 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
     let mut replies = git.replies.borrow_mut();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "ls-files --others --ignored")
+        .find(|(call, _)| call.starts_with("ls-files -z --others"))
         .expect("ignored reply")
         .1
-        .text = "cache/item\n".into();
+        .text = "cache/é/\0".into();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "diff --name-only oldhead origin/main")
+        .find(|(call, _)| call == "diff -z --name-only oldhead origin/main")
         .expect("diff reply")
         .1
-        .text = "cache/item\n".into();
+        .text = "cache/é/item\0".into();
     drop(replies);
     let error =
         super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("ignored collision");
@@ -130,7 +149,10 @@ fn branch_or_head_mismatch_refuses_before_mutation() {
 fn merge_commit_in_range_refuses_before_rebase() {
     let git = bare(vec![
         ("remote get-url origin", ok("git@github.com:o/r.git")),
-        ("remote get-url --push origin", ok("git@github.com:o/r.git")),
+        (
+            "remote get-url --push --all origin",
+            ok("git@github.com:o/r.git"),
+        ),
         ("rev-list --merges", ok("mergecommit")),
     ]);
     assert!(super::super::run(&gh(), &link(), Some("parent"), &git).is_err());

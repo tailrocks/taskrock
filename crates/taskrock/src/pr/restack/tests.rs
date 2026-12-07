@@ -4,6 +4,7 @@ use self::support::{Script, gh, link, ok};
 use super::Output;
 
 mod guards;
+mod real_git;
 mod state;
 mod support;
 
@@ -100,7 +101,7 @@ fn failed_abort_reports_mid_rebase() {
     drop(replies);
     let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("rebase failure");
     assert!(error.to_string().contains("abort failed"), "{error}");
-    assert!(error.to_string().contains("mid-rebase"), "{error}");
+    assert!(error.to_string().contains("inspect git status"), "{error}");
 }
 
 #[test]
@@ -133,7 +134,7 @@ fn rollback_keeps_an_ignored_file_on_a_changed_path() {
     git.replies
         .borrow_mut()
         .iter_mut()
-        .find(|(call, _)| call == "diff --name-only HEAD oldhead")
+        .find(|(call, _)| call == "diff -z --name-only HEAD oldhead")
         .expect("diff")
         .1
         .text = "target/out.txt".into();
