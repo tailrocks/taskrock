@@ -35,3 +35,37 @@ fn snapshot_a_missing_codex_review_status_is_a_problem() {
         snapshot.problems
     );
 }
+
+#[test]
+fn snapshot_null_security_review_fields_are_pending() {
+    let mut case = Case::recorded(2932);
+    case.comments =
+        include_str!("../../../../../fixtures/pr/comments-codex-security-unrun.json").to_owned();
+    let snapshot = snapshot(&case);
+    let codex = snapshot
+        .codex
+        .unwrap_or_else(|| panic!("Codex state failed to parse: {:?}", snapshot.problems));
+    assert_eq!(codex.code_status, "completed");
+    assert_eq!(codex.security_status, "pending");
+    assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
+}
+
+#[test]
+fn snapshot_a_missing_codex_commit_sha_is_a_problem() {
+    let mut case = Case::recorded(2932);
+    case.comments = case.comments.replace(
+        r#"\"commit_sha\":\"75c6f1aca47e653f7c77fee6c016bde2ff679a32\","#,
+        "",
+    );
+    let snapshot = snapshot(&case);
+    assert!(
+        snapshot.codex.is_none()
+            && snapshot
+                .problems
+                .iter()
+                .any(|problem| problem.contains("Codex")),
+        "codex: {:?}, problems: {:?}",
+        snapshot.codex,
+        snapshot.problems
+    );
+}

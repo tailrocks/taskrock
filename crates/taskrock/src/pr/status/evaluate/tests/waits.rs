@@ -67,6 +67,17 @@ fn evaluate_bot_review_pending_while_codex_runs() {
 }
 
 #[test]
+fn evaluate_null_security_review_as_pending_when_codex_is_configured() {
+    let mut case = crate::pr::snapshot::case_tests::Case::recorded(3033);
+    case.comments =
+        include_str!("../../../../../fixtures/pr/comments-codex-security-unrun.json").to_owned();
+    let snapshot = crate::pr::snapshot::read(&case.gh(), &case.link()).expect("snapshot reads");
+    assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
+    let verdict = evaluate(&snapshot, &codex_repo("velnor-new"), &case.link());
+    assert!(codes(&verdict).contains(&"bot_review_pending"));
+}
+
+#[test]
 fn evaluate_bot_review_pending_when_codex_reviewed_another_head() {
     let mut snapshot = ready();
     let old = "f".repeat(40);

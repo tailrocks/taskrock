@@ -17,9 +17,17 @@ struct State {
 
 #[derive(Deserialize)]
 struct Review {
-    commit_sha: String,
+    #[serde(deserialize_with = "required_nullable_string")]
+    commit_sha: Option<String>,
     #[serde(default)]
     status: ReviewStatus,
+}
+
+fn required_nullable_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer)
 }
 
 #[derive(Default)]
@@ -77,15 +85,24 @@ pub(super) fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
             return Err(Error::Json("Codex review status is missing".to_owned()));
         }
         Ok(CodexFact {
-            code_sha: state.code_review.commit_sha,
-            code_status: review_status(state.code_review.status),
-            security_sha: state.security_review.commit_sha,
-            security_status: review_status(state.security_review.status),
+            code_sha: state.code_review.commit_sha.clone().unwrap_or_default(),
+            code_status: review_status(
+                state.code_review.commit_sha.as_deref(),
+                state.code_review.status,
+            ),
+            security_sha: state.security_review.commit_sha.clone().unwrap_or_default(),
+            security_status: review_status(
+                state.security_review.commit_sha.as_deref(),
+                state.security_review.status,
+            ),
         })
     }))
 }
 
-fn review_status(status: ReviewStatus) -> String {
+fn review_status(commit_sha: Option<&str>, status: ReviewStatus) -> String {
+    if commit_sha.is_none() {
+        return "pending".to_owned();
+    }
     match status {
         ReviewStatus::Null | ReviewStatus::Missing => "pending".to_owned(),
         ReviewStatus::Value(status) => status,
