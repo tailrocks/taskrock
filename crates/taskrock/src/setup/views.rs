@@ -297,11 +297,12 @@ fn fix(
         run.say(line(Action::Exists, spec.name));
         return Ok(());
     }
+    write(run, UPDATE, &input)?;
     run.say(line(
         Action::Update,
         &format!("{} ({})", spec.name, parts.join(", ")),
     ));
-    write(run, UPDATE, &input).map(|_| ())
+    Ok(())
 }
 
 /// Turn the default view into the first missing view: name, filter and
@@ -312,10 +313,6 @@ fn rename(
     spec: &ViewSpec,
     ids: &[(&str, String)],
 ) -> Result<(), Error> {
-    run.say(line(
-        Action::Update,
-        &format!("{DEFAULT_VIEW} (rename to {})", spec.name),
-    ));
     let mut input = json!({
         "viewId": view.id,
         "name": spec.name,
@@ -325,7 +322,12 @@ fn rename(
     if view.layout != spec.layout.graphql() {
         input["layout"] = spec.layout.graphql().into();
     }
-    write(run, UPDATE, &input).map(|_| ())
+    write(run, UPDATE, &input)?;
+    run.say(line(
+        Action::Update,
+        &format!("{DEFAULT_VIEW} (rename to {})", spec.name),
+    ));
+    Ok(())
 }
 
 /// Create a view, then set its filter: `createProjectV2View` has no filter
@@ -336,7 +338,6 @@ fn create(
     spec: &ViewSpec,
     ids: &[(&str, String)],
 ) -> Result<(), Error> {
-    run.say(line(Action::Create, spec.name));
     let mut input = json!({
         "projectId": project.id,
         "name": spec.name,
@@ -346,16 +347,20 @@ fn create(
         input["configuration"] = json!({"visibleFieldIds": field_ids(ids)});
     }
     let Some(data) = write(run, CREATE, &input)? else {
+        run.say(line(Action::Create, spec.name));
         return Ok(());
     };
     if spec.filter.is_empty() {
+        run.say(line(Action::Create, spec.name));
         return Ok(());
     }
     let id = data
         .pointer("/createProjectV2View/projectV2View/id")
         .and_then(Value::as_str)
         .ok_or_else(|| Error::Json("the answer has no created view".to_owned()))?;
-    write(run, UPDATE, &json!({"viewId": id, "filter": spec.filter})).map(|_| ())
+    write(run, UPDATE, &json!({"viewId": id, "filter": spec.filter}))?;
+    run.say(line(Action::Create, spec.name));
+    Ok(())
 }
 
 fn field_ids<'a>(ids: &'a [(&str, String)]) -> Vec<&'a str> {
@@ -367,7 +372,16 @@ fn write(run: &Run<'_>, query: &str, input: &Value) -> Result<Option<Value>, Err
     if run.dry_run {
         return Ok(None);
     }
-    github::graphql(run.gh, query, &json!({"i": input})).map(Some)
+    let data = github::graphql(run.gh, query, &json!({"i": input}))?;
+    if query == UPDATE
+        && data
+            .pointer("/updateProjectV2View/projectV2View/id")
+            .and_then(Value::as_str)
+            .is_none()
+    {
+        return Err(Error::Json("the answer has no updated view".to_owned()));
+    }
+    Ok(Some(data))
 }
 
 fn line(action: Action, name: &str) -> Change {

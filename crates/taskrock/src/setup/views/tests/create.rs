@@ -43,6 +43,43 @@ fn view_1_becomes_the_first_view() {
 }
 
 #[test]
+fn a_rename_without_an_id_fails_without_printing_success() {
+    let default = view("View 1", TABLE, "", &["Title"]);
+    let gh = crate::gh::FakeGh::new()
+        .ok("graphql", &super::answer(None, &[default]))
+        .ok("graphql", r#"{"data":{}}"#);
+    let (result, lines) = run_step(&gh, &super::existing(Portfolio), false);
+    assert!(matches!(result, Err(crate::error::Error::Json(_))));
+    assert_eq!(lines, Vec::<String>::new());
+}
+
+#[test]
+fn a_fix_without_an_id_fails_without_printing_success() {
+    let mut views = super::complete_views(Portfolio);
+    views[0]["filter"] = "type:Epic".into();
+    let gh = crate::gh::FakeGh::new()
+        .ok("graphql", &super::answer(None, &views))
+        .ok("graphql", r#"{"data":{}}"#);
+    let (result, lines) = run_step(&gh, &super::existing(Portfolio), false);
+    assert!(matches!(result, Err(crate::error::Error::Json(_))));
+    assert_eq!(lines, Vec::<String>::new());
+}
+
+#[test]
+fn a_created_view_with_a_missing_filter_update_id_fails_without_success() {
+    let gh = crate::gh::FakeGh::new()
+        .ok("graphql", &super::answer(None, &[]))
+        .ok(
+            "graphql",
+            r#"{"data":{"createProjectV2View":{"projectV2View":{"id":"V_new"}}}}"#,
+        )
+        .ok("graphql", r#"{"data":{}}"#);
+    let (result, lines) = run_step(&gh, &super::existing(Portfolio), false);
+    assert!(matches!(result, Err(crate::error::Error::Json(_))));
+    assert_eq!(lines, Vec::<String>::new());
+}
+
+#[test]
 fn view_1_gets_the_layout_of_a_board() {
     let default = view("View 1", TABLE, "", &["Title"]);
     let gh = fake(&answer(None, &[default]), 12);
