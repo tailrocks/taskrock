@@ -102,9 +102,6 @@ fn threads_resolve_needs_a_reason_and_a_reason_needs_resolve() {
 fn release_with_note_posts_before_releasing() {
     const URL: &str = "https://github.com/o/r/issues/7";
     const NOTE: &str = "## Done\n\na\n\n## Verified\n\nb\n\n## State\n\nc\n\n## Next step\n\nd\n";
-    const LOOKUP: &str = r#"{"data":{"repository":{"issue":{"projectItems":{"nodes":[{"project":{"number":10,"owner":{"login":"o"}}}]}}}}}"#;
-    const FIELDS: &str = r#"[{"id":7,"name":"Status","options":[{"id":"t","name":{"raw":"Todo"}},{"id":"p","name":{"raw":"In Progress"}},{"id":"d","name":{"raw":"Done"}}]},{"id":9,"name":"Parent issue"}]"#;
-    const TASK: &str = r#"{"id":7,"content_type":"Issue","content":{"html_url":"https://github.com/o/r/issues/7","id":7,"title":"T","state":"open","type":{"name":"Task"},"sub_issues_summary":{"total":0},"issue_dependencies_summary":{"blocked_by":0,"blocking":0},"issue_field_values":[]},"fields":[{"name":"Status","value":{"name":{"raw":"In Progress"}}},{"name":"Parent issue","value":{"url":"https://github.com/o/r/issues/5"}}]}"#;
     let scratch = taskrock::scratch::Scratch::new("cli-release-note").expect("create scratch");
     let note = scratch.write("note.md", NOTE).expect("write note");
     let cli = taskrock::cli::Cli::try_parse_from([
@@ -116,15 +113,21 @@ fn release_with_note_posts_before_releasing() {
     ])
     .expect("parse release command");
     let gh = FakeGh::new()
+        .ok("POST", include_str!("../fixtures/cli-release-comment.json"))
         .ok(
-            "POST",
-            r#"{"html_url":"https://github.com/o/r/issues/7#issuecomment-1"}"#,
+            "graphql",
+            include_str!("../fixtures/cli-release-lookup.json"),
         )
-        .ok("graphql", LOOKUP)
-        .ok("fields", &format!("[{FIELDS}]"))
-        .ok("items", &format!("[[{TASK}]]"))
+        .ok(
+            "fields",
+            include_str!("../fixtures/cli-release-fields.json"),
+        )
+        .ok("items", include_str!("../fixtures/cli-release-task.json"))
         .fail("ref/heads", "gh: Not Found (HTTP 404)")
-        .ok("fields", &format!("[{FIELDS}]"))
+        .ok(
+            "fields",
+            include_str!("../fixtures/cli-release-fields.json"),
+        )
         .ok("PATCH", "");
 
     assert_eq!(taskrock::run(&cli, &gh).expect("release succeeds"), 0);
