@@ -67,11 +67,61 @@ fn assume_unchanged_local_edit_on_replayed_path_is_refused() {
     commit(path, "target");
     let target = rev(&repo);
     git(path, &["checkout", "-q", &base]);
+    git(path, &["checkout", "-q", &target]);
     fs::write(path.join("file"), "local secret\n").expect("local edit");
     git(path, &["update-index", "--assume-unchanged", "file"]);
     let error = super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
         .expect_err("hidden tracked edit must be refused");
     assert!(error.to_string().contains("file"), "{error}");
+}
+
+#[test]
+fn assume_unchanged_clean_crlf_file_on_replayed_path_is_allowed() {
+    let (folder, repo) = repository("restack-review-clean-crlf");
+    let path = folder.path();
+    git(path, &["config", "core.autocrlf", "true"]);
+    git(
+        path,
+        &["config", "filter.fixture.clean", "sed 's/worktree/blob/'"],
+    );
+    git(
+        path,
+        &["config", "filter.fixture.smudge", "sed 's/blob/worktree/'"],
+    );
+    fs::write(path.join(".gitattributes"), "file filter=fixture\n").expect("attributes");
+    fs::write(path.join("file"), "base-worktree\n").expect("file");
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    fs::write(path.join("file"), "target-worktree\n").expect("target file");
+    commit(path, "target");
+    let target = rev(&repo);
+    git(path, &["checkout", "-q", &base]);
+    git(path, &["checkout", "-q", &target]);
+    let worktree = fs::read(path.join("file")).expect("checked out file");
+    assert_eq!(worktree, b"target-worktree\r\n");
+    git(path, &["update-index", "--assume-unchanged", "file"]);
+    let filtered = repo
+        .run(&["hash-object", "--filters", "--path=file", "--", "file"])
+        .expect("filtered hash");
+    let expected = repo
+        .run(&["rev-parse", &format!("{target}:file")])
+        .expect("target blob hash");
+    assert!(filtered.success, "filtered hash failed: {}", filtered.text);
+    assert!(
+        expected.success,
+        "target blob lookup failed: {}",
+        expected.text
+    );
+    assert_eq!(filtered.text.trim(), expected.text.trim());
+    let marked = repo.run_bytes(&["ls-files", "-v", "-z"]);
+    assert!(marked.is_ok_and(|(_, entries)| {
+        entries
+            .split(|byte| *byte == 0)
+            .any(|entry| entry == b"h file")
+    }));
+    super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
+        .expect("clean filtered file must not be refused");
 }
 
 #[test]
