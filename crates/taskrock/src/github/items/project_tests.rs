@@ -37,6 +37,14 @@ fn answer(nodes: &[serde_json::Value]) -> FakeGh {
     FakeGh::new().ok("graphql", &body.to_string())
 }
 
+fn page(cursor: &serde_json::Value) -> String {
+    serde_json::json!({"data": {"repository": {"issue": {"projectItems": {
+        "pageInfo": {"hasNextPage": true, "endCursor": cursor},
+        "nodes": []
+    }}}}})
+    .to_string()
+}
+
 fn message(nodes: &[serde_json::Value]) -> String {
     match project_of(&answer(nodes), &issue()).expect_err("no single project") {
         Error::Project(message) => message,
@@ -90,6 +98,24 @@ fn project_of_reads_delivery_projects_after_the_first_page() {
     let next: serde_json::Value =
         serde_json::from_str(calls[1].1.as_deref().expect("input")).expect("json");
     assert_eq!(next["variables"]["after"], "cursor-1");
+}
+
+#[test]
+fn project_of_rejects_an_empty_next_cursor_without_requesting_another_page() {
+    let gh = FakeGh::new().ok("graphql", &page(&serde_json::json!("")));
+
+    assert!(matches!(project_of(&gh, &issue()), Err(Error::Json(_))));
+    assert_eq!(gh.calls().len(), 1);
+}
+
+#[test]
+fn project_of_rejects_a_repeated_cursor_without_requesting_another_page() {
+    let gh = FakeGh::new()
+        .ok("graphql", &page(&serde_json::json!("opaque-cursor")))
+        .ok("graphql", &page(&serde_json::json!("opaque-cursor")));
+
+    assert!(matches!(project_of(&gh, &issue()), Err(Error::Json(_))));
+    assert_eq!(gh.calls().len(), 2);
 }
 
 #[test]

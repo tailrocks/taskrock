@@ -1,6 +1,7 @@
 //! The issues of a project as project items.
 
 use serde_json::Value;
+use std::collections::HashSet;
 
 use crate::config::ProjectKind;
 use crate::error::Error;
@@ -96,6 +97,7 @@ pub fn project_items(gh: &dyn Gh, project: &ProjectLink) -> Result<Vec<Item>, Er
 pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> {
     let query = "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{project{number readme owner{... on Organization{login}}}}}}}}";
     let mut after = None;
+    let mut cursors = HashSet::new();
     let mut nodes = Vec::new();
     loop {
         let variables = serde_json::json!({
@@ -121,12 +123,16 @@ pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> 
         {
             break;
         }
-        after = Some(
-            info.and_then(|value| value.get("endCursor"))
-                .and_then(Value::as_str)
-                .ok_or_else(|| Error::Json("endCursor".to_owned()))?
-                .to_owned(),
-        );
+        let cursor = info
+            .and_then(|value| value.get("endCursor"))
+            .and_then(Value::as_str)
+            .filter(|cursor| !cursor.is_empty())
+            .ok_or_else(|| Error::Json("endCursor".to_owned()))?
+            .to_owned();
+        if !cursors.insert(cursor.clone()) {
+            return Err(Error::Json("endCursor".to_owned()));
+        }
+        after = Some(cursor);
     }
     let mut delivery = Vec::new();
     for node in &nodes {
