@@ -45,6 +45,9 @@ fn write_replaces_existing_content_and_leaves_no_temporary_file() {
     assert_eq!(entries, 1);
 }
 
+// Unix only: creating a symlink on Windows needs a privilege that test runners lack. The
+// rename-onto-the-name contract it checks is the same on every platform, and
+// `write_replaces_existing_content_and_leaves_no_temporary_file` runs everywhere.
 #[cfg(unix)]
 #[test]
 fn write_replaces_symlink_without_changing_its_target() {

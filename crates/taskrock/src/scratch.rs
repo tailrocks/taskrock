@@ -76,11 +76,10 @@ impl Scratch {
                 Err(error) => return Err(error),
             }
         };
-        let result = (|| {
-            std::io::Write::write_all(&mut file, text.as_bytes())?;
-            drop(file);
-            std::fs::rename(&temporary, &path)
-        })();
+        let written = std::io::Write::write_all(&mut file, text.as_bytes());
+        // Close the handle before a rename or a cleanup: Windows cannot remove an open file.
+        drop(file);
+        let result = written.and_then(|()| std::fs::rename(&temporary, &path));
         if result.is_err() {
             drop(std::fs::remove_file(&temporary));
         }
