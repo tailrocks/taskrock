@@ -35,7 +35,8 @@ impl Git for RealGit {
             .map_err(|e| e.to_string())?;
         Ok(Output {
             success: result.status.success(),
-            text: String::from_utf8_lossy(&result.stdout).trim().to_owned(),
+            // Raw output: `-z` lists keep leading and trailing spaces of paths.
+            text: String::from_utf8_lossy(&result.stdout).into_owned(),
         })
     }
 }
@@ -222,7 +223,9 @@ fn successful(result: &Result<Output, String>) -> bool {
 
 fn required(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
     match git.run(args) {
-        Ok(output) if output.success && !output.text.is_empty() => Ok(output.text),
+        Ok(output) if output.success && !output.text.trim().is_empty() => {
+            Ok(output.text.trim().to_owned())
+        }
         Ok(_) => Err(Error::Refused(format!("git {} failed", args.join(" ")))),
         Err(error) => Err(Error::Refused(error)),
     }

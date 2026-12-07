@@ -2,10 +2,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
-use super::super::{Git, Output};
+use super::super::{Git, Output, RealGit};
+use crate::scratch::Scratch;
 
 struct Repo(PathBuf);
 
@@ -28,6 +28,18 @@ impl Git for Repo {
 /// machine cannot change, slow down or prompt during the test.
 fn isolated() -> Command {
     let mut command = Command::new("git");
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+        "GIT_CEILING_DIRECTORIES",
+    ] {
+        command.env_remove(name);
+    }
     command
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -55,12 +67,8 @@ fn nul_delimited_non_ascii_ignored_directory_collides() {
         eprintln!("skipping: git is unavailable");
         return;
     }
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock")
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("taskrock-restack-{nonce}"));
-    fs::create_dir_all(&path).expect("create repository directory");
+    let folder = Scratch::new("restack-git").expect("create repository directory");
+    let path = folder.path().to_path_buf();
     let repo = Repo(path.clone());
     assert!(git(&path, &["init", "-q"]));
     assert!(git(&path, &["config", "user.email", "test@example.com"]));
@@ -90,5 +98,13 @@ fn nul_delimited_non_ascii_ignored_directory_collides() {
         error.to_string().contains("ignored files collide"),
         "{error}"
     );
-    fs::remove_dir_all(path).expect("remove repository");
+}
+
+#[test]
+fn real_git_keeps_raw_output() {
+    let Ok(output) = RealGit.run(&["--version"]) else {
+        eprintln!("skipping: git is unavailable");
+        return;
+    };
+    assert!(output.text.ends_with('\n'), "{:?}", output.text);
 }
