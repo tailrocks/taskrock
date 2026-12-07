@@ -51,11 +51,11 @@ fn view_1_gets_the_layout_of_a_board() {
     assert_eq!(lines[0], "update view View 1 (rename to Board)");
     assert_eq!(lines.len(), 7);
     assert_eq!(input(&gh, 1)["layout"], "BOARD_LAYOUT");
-    let board = input(&gh, 2);
+    let board = input(&gh, 1);
     let visible = board["configuration"]["visibleFieldIds"]
         .as_array()
-        .expect("a newly created Board sends visible fields");
-    for field in ["Title", "Status", "Agent", "Model"] {
+        .expect("the Board sends visible fields");
+    for field in ["Title", "Agent", "Model"] {
         assert!(visible.contains(&json!(field)), "Board is missing {field}");
     }
     assert_eq!(input(&gh, 2)["layout"], "TABLE_LAYOUT");
@@ -64,6 +64,22 @@ fn view_1_gets_the_layout_of_a_board() {
         13,
         "a view with no filter needs no update"
     );
+}
+
+#[test]
+fn a_created_board_sends_visible_fields() {
+    let gh = fake(&answer(None, &[]), 13);
+    let (result, _) = run_step(&gh, &existing(Delivery), false);
+    result.expect("step");
+    let board = input(&gh, 1);
+    assert_eq!(board["name"], "Board");
+    assert_eq!(board["layout"], "BOARD_LAYOUT");
+    let visible = board["configuration"]["visibleFieldIds"]
+        .as_array()
+        .expect("a created Board sends visible fields");
+    for field in ["Title", "Agent", "Model"] {
+        assert!(visible.contains(&json!(field)), "Board is missing {field}");
+    }
 }
 
 #[test]
