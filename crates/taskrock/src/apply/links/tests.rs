@@ -54,3 +54,26 @@ fn pull_request_is_not_an_issue() {
     };
     assert_eq!(message, format!("{FIVE} is a pull request, not an issue"));
 }
+
+#[test]
+fn one_link_resolves_parent_and_blocker_with_different_casing() {
+    let mut draft = draft();
+    let issue = &mut draft.issues[0];
+    issue.parent = Some("https://github.com/TAILROCKS/HOLLA/issues/5".to_owned());
+    issue.blocked_by = vec![FIVE.to_owned()];
+    let gh = FakeGh::new().ok(
+        "repos/TAILROCKS/HOLLA/issues/5",
+        r#"{"number":5,"id":55,"milestone":{"title":"M1 Export"}}"#,
+    );
+    let resolved = resolve(&gh, &draft, &BTreeMap::new()).expect("links resolve");
+    assert_eq!(resolved.found.len(), 1);
+    assert_eq!(
+        resolved.found["https://github.com/tailrocks/holla/issues/5"].id,
+        55
+    );
+    assert_eq!(
+        resolved.milestones["https://github.com/tailrocks/holla/issues/5"],
+        "M1 Export"
+    );
+    assert_eq!(gh.calls().len(), 1, "the same issue link is read once");
+}

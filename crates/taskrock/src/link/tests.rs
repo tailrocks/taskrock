@@ -11,7 +11,6 @@ fn issue() -> IssueLink {
         number: 912,
     }
 }
-
 fn project() -> ProjectLink {
     ProjectLink {
         owner: "tailrocks".into(),

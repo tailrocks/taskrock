@@ -16,7 +16,7 @@ use super::super::tests::{base, draft_and_found, dry_options, has_call, options}
 const FIELDS: &str = include_str!("../../../fixtures/project_fields.json");
 
 /// The project fields as one page, with the option `Triage` when asked.
-fn fields(triage: bool) -> String {
+pub(super) fn fields(triage: bool) -> String {
     let mut fields: Vec<Value> = serde_json::from_str(FIELDS).expect("fixture");
     let status = fields.iter_mut().find(|field| field["name"] == "Status");
     let list = status.and_then(|field| field["options"].as_array_mut());
@@ -25,9 +25,8 @@ fn fields(triage: bool) -> String {
     }
     json!([fields]).to_string()
 }
-
 /// One project item of issue `number` with this Status.
-fn item(number: u64, status: Option<&str>) -> Value {
+pub(super) fn item(number: u64, status: Option<&str>) -> Value {
     let value = status.map(|name| json!({"name":{"raw":name}}));
     json!({"id":number * 10,"content_type":"Issue","content":{
         "html_url":format!("https://github.com/tailrocks/holla/issues/{number}"),
@@ -38,7 +37,7 @@ fn item(number: u64, status: Option<&str>) -> Value {
 }
 
 /// A fake that answers the field read, then two reads of the items.
-fn fake(first: &[Value], second: &[Value]) -> FakeGh {
+pub(super) fn fake(first: &[Value], second: &[Value]) -> FakeGh {
     let fields = fields(true);
     let gh = FakeGh::new()
         .ok("7/fields", &fields)
@@ -49,7 +48,7 @@ fn fake(first: &[Value], second: &[Value]) -> FakeGh {
     (0..3).fold(gh, |gh, _| gh.ok("7/items/", "{}"))
 }
 
-fn patches(gh: &FakeGh) -> Vec<String> {
+pub(super) fn patches(gh: &FakeGh) -> Vec<String> {
     let calls = gh.calls().into_iter();
     let sent = calls.filter(|(call, _)| call.contains("PATCH"));
     sent.map(|(call, body)| format!("{call} {}", body.unwrap_or_default()))
