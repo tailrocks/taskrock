@@ -14,6 +14,7 @@ use crate::fields::ROUTING;
 use crate::gh::Gh;
 use crate::github::{is_status, send};
 use crate::link::IssueLink;
+use crate::link::ascii_case_key;
 
 #[cfg(test)]
 mod tests;
@@ -141,7 +142,7 @@ fn issue_body(
     );
     body.insert("type".to_owned(), Value::String(issue.kind.clone()));
     if let Some(title) = draft.milestone_of(issue, parents)
-        && let Some(number) = milestones.get(&(issue.repo.clone(), title.to_owned()))
+        && let Some(number) = milestones.get(&(ascii_case_key(&issue.repo), title.to_owned()))
     {
         body.insert("milestone".to_owned(), Value::Number((*number).into()));
     }

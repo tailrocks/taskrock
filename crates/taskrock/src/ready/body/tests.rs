@@ -69,6 +69,25 @@ fn bodies_lists_open_issues_and_skips_pull_requests() {
 }
 
 #[test]
+fn bodies_lists_a_repository_once_across_ascii_casing() {
+    let gh = FakeGh::new()
+        .ok(
+            "repos/tailrocks/taskrock/issues?state=open&per_page=100",
+            "[[]]",
+        )
+        .ok(
+            "repos/Tailrocks/Taskrock/issues?state=open&per_page=100",
+            "[[]]",
+        );
+    let lower = item("Task");
+    let mut mixed = item("Task");
+    mixed.link.owner = "Tailrocks".to_owned();
+    mixed.link.repo = "Taskrock".to_owned();
+    let _found = bodies(&gh, &[&lower, &mixed]).expect("bodies");
+    assert_eq!(gh.calls().len(), 1, "one request for each repository");
+}
+
+#[test]
 fn a_complete_task_has_no_build_problems() {
     assert_eq!(
         build_problems(&item("Task"), TASK, &default()),

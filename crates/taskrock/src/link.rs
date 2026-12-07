@@ -21,6 +21,10 @@ pub struct IssueLink {
     pub number: u64,
 }
 
+pub(crate) fn ascii_case_key(value: &str) -> String {
+    value.to_ascii_lowercase()
+}
+
 impl PartialEq for IssueLink {
     fn eq(&self, other: &Self) -> bool {
         self.owner.eq_ignore_ascii_case(&other.owner)
