@@ -123,10 +123,17 @@ The folder [`docs/`](docs/README.md) explains [why taskrock exists](docs/why.md)
 
 ## Develop
 
+Run the full check on Linux (x64 or ARM64) or macOS on Apple silicon. The
+required `mr-boxington` cargo wrapper has no Intel macOS build. Intel macOS
+is a Rust compilation target in [`rust-toolchain.toml`](rust-toolchain.toml).
+
 ```sh
-mise install
+mise install --locked
 mise run check
 ```
+
+The `mise run deny` task also supports Windows x64. Run it on a listed host
+to use the pinned Cargo Deny release.
 
 ## License
 
