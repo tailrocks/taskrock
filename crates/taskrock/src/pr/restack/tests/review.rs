@@ -76,6 +76,32 @@ fn assume_unchanged_local_edit_on_replayed_path_is_refused() {
 }
 
 #[test]
+fn unrelated_assume_unchanged_local_edit_is_refused_before_mutation() {
+    let (folder, repo) = repository("restack-review-hidden-unrelated");
+    let path = folder.path();
+    fs::write(path.join("replayed"), "base\n").expect("replayed file");
+    fs::write(path.join("unrelated"), "committed\n").expect("unrelated file");
+    git(path, &["add", "replayed", "unrelated"]);
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    fs::write(path.join("replayed"), "target\n").expect("target file");
+    commit(path, "target");
+    let target = rev(&repo);
+    fs::write(path.join("unrelated"), "local secret\n").expect("local edit");
+    git(path, &["update-index", "--assume-unchanged", "unrelated"]);
+
+    let error = super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
+        .expect_err("unrelated hidden tracked edit must be refused");
+    assert!(error.to_string().contains("unrelated"), "{error}");
+    assert_eq!(rev(&repo), target);
+    assert_eq!(
+        fs::read(path.join("unrelated")).expect("local file"),
+        b"local secret\n"
+    );
+}
+
+#[test]
 fn assume_unchanged_clean_crlf_file_on_replayed_path_is_allowed() {
     let (folder, repo) = repository("restack-review-clean-crlf");
     let path = folder.path();

@@ -69,7 +69,7 @@ pub(super) fn refuse_hidden_tracked_edits(
     parent: &str,
     old: &str,
 ) -> Result<(), Error> {
-    let changed = command_bytes(
+    let _changed = command_bytes(
         git,
         &[
             "log",
@@ -80,9 +80,6 @@ pub(super) fn refuse_hidden_tracked_edits(
             &format!("{parent}..{old}"),
         ],
     )?;
-    let changed = changed
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty());
     let marked = command_bytes(git, &["ls-files", "-v", "-z"])?;
     let marked = marked.split(|byte| *byte == 0).filter_map(|entry| {
         entry
@@ -90,9 +87,8 @@ pub(super) fn refuse_hidden_tracked_edits(
             .or_else(|| entry.strip_prefix(b"S "))
             .or_else(|| entry.strip_prefix(b"s "))
     });
-    let changed: Vec<_> = changed.collect();
     for path in marked {
-        if changed.contains(&path) && local_path_differs(git, old, path)? {
+        if local_path_differs(git, old, path)? {
             let name = String::from_utf8_lossy(path);
             return Err(Error::Refused(format!(
                 "tracked path {name} has hidden local changes"
