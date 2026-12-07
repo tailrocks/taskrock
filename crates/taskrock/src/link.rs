@@ -9,6 +9,8 @@ use std::{
 use crate::error::Error;
 
 #[cfg(test)]
+mod case_tests;
+#[cfg(test)]
 mod pull_tests;
 #[cfg(test)]
 mod tests;

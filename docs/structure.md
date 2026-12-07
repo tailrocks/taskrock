@@ -72,9 +72,11 @@ There are three kinds of tests.
   - `src/apply/links/milestone_room_tests.rs`
   - `src/apply/links/milestone_tests.rs`
   - `src/apply/links/order_tests.rs`
+  - `src/apply/status/canonical_tests.rs`
   - `src/claim/body_tests.rs`
   - `src/claim/refuse_tests.rs`
   - `src/claim/release_tests.rs`
+  - `src/link/case_tests.rs`
   - `src/config/check/codex_tests.rs`
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`

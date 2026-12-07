@@ -16,7 +16,7 @@ use super::super::tests::{base, draft_and_found, dry_options, has_call, options}
 const FIELDS: &str = include_str!("../../../fixtures/project_fields.json");
 
 /// The project fields as one page, with the option `Triage` when asked.
-fn fields(triage: bool) -> String {
+pub(super) fn fields(triage: bool) -> String {
     let mut fields: Vec<Value> = serde_json::from_str(FIELDS).expect("fixture");
     let status = fields.iter_mut().find(|field| field["name"] == "Status");
     let list = status.and_then(|field| field["options"].as_array_mut());
@@ -25,9 +25,8 @@ fn fields(triage: bool) -> String {
     }
     json!([fields]).to_string()
 }
-
 /// One project item of issue `number` with this Status.
-fn item(number: u64, status: Option<&str>) -> Value {
+pub(super) fn item(number: u64, status: Option<&str>) -> Value {
     let value = status.map(|name| json!({"name":{"raw":name}}));
     json!({"id":number * 10,"content_type":"Issue","content":{
         "html_url":format!("https://github.com/tailrocks/holla/issues/{number}"),
@@ -38,7 +37,7 @@ fn item(number: u64, status: Option<&str>) -> Value {
 }
 
 /// A fake that answers the field read, then two reads of the items.
-fn fake(first: &[Value], second: &[Value]) -> FakeGh {
+pub(super) fn fake(first: &[Value], second: &[Value]) -> FakeGh {
     let fields = fields(true);
     let gh = FakeGh::new()
         .ok("7/fields", &fields)
@@ -49,7 +48,7 @@ fn fake(first: &[Value], second: &[Value]) -> FakeGh {
     (0..3).fold(gh, |gh, _| gh.ok("7/items/", "{}"))
 }
 
-fn patches(gh: &FakeGh) -> Vec<String> {
+pub(super) fn patches(gh: &FakeGh) -> Vec<String> {
     let calls = gh.calls().into_iter();
     let sent = calls.filter(|(call, _)| call.contains("PATCH"));
     sent.map(|(call, body)| format!("{call} {}", body.unwrap_or_default()))
@@ -141,23 +140,4 @@ fn task_only_draft_needs_no_triage_and_reads_the_items_once() {
     let gh = gh.ok("7/items/", "{}");
     let lines = set_statuses(&gh, &draft, &found, &options()).expect("statuses");
     assert_eq!(lines, ["status: #12 Todo"]);
-}
-
-#[test]
-fn canonical_link_casing_still_sets_status() {
-    let (draft, mut found) = draft_and_found("draft-triage", &[("T01", 12), ("B1", 13)]);
-    found.get_mut("B1").expect("found bug").link.owner = "TAILROCKS".to_owned();
-    let canonical = item(13, None);
-    let mut content = canonical["content"].clone();
-    content["html_url"] = json!("https://github.com/Tailrocks/holla/issues/13");
-    let mut canonical = canonical;
-    canonical["content"] = content;
-    let gh = fake(&[canonical], &[item(13, Some("Triage"))]);
-    let lines = set_statuses(&gh, &draft, &found, &options()).expect("statuses");
-    assert_eq!(lines, ["status: #13 Triage"]);
-    assert!(
-        patches(&gh)
-            .iter()
-            .any(|call| call.contains("PATCH") && call.contains("items/130"))
-    );
 }

@@ -147,8 +147,13 @@ fn issue_body(
         body.insert("milestone".to_owned(), Value::Number((*number).into()));
     }
     if let Some(parent) = &issue.parent {
+        let key = if is_link(parent) {
+            ascii_case_key(parent)
+        } else {
+            parent.clone()
+        };
         let id = found
-            .get(parent)
+            .get(&key)
             .map(|known| known.id)
             .ok_or_else(|| Error::Json("parent".to_owned()))?;
         body.insert("parent_issue_id".to_owned(), Value::Number(id.into()));
