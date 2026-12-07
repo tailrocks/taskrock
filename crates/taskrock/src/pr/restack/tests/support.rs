@@ -10,15 +10,26 @@ pub(super) struct Script {
     pub(super) invocations: RefCell<Vec<String>>,
 }
 
+#[cfg(windows)]
+pub(super) fn root() -> &'static str {
+    "C:\\repo"
+}
+
+#[cfg(not(windows))]
+pub(super) fn root() -> &'static str {
+    "/repo"
+}
+
 impl Script {
     pub(super) fn new(range: &str, rebase: bool) -> Self {
+        let root = format!("{}\n", root());
         Self {
             replies: RefCell::new(vec![
                 ("status --porcelain".into(), ok("")),
                 ("branch --show-current".into(), ok("feat/child")),
                 ("rev-parse HEAD".into(), ok("oldhead")),
-                ("rev-parse --show-toplevel".into(), ok("/repo\n")),
-                ("rev-parse --show-toplevel".into(), ok("/repo\n")),
+                ("rev-parse --show-toplevel".into(), ok(&root)),
+                ("rev-parse --show-toplevel".into(), ok(&root)),
                 ("remote get-url origin".into(), ok("https://github.com/o/r")),
                 (
                     "remote get-url --push --all origin".into(),

@@ -5,14 +5,14 @@ use std::cell::RefCell;
 
 use crate::gh::FakeGh;
 
-use super::support::{Script, gh, link, ok};
+use super::support::{Script, gh, link, ok, root};
 
 fn bare(replies: Vec<(&str, super::Output)>) -> Script {
     let mut all = vec![
         ("status --porcelain", ok("")),
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
-        ("rev-parse --show-toplevel", ok("/repo\n")),
+        ("rev-parse --show-toplevel", ok(&format!("{}\n", root()))),
         ("remote get-url origin", ok("https://github.com/o/r")),
         (
             "remote get-url --push --all origin",

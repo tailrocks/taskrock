@@ -100,7 +100,8 @@ fn nul_entries(bytes: &[u8]) -> Vec<&[u8]> {
 }
 
 fn invalid_path(path: &[u8]) -> bool {
-    path_from_bytes(path).is_absolute()
+    path.contains(&b'\\')
+        || path_from_bytes(path).is_absolute()
         || path.is_empty()
         || path
             .split(|byte| *byte == b'/')
@@ -121,14 +122,10 @@ fn ignored_collision(path: &[u8], ignored: &[&[u8]]) -> bool {
 
 fn parent_is_symlink(root: &Path, path: &[u8]) -> bool {
     let components: Vec<_> = path.split(|byte| *byte == b'/').collect();
-    let mut prefix = Vec::new();
+    let mut prefix_path = root.to_path_buf();
     for component in components.iter().take(components.len().saturating_sub(1)) {
-        if !prefix.is_empty() {
-            prefix.push(b'/');
-        }
-        prefix.extend_from_slice(component);
-        let prefix_path = path_from_bytes(&prefix);
-        if std::fs::symlink_metadata(root.join(prefix_path))
+        prefix_path.push(path_from_bytes(component));
+        if std::fs::symlink_metadata(&prefix_path)
             .is_ok_and(|metadata| metadata.file_type().is_symlink())
         {
             return true;
@@ -140,6 +137,7 @@ fn parent_is_symlink(root: &Path, path: &[u8]) -> bool {
 fn metadata_collision(root: &Path, path: &[u8], tracked: &[&[u8]]) -> bool {
     let mut prefix = Vec::new();
     let components: Vec<_> = path.split(|byte| *byte == b'/').collect();
+    let mut prefix_path = root.to_path_buf();
     for (index, component) in components.iter().enumerate() {
         if !prefix.is_empty() {
             prefix.push(b'/');
@@ -152,11 +150,8 @@ fn metadata_collision(root: &Path, path: &[u8], tracked: &[&[u8]]) -> bool {
                     .strip_prefix(prefix.as_slice())
                     .is_some_and(|rest| rest.starts_with(b"/"))
             });
-        let prefix_path = path_from_bytes(&prefix);
-        if std::fs::symlink_metadata(root.join(prefix_path)).is_ok()
-            && !is_tracked
-            && !tracked_directory
-        {
+        prefix_path.push(path_from_bytes(component));
+        if std::fs::symlink_metadata(&prefix_path).is_ok() && !is_tracked && !tracked_directory {
             return true;
         }
     }

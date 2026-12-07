@@ -2,7 +2,7 @@ use std::fs;
 
 use crate::scratch::Scratch;
 
-use super::support::{Script, gh, link};
+use super::support::{Script, gh, link, root};
 
 #[test]
 fn root_level_ignored_entry_from_subdirectory_refuses_before_rebase() {
@@ -67,13 +67,13 @@ fn repository_root_trailing_space_is_preserved() {
         .find(|(call, _)| call == "rev-parse --show-toplevel")
         .expect("repository root")
         .1
-        .text = "/repo \n".into();
+        .text = format!("{} \n", root());
     super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack");
     assert!(
         git.invocations
             .borrow()
             .iter()
-            .any(|call| call.starts_with("-C /repo  ")),
+            .any(|call| call.starts_with(&format!("-C {}  ", root()))),
         "the root's trailing space was trimmed"
     );
 }
@@ -97,7 +97,13 @@ fn empty_and_relative_repository_roots_are_refused() {
 
 #[test]
 fn unsafe_changed_path_components_are_refused_before_rebase() {
-    for changed in ["../outside\0", "/absolute\0", "dir//empty\0"] {
+    for changed in [
+        "../outside\0",
+        "/absolute\0",
+        "dir//empty\0",
+        "a\\..\\b\0",
+        "dir\\link\0",
+    ] {
         let git = Script::new("1: a = 1: b same", true);
         set(&git, "diff -z --name-only oldhead", changed);
         let error = super::super::run(&gh(), &link(), Some("parent"), &git)

@@ -7,20 +7,19 @@ use super::super::support::link;
 use super::{Repo, isolated};
 
 #[test]
-fn non_utf8_changed_path_that_exists_as_ignored_file_is_refused() {
+fn non_utf8_changed_path_that_exists_as_local_file_is_refused_by_metadata() {
     use std::os::unix::ffi::OsStringExt;
 
     let folder = Scratch::new("restack-non-utf8").expect("scratch folder");
     let path = folder.path().to_path_buf();
     let repo = Repo(path.clone());
     init(&path);
-    fs::write(path.join(".gitignore"), "ignored-*\n").expect("ignore rule");
     fs::write(path.join("base"), "base").expect("base");
-    assert!(git(&path, &["add", ".gitignore", "base"]));
+    assert!(git(&path, &["add", "base"]));
     assert!(git(&path, &["commit", "-qm", "base"]));
     let base = rev(&repo, "HEAD");
     assert!(git(&path, &["checkout", "-qb", "target"]));
-    let name = OsString::from_vec(b"ignored-\xff".to_vec());
+    let name = OsString::from_vec(b"local-\xff".to_vec());
     if fs::write(path.join(&name), "target").is_err() {
         eprintln!("skipping: filesystem rejects non-UTF-8 names");
         return;
@@ -28,14 +27,30 @@ fn non_utf8_changed_path_that_exists_as_ignored_file_is_refused() {
     assert!(git_add_os(&path, &name));
     assert!(git(&path, &["commit", "-qm", "target"]));
     assert!(git(&path, &["checkout", "-q", &base]));
-    if fs::write(path.join(&name), "ignored local file").is_err() {
+    if fs::write(path.join(&name), "local file").is_err() {
         eprintln!("skipping: filesystem rejects non-UTF-8 names");
         return;
     }
     let changed =
         super::super::super::changed_paths(&repo, &base, &base, "target").expect("changed");
+    assert!(
+        changed
+            .windows(b"local-\xff".len())
+            .any(|bytes| bytes == b"local-\xff")
+    );
+    let ignored = repo
+        .run(&[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ])
+        .expect("ignored paths");
+    assert_eq!(ignored.text, "");
     let error = super::super::super::refuse_ignored_collisions(&repo, &path, &changed)
-        .expect_err("non-UTF-8 ignored path collision");
+        .expect_err("non-UTF-8 local path collision");
     assert!(
         error.to_string().contains("ignored files collide"),
         "{error}"
