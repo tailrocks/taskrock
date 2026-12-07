@@ -68,6 +68,31 @@ fn project_with_no_marker_counts_as_delivery() {
 }
 
 #[test]
+fn project_of_reads_delivery_projects_after_the_first_page() {
+    let portfolios: Vec<_> = (1..=100)
+        .map(|number| node(number, Some(ProjectKind::Portfolio)))
+        .collect();
+    let first = serde_json::json!({"data": {"repository": {"issue": {"projectItems": {
+        "pageInfo": {"hasNextPage": true, "endCursor": "cursor-1"},
+        "nodes": portfolios
+    }}}}});
+    let second = serde_json::json!({"data": {"repository": {"issue": {"projectItems": {
+        "pageInfo": {"hasNextPage": false, "endCursor": null},
+        "nodes": [node(101, None)]
+    }}}}});
+    let gh = FakeGh::new()
+        .ok("graphql", &first.to_string())
+        .ok("graphql", &second.to_string());
+
+    assert_eq!(project_of(&gh, &issue()).expect("project"), project(101));
+    let calls = gh.calls();
+    assert_eq!(calls.len(), 2);
+    let next: serde_json::Value =
+        serde_json::from_str(calls[1].1.as_deref().expect("input")).expect("json");
+    assert_eq!(next["variables"]["after"], "cursor-1");
+}
+
+#[test]
 fn project_of_rejects_no_delivery_project() {
     let url = issue().url();
     let want = format!("the issue is in no delivery project: {url}");
@@ -96,6 +121,6 @@ fn project_of_sends_the_repository_query_with_a_numeric_number() {
         serde_json::from_str(calls[0].1.as_deref().expect("input")).expect("json");
     let query = sent["query"].as_str().expect("query");
     assert!(query.contains("repository(owner:$o,name:$r){issue(number:$n)"));
-    let want = serde_json::json!({"o": "tailrocks", "r": "taskrock", "n": 12});
+    let want = serde_json::json!({"o": "tailrocks", "r": "taskrock", "n": 12, "after": null});
     assert_eq!(sent["variables"], want);
 }

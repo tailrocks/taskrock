@@ -94,15 +94,42 @@ pub fn project_items(gh: &dyn Gh, project: &ProjectLink) -> Result<Vec<Item>, Er
 /// not JSON, [`Error::Project`] when the issue is in no delivery project or in
 /// more than one. A project with no marker is a delivery project.
 pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> {
-    let query = "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:10){nodes{project{number readme owner{... on Organization{login}}}}}}}}";
-    let variables = serde_json::json!({"o": issue.owner, "r": issue.repo, "n": issue.number});
-    let data = graphql(gh, query, &variables)?;
-    let nodes = data
-        .pointer("/repository/issue/projectItems/nodes")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::Json("nodes".to_owned()))?;
+    let query = "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{project{number readme owner{... on Organization{login}}}}}}}}";
+    let mut after = None;
+    let mut nodes = Vec::new();
+    loop {
+        let variables = serde_json::json!({
+            "o": issue.owner,
+            "r": issue.repo,
+            "n": issue.number,
+            "after": after,
+        });
+        let data = graphql(gh, query, &variables)?;
+        let items = data
+            .pointer("/repository/issue/projectItems")
+            .ok_or_else(|| Error::Json("projectItems".to_owned()))?;
+        let page = items
+            .get("nodes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Json("nodes".to_owned()))?;
+        nodes.extend(page.iter().cloned());
+        let info = items.get("pageInfo");
+        if info
+            .and_then(|value| value.get("hasNextPage"))
+            .and_then(Value::as_bool)
+            != Some(true)
+        {
+            break;
+        }
+        after = Some(
+            info.and_then(|value| value.get("endCursor"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| Error::Json("endCursor".to_owned()))?
+                .to_owned(),
+        );
+    }
     let mut delivery = Vec::new();
-    for node in nodes {
+    for node in &nodes {
         let readme = node
             .pointer("/project/readme")
             .and_then(Value::as_str)
