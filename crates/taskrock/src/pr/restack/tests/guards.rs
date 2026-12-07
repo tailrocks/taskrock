@@ -190,7 +190,7 @@ fn filter_free_patch_mismatch_restores_without_push() {
     git.replies
         .borrow_mut()
         .iter_mut()
-        .filter(|(call, _)| call == "diff-tree --no-commit-id -r")
+        .filter(|(call, _)| call == "-c core.quotePath=true diff-tree --no-commit-id -r")
         .nth(1)
         .expect("rebased patch")
         .1
@@ -282,10 +282,10 @@ fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
     let mut replies = git.replies.borrow_mut();
     let second = replies
         .iter_mut()
-        .filter(|(call, _)| call == "diff-tree --no-commit-id -r")
+        .filter(|(call, _)| call == "-c core.quotePath=true diff-tree --no-commit-id -r")
         .nth(1)
         .expect("second raw diff");
-    second.1.text = ":100644 100644 aaa ccc M\0a\0".into();
+    second.1.text = ":100644 100644 aaa ccc M\ta\n".into();
     drop(replies);
     let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("changed blob");
     assert!(error.to_string().contains("branch restored"), "{error}");
@@ -297,4 +297,27 @@ fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
     assert!(!calls[rebase..].iter().any(|call| call.starts_with("log ")));
     assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
+}
+
+#[test]
+fn distinct_non_utf8_paths_stay_distinct_in_patch_verification() {
+    let git = Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    let mut raw = replies
+        .iter_mut()
+        .filter(|(call, _)| call == "-c core.quotePath=true diff-tree --no-commit-id -r");
+    raw.next().expect("old").1.text = ":100644 100644 aaa bbb M\t\"\\377\"\n".into();
+    raw.next().expect("new").1.text = ":100644 100644 aaa bbb M\t\"\\376\"\n".into();
+    drop(replies);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("paths differ");
+    assert!(
+        error.to_string().contains("commit patches changed"),
+        "{error}"
+    );
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("push "))
+    );
 }

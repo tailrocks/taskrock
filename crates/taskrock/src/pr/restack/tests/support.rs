@@ -39,12 +39,12 @@ impl Script {
                     ok("newcommit\n"),
                 ),
                 (
-                    "diff-tree --no-commit-id -r".into(),
-                    ok(":100644 100644 aaa bbb M\0a\0"),
+                    "-c core.quotePath=true diff-tree --no-commit-id -r".into(),
+                    ok(":100644 100644 aaa bbb M\ta\n"),
                 ),
                 (
-                    "diff-tree --no-commit-id -r".into(),
-                    ok(":100644 100644 aaa bbb M\0a\0"),
+                    "-c core.quotePath=true diff-tree --no-commit-id -r".into(),
+                    ok(":100644 100644 aaa bbb M\ta\n"),
                 ),
                 ("status --porcelain".into(), ok("")),
                 ("ls-files -z --others".into(), ok("target/\0")),

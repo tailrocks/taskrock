@@ -252,17 +252,20 @@ fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, ne
         })
 }
 
-/// The raw change of one commit: for each path, its old and new mode and blob id. Equal raw
+/// The raw change of one commit: for each path, its old and new mode and blob id. Paths
+/// are C-quoted (`core.quotePath`, no `-z`), so the text is ASCII and no byte is lost when
+/// it is read as UTF-8. Equal raw
 /// changes mean byte-identical results, whatever attributes, filters or encodings say. A
 /// rebase where the default branch also changed one of these files is therefore refused, and
 /// that commit must be restacked by hand.
 fn patch(git: &dyn Git, commit: &str) -> Option<String> {
     let result = git
         .run(&[
+            "-c",
+            "core.quotePath=true",
             "diff-tree",
             "--no-commit-id",
             "-r",
-            "-z",
             "--raw",
             "--no-abbrev",
             "--no-renames",
