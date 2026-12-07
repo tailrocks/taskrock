@@ -135,7 +135,7 @@ fn check(
 fn chain(gh: &dyn Gh, candidate: &Candidate) -> Result<Vec<u64>, Error> {
     let mut numbers = Vec::new();
     let mut branch = candidate.base_ref.clone();
-    for _ in 0..CHAIN_LIMIT {
+    for hop in 0..CHAIN_LIMIT {
         let Some(number) = issue_number(&branch) else {
             break;
         };
@@ -145,7 +145,14 @@ fn chain(gh: &dyn Gh, candidate: &Candidate) -> Result<Vec<u64>, Error> {
         numbers.push(number);
         let link = &candidate.link;
         match open_pull_request(gh, &link.owner, &link.repo, &branch)? {
-            Some((_, next)) => branch = next,
+            Some((_, next)) => {
+                branch = next;
+                if hop + 1 == CHAIN_LIMIT && issue_number(&branch).is_some() {
+                    return Err(refused(
+                        "cannot stack: the stack chain is longer than 20 bases and cannot be judged",
+                    ));
+                }
+            }
             None => break,
         }
     }
