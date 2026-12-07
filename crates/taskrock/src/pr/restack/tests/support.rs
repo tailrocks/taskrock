@@ -17,8 +17,8 @@ impl Script {
                 ("status --porcelain".into(), ok("")),
                 ("branch --show-current".into(), ok("feat/child")),
                 ("rev-parse HEAD".into(), ok("oldhead")),
-                ("rev-parse --show-toplevel".into(), ok(".")),
-                ("rev-parse --show-toplevel".into(), ok(".")),
+                ("rev-parse --show-toplevel".into(), ok("/repo\n")),
+                ("rev-parse --show-toplevel".into(), ok("/repo\n")),
                 ("remote get-url origin".into(), ok("https://github.com/o/r")),
                 (
                     "remote get-url --push --all origin".into(),

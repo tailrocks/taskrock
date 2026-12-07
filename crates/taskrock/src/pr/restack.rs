@@ -1,6 +1,6 @@
 //! `taskrock pr restack`: verify a rebased stack before pushing it.
 
-use std::{path::Path, process::Command};
+use std::{ffi::OsString, path::PathBuf, process::Command};
 
 use crate::{
     error::Error,
@@ -22,6 +22,43 @@ pub trait Git {
     ///
     /// Returns an error when the process cannot be started.
     fn run(&self, args: &[&str]) -> Result<Output, String>;
+
+    /// Run Git with operating-system arguments.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an argument cannot be represented by the fake or the process
+    /// cannot be started.
+    fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
+        let args: Result<Vec<_>, _> = args
+            .iter()
+            .map(|arg| {
+                arg.to_str()
+                    .ok_or_else(|| "non-UTF-8 Git argument".to_owned())
+            })
+            .collect();
+        self.run(&args?)
+    }
+
+    /// Run Git and return its exit status and unmodified standard output bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the process cannot be started.
+    fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
+        self.run_os(args)
+            .map(|output| (output.success, output.text.into_bytes()))
+    }
+
+    /// Run Git with text arguments and return its exit status and standard output bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the process cannot be started.
+    fn run_bytes(&self, args: &[&str]) -> Result<(bool, Vec<u8>), String> {
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        self.run_os_bytes(&args)
+    }
 }
 
 #[derive(Debug)]
@@ -29,30 +66,57 @@ pub struct RealGit;
 
 struct RootGit<'a> {
     git: &'a dyn Git,
-    root: String,
+    root: PathBuf,
 }
 
 impl Git for RootGit<'_> {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let mut rooted = vec!["-C", self.root.as_str()];
+        let mut rooted = vec![OsString::from("-C"), self.root.as_os_str().to_os_string()];
+        rooted.extend(args.iter().map(OsString::from));
+        self.git.run_os(&rooted)
+    }
+
+    fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
+        let mut rooted = vec![OsString::from("-C"), self.root.as_os_str().to_os_string()];
         rooted.extend_from_slice(args);
-        self.git.run(&rooted)
+        self.git.run_os(&rooted)
+    }
+
+    fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
+        let mut rooted = vec![OsString::from("-C"), self.root.as_os_str().to_os_string()];
+        rooted.extend_from_slice(args);
+        self.git.run_os_bytes(&rooted)
     }
 }
 
 impl Git for RealGit {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        self.run_os(&args)
+    }
+
+    fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
         let result = Command::new("git")
             .args(args)
             .output()
             .map_err(|e| e.to_string())?;
         Ok(Output {
             success: result.status.success(),
-            // Raw output: `-z` lists keep leading and trailing spaces of paths.
             text: String::from_utf8_lossy(&result.stdout).into_owned(),
         })
     }
+
+    fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
+        Command::new("git")
+            .args(args)
+            .output()
+            .map(|result| (result.status.success(), result.stdout))
+            .map_err(|error| error.to_string())
+    }
 }
+
+mod paths;
+use paths::{changed_paths, refuse_ignored_collisions};
 
 /// Rebase, verify with range-diff, and push the pull request branch.
 ///
@@ -89,7 +153,7 @@ pub fn run(
             "the checked out branch must be the open pull request on its default base".to_owned(),
         ));
     }
-    let root = required(git, &["rev-parse", "--show-toplevel"])?;
+    let root = paths::required_root(git)?;
     let root_git = RootGit { git, root };
     preflight(&root_git, link, parent, &old)?;
     let default = format!("refs/remotes/origin/{}", pull.default_branch);
@@ -100,7 +164,7 @@ pub fn run(
     }
     refuse_ignored_collisions(
         &root_git,
-        Path::new(&root_git.root),
+        &root_git.root,
         &changed_paths(&root_git, parent, &old, &default)?,
     )?;
     let rebased = root_git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
@@ -197,95 +261,6 @@ fn repository_url(url: &str, link: &PullLink) -> bool {
     .any(|form| form == &url)
 }
 
-/// Refuse when an ignored file or folder sits on, under or above one of the NUL-separated
-/// `changed` paths, so neither a rebase nor a reset can overwrite or remove it.
-fn refuse_ignored_collisions(git: &dyn Git, root: &Path, changed: &str) -> Result<(), Error> {
-    let ignored = output(
-        git,
-        &[
-            "ls-files",
-            "-z",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
-        ],
-    )?;
-    let entries: Vec<_> = ignored
-        .split('\0')
-        .filter(|entry| !entry.is_empty())
-        .collect();
-    let tracked = output(git, &["ls-files", "-z"])?;
-    let tracked: Vec<_> = tracked
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .collect();
-    let paths: Vec<_> = changed
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .collect();
-    if paths.iter().any(|path| {
-        entries.iter().any(|entry| {
-            *path == *entry
-                || *path == entry.trim_end_matches('/')
-                || (entry.ends_with('/') && path.starts_with(*entry))
-                || path
-                    .strip_prefix(entry)
-                    .is_some_and(|rest| rest.starts_with('/'))
-        }) || {
-            let prefixes = path_prefixes(path);
-            prefixes.iter().enumerate().any(|(index, prefix)| {
-                let tracked_directory = index + 1 < prefixes.len()
-                    && tracked.iter().any(|tracked_path| {
-                        tracked_path
-                            .strip_prefix(prefix)
-                            .is_some_and(|rest| rest.starts_with('/'))
-                    });
-                std::fs::symlink_metadata(root.join(prefix)).is_ok()
-                    && !tracked.contains(prefix)
-                    && !tracked_directory
-            })
-        }
-    }) {
-        return Err(Error::Refused(
-            "ignored files collide with paths changed by the target branch".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-fn path_prefixes(path: &str) -> Vec<&str> {
-    let mut prefixes = Vec::new();
-    let mut end = 0;
-    for (index, character) in path.char_indices() {
-        if character == '/' {
-            prefixes.push(&path[..index]);
-            end = index + 1;
-        }
-    }
-    if end < path.len() {
-        prefixes.push(path);
-    }
-    prefixes
-}
-
-fn changed_paths(git: &dyn Git, parent: &str, old: &str, other: &str) -> Result<String, Error> {
-    let endpoint = output(git, &["diff", "-z", "--name-only", old, other])?;
-    let range = format!("{parent}..{old}");
-    let commits = output(
-        git,
-        &[
-            "log",
-            "-z",
-            "--name-only",
-            "--format=",
-            "--no-renames",
-            &range,
-        ],
-    )?;
-    Ok(format!("{endpoint}{commits}"))
-}
-
 fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, new: &str) -> bool {
     let old_range = format!("{parent}..{old}");
     let new_range = format!("{default}..{new}");
@@ -370,12 +345,12 @@ fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
     // them sits on a path that differs between the rebased head and the old head.
     let clean = matches!(git.run(&["status", "--porcelain"]), Ok(Output { success: true, ref text }) if text.is_empty());
     // `reset --hard` writes only the paths that differ between the two heads.
-    let endpoint = output(git, &["diff", "-z", "--name-only", "HEAD", old]);
+    let endpoint = paths::command_bytes(git, &["diff", "-z", "--name-only", "HEAD", old]);
     if !clean
         || endpoint
             .and_then(|paths| {
-                let root = required(git, &["rev-parse", "--show-toplevel"])?;
-                refuse_ignored_collisions(git, Path::new(&root), &paths)
+                let root = paths::required_root(git)?;
+                refuse_ignored_collisions(git, &root, &paths)
             })
             .is_err()
     {

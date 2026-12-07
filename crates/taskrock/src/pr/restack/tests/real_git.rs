@@ -7,7 +7,10 @@ use std::{
 use super::super::{Git, Output, RealGit};
 use crate::scratch::Scratch;
 
-struct Repo(PathBuf);
+#[cfg(unix)]
+mod paths;
+
+pub(super) struct Repo(pub(super) PathBuf);
 
 impl Git for Repo {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
@@ -21,6 +24,16 @@ impl Git for Repo {
             success: result.status.success(),
             text: String::from_utf8_lossy(&result.stdout).into_owned(),
         })
+    }
+
+    fn run_os_bytes(&self, args: &[std::ffi::OsString]) -> Result<(bool, Vec<u8>), String> {
+        let result = isolated()
+            .arg("-C")
+            .arg(&self.0)
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())?;
+        Ok((result.status.success(), result.stdout))
     }
 }
 
@@ -42,7 +55,7 @@ impl Git for CwdRepo {
 
 /// A `git` that reads no user or system config, so a signing or hook setting on the
 /// machine cannot change, slow down or prompt during the test.
-fn isolated() -> Command {
+pub(super) fn isolated() -> Command {
     let mut command = Command::new("git");
     for name in [
         "GIT_DIR",
@@ -218,7 +231,7 @@ fn root_ignored_collision_is_found_when_git_starts_in_a_subdirectory() {
     let cwd_repo = CwdRepo(nested);
     let root_git = super::super::RootGit {
         git: &cwd_repo,
-        root: path.display().to_string(),
+        root: path.clone(),
     };
     let changed =
         super::super::changed_paths(&root_git, &base, &base, "target").expect("changed paths");

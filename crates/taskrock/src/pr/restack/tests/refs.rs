@@ -58,6 +58,63 @@ fn origin_main_tag_cannot_shadow_the_remote_tracking_ref() {
     }));
 }
 
+#[test]
+fn repository_root_trailing_space_is_preserved() {
+    let git = Script::new("1: a = 1: b same", true);
+    git.replies
+        .borrow_mut()
+        .iter_mut()
+        .find(|(call, _)| call == "rev-parse --show-toplevel")
+        .expect("repository root")
+        .1
+        .text = "/repo \n".into();
+    super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack");
+    assert!(
+        git.invocations
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("-C /repo  ")),
+        "the root's trailing space was trimmed"
+    );
+}
+
+#[test]
+fn empty_and_relative_repository_roots_are_refused() {
+    for root in ["", "relative\n"] {
+        let git = Script::new("1: a = 1: b same", true);
+        set(&git, "rev-parse --show-toplevel", root);
+        let error = super::super::run(&gh(), &link(), Some("parent"), &git)
+            .expect_err("invalid repository root");
+        assert!(error.to_string().contains("repository root"), "{error}");
+        assert!(
+            !git.invocations
+                .borrow()
+                .iter()
+                .any(|call| call.starts_with("-C "))
+        );
+    }
+}
+
+#[test]
+fn unsafe_changed_path_components_are_refused_before_rebase() {
+    for changed in ["../outside\0", "/absolute\0", "dir//empty\0"] {
+        let git = Script::new("1: a = 1: b same", true);
+        set(&git, "diff -z --name-only oldhead", changed);
+        let error = super::super::run(&gh(), &link(), Some("parent"), &git)
+            .expect_err("unsafe changed path");
+        assert!(
+            error.to_string().contains("ignored files collide"),
+            "{error}"
+        );
+        assert!(
+            !git.calls
+                .borrow()
+                .iter()
+                .any(|call| call.starts_with("rebase "))
+        );
+    }
+}
+
 fn set(git: &Script, prefix: &str, text: &str) {
     git.replies
         .borrow_mut()

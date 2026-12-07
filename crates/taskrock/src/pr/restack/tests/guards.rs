@@ -12,7 +12,7 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
         ("status --porcelain", ok("")),
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
-        ("rev-parse --show-toplevel", ok(".")),
+        ("rev-parse --show-toplevel", ok("/repo\n")),
         ("remote get-url origin", ok("https://github.com/o/r")),
         (
             "remote get-url --push --all origin",
