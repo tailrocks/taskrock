@@ -14,6 +14,10 @@ mod tests;
 
 const PREFIX: &str = "<!-- taskrock:project ";
 const SUFFIX: &str = " -->";
+/// The most `projectsV2` pages `list` reads: 100 pages of 100, so at most 10,000 projects.
+/// When the 100th page still reports another page, `list` makes no further request and
+/// returns `Error::Json("projectsV2 exceeds 100 pages")` instead of a partial list.
+const MAX_PAGES: usize = 100;
 
 /// The marker at the end of a project README.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +79,7 @@ pub fn list(gh: &dyn Gh, owner: &str) -> Result<Vec<OrgProject>, Error> {
     let mut projects = Vec::new();
     let mut cursor: Option<String> = None;
     let mut followed: HashSet<String> = HashSet::new();
-    loop {
+    for _ in 0..MAX_PAGES {
         let variables = match cursor.as_deref() {
             Some(value) => serde_json::json!({"o": owner, "cursor": value}),
             None => serde_json::json!({"o": owner}),
@@ -110,6 +114,7 @@ pub fn list(gh: &dyn Gh, owner: &str) -> Result<Vec<OrgProject>, Error> {
         }
         cursor = Some(next.to_owned());
     }
+    Err(Error::Json(format!("projectsV2 exceeds {MAX_PAGES} pages")))
 }
 
 /// The kind of one project. No marker means Delivery.

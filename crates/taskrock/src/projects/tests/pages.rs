@@ -4,6 +4,13 @@ use super::super::list;
 use crate::error::Error;
 use crate::gh::FakeGh;
 
+fn page(has_next: bool, cursor: &str) -> String {
+    serde_json::json!({"data":{"organization":{"projectsV2":{
+        "pageInfo":{"hasNextPage":has_next,"endCursor":cursor},"nodes":[]
+    }}}})
+    .to_string()
+}
+
 #[test]
 fn list_sends_the_organization_query_with_the_owner() {
     let gh = FakeGh::new().ok(
@@ -96,4 +103,33 @@ fn list_requires_has_next_page_to_be_boolean() {
         include_str!("../../../fixtures/projects-page-bad-has-next.json"),
     );
     assert!(matches!(list(&gh, "tailrocks"), Err(Error::Json(key)) if key == "hasNextPage"));
+}
+
+#[test]
+fn list_accepts_exactly_max_pages_when_the_last_page_is_terminal() {
+    let mut gh = FakeGh::new();
+    for page_number in 1..=super::super::MAX_PAGES {
+        gh = gh.ok(
+            "graphql",
+            &page(
+                page_number < super::super::MAX_PAGES,
+                &format!("cursor-{page_number}"),
+            ),
+        );
+    }
+    assert_eq!(list(&gh, "tailrocks").expect("list"), Vec::new());
+    assert_eq!(gh.calls().len(), super::super::MAX_PAGES);
+}
+
+#[test]
+fn list_rejects_a_catalog_that_exceeds_max_pages_without_an_extra_request() {
+    let mut gh = FakeGh::new();
+    for page_number in 1..=super::super::MAX_PAGES {
+        gh = gh.ok("graphql", &page(true, &format!("cursor-{page_number}")));
+    }
+    assert!(matches!(
+        list(&gh, "tailrocks"),
+        Err(Error::Json(message)) if message.contains(&super::super::MAX_PAGES.to_string())
+    ));
+    assert_eq!(gh.calls().len(), super::super::MAX_PAGES);
 }
