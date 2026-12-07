@@ -147,7 +147,9 @@ fn chain(gh: &dyn Gh, candidate: &Candidate) -> Result<Vec<u64>, Error> {
         match open_pull_request(gh, &link.owner, &link.repo, &branch)? {
             Some((_, next)) => {
                 branch = next;
-                if hop + 1 == CHAIN_LIMIT && issue_number(&branch).is_some() {
+                let next_is_new =
+                    issue_number(&branch).is_some_and(|number| !numbers.contains(&number));
+                if hop + 1 == CHAIN_LIMIT && next_is_new {
                     return Err(refused(
                         "cannot stack: the stack chain is longer than 20 bases and cannot be judged",
                     ));
