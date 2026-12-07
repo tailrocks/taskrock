@@ -102,7 +102,7 @@ pub(super) fn threads(snapshot: &PullSnapshot, link: &PullLink, out: &mut Vec<Fi
     }
 }
 
-/// Codex has not reviewed the head yet, or is still running. With no Codex comment there is
+/// Codex has not reviewed the head yet, is still running, or failed. With no Codex comment there is
 /// nothing to wait for, except on a ready pull request of a repository in `review.codex`: the
 /// connector posts the comment about 14 seconds after the pull request is marked ready.
 pub(super) fn codex(
@@ -113,13 +113,31 @@ pub(super) fn codex(
 ) {
     let head = &snapshot.head_sha;
     let done = |sha: &str, status: &str| sha == head && status == "completed";
+    let failed = |sha: &str, status: &str| sha == head && status == "failed";
+    let required = config
+        .review
+        .codex
+        .iter()
+        .any(|repo| repo.eq_ignore_ascii_case(&link.repo));
     let pending = if let Some(codex) = &snapshot.codex {
-        !(done(&codex.code_sha, &codex.code_status)
-            && done(&codex.security_sha, &codex.security_status))
+        !(done(&codex.code_sha, &codex.code_status) || failed(&codex.code_sha, &codex.code_status))
+            || !(done(&codex.security_sha, &codex.security_status)
+                || failed(&codex.security_sha, &codex.security_status))
     } else {
-        let listed = (config.review.codex.iter()).any(|repo| repo.eq_ignore_ascii_case(&link.repo));
-        !snapshot.draft && listed
+        !snapshot.draft && required
     };
+    let failed = required
+        && snapshot.codex.as_ref().is_some_and(|codex| {
+            failed(&codex.code_sha, &codex.code_status)
+                || failed(&codex.security_sha, &codex.security_status)
+        });
+    if failed {
+        out.push(Finding::new(
+            Code::BotReviewFailed,
+            "The Codex code or security review of the head failed.",
+            "owner: inspect the failed Codex review and decide how to proceed",
+        ));
+    }
     if pending {
         out.push(Finding::new(
             Code::BotReviewPending,

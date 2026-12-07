@@ -84,6 +84,38 @@ fn evaluate_a_completed_codex_review_of_the_head_gives_nothing() {
 }
 
 #[test]
+fn evaluate_a_failed_exact_head_codex_review_blocks_when_required() {
+    let mut snapshot = ready();
+    snapshot.codex = Some(codex(HEAD, "failed", HEAD, "completed"));
+    let verdict = evaluate(&snapshot, &codex_repo("r"), &link());
+    assert_eq!(codes(&verdict), ["bot_review_failed"]);
+    assert_eq!(verdict.state, State::Blocked);
+    assert_eq!(
+        verdict.next,
+        "owner: inspect the failed Codex review and decide how to proceed"
+    );
+}
+
+#[test]
+fn evaluate_a_failed_exact_head_codex_review_does_not_gate_when_disabled() {
+    let mut snapshot = ready();
+    snapshot.codex = Some(codex(HEAD, "failed", HEAD, "completed"));
+    let verdict = judge(&snapshot);
+    assert_eq!(verdict.findings, []);
+    assert_eq!(verdict.state, State::Ready);
+}
+
+#[test]
+fn evaluate_a_failed_codex_review_of_another_head_stays_pending() {
+    let mut snapshot = ready();
+    let old = "f".repeat(40);
+    snapshot.codex = Some(codex(&old, "failed", &old, "failed"));
+    let verdict = evaluate(&snapshot, &codex_repo("r"), &link());
+    assert_eq!(codes(&verdict), ["bot_review_pending"]);
+    assert_eq!(verdict.state, State::Waiting);
+}
+
+#[test]
 fn evaluate_no_codex_comment_in_a_listed_repository_is_bot_review_pending() {
     let snapshot = ready();
     let verdict = evaluate(&snapshot, &codex_repo("r"), &link());
