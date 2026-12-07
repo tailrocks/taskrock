@@ -120,3 +120,19 @@ fn a_project_that_does_not_exist_yet_lists_its_views() {
     assert_eq!(lines, ["create view Initiatives", "create view Roadmap"]);
     assert_eq!(gh.calls().len(), 0);
 }
+
+#[test]
+fn missing_view_page_info_fails_before_mutation() {
+    let mut read: Value =
+        serde_json::from_str(&complete(ProjectKind::Delivery)).expect("complete answer is JSON");
+    read["data"]["node"]["views"]["nodes"][0]["fields"]
+        .as_object_mut()
+        .expect("view fields are an object")
+        .remove("pageInfo");
+    let gh = fake(&read.to_string(), 0);
+
+    let (result, _) = run_step(&gh, &existing(ProjectKind::Delivery), false);
+
+    assert!(matches!(result, Err(Error::Json(_))));
+    assert_eq!(gh.calls().len(), 1);
+}

@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::{answer, complete_views, existing, fake, input, run_step, view};
 use crate::config::ProjectKind::Portfolio;
+use crate::error::Error;
 
 const TABLE: &str = "TABLE_LAYOUT";
 const FILTER: &str = "type:Initiative";
@@ -130,6 +131,16 @@ fn a_truncated_visible_field_list_is_refused_without_a_mutation() {
             .expect("query input")
             .contains("pageInfo{hasNextPage}")
     );
+}
+
+#[test]
+fn a_malformed_page_info_is_refused_without_a_mutation() {
+    let mut views = complete_views(Portfolio);
+    views[0]["fields"]["pageInfo"]["hasNextPage"] = json!("yes");
+    let gh = fake(&answer(None, &views), 0);
+    let (result, _) = run_step(&gh, &existing(Portfolio), false);
+    assert!(matches!(result, Err(Error::Json(_))));
+    assert_eq!(gh.calls().len(), 1);
 }
 
 #[test]

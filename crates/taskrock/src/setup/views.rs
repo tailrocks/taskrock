@@ -156,14 +156,18 @@ const UPDATE: &str =
 #[derive(Debug, Deserialize)]
 struct Nodes<T> {
     nodes: Vec<T>,
-    #[serde(default, rename = "pageInfo")]
-    page_info: PageInfo,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct PageInfo {
-    #[serde(default, rename = "hasNextPage")]
+    #[serde(rename = "hasNextPage")]
     has_next_page: bool,
+}
+#[derive(Debug, Deserialize)]
+struct ViewFields {
+    nodes: Vec<Field>,
+    #[serde(rename = "pageInfo")]
+    page_info: PageInfo,
 }
 
 #[derive(Debug, Deserialize)]
@@ -179,7 +183,7 @@ struct View {
     name: String,
     layout: String,
     filter: Option<String>,
-    fields: Nodes<Field>,
+    fields: ViewFields,
 }
 
 impl View {
