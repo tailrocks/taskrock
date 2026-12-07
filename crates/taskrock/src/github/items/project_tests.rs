@@ -150,9 +150,10 @@ fn project_of_rejects_more_pages_than_the_bound() {
     }
 
     let error = project_of(&gh, &issue()).expect_err("page limit");
-    assert!(
-        matches!(error, Error::Json(message) if message.contains(&MAX_PROJECT_PAGES.to_string()))
-    );
+    assert!(matches!(
+        error,
+        Error::Json(message) if message == "projectItems exceeds 10 pages"
+    ));
     assert_eq!(gh.calls().len(), MAX_PROJECT_PAGES);
 }
 
