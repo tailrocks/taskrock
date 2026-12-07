@@ -51,6 +51,13 @@ fn view_1_gets_the_layout_of_a_board() {
     assert_eq!(lines[0], "update view View 1 (rename to Board)");
     assert_eq!(lines.len(), 7);
     assert_eq!(input(&gh, 1)["layout"], "BOARD_LAYOUT");
+    let board = input(&gh, 2);
+    let visible = board["configuration"]["visibleFieldIds"]
+        .as_array()
+        .expect("a newly created Board sends visible fields");
+    for field in ["Title", "Status", "Agent", "Model"] {
+        assert!(visible.contains(&json!(field)), "Board is missing {field}");
+    }
     assert_eq!(input(&gh, 2)["layout"], "TABLE_LAYOUT");
     assert_eq!(
         gh.calls().len(),
