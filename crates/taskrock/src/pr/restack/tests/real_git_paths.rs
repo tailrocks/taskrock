@@ -101,6 +101,26 @@ fn tracked_symlink_parent_refuses_before_rebase() {
     );
 }
 
+#[test]
+fn reserved_symlink_parent_refuses_as_invalid_path() {
+    let folder = Scratch::new("restack-reserved-symlink").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    let target = path.join("elsewhere");
+    fs::create_dir(&target).expect("symlink target directory");
+    std::os::unix::fs::symlink(&target, path.join("CON")).expect("reserved symlink");
+
+    let error = super::super::refuse_ignored_collisions(&repo, &path, b"CON/x\0")
+        .expect_err("reserved path must be refused");
+    assert!(
+        error
+            .to_string()
+            .contains("ignored files collide with paths changed by the target branch"),
+        "{error}"
+    );
+}
+
 fn create_base_with_link(path: &Path) {
     fs::create_dir(path.join("inside")).expect("inside directory");
     fs::write(path.join("inside/original"), "inside").expect("inside file");

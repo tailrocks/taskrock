@@ -3,8 +3,9 @@ use super::support::{Script, gh, link};
 #[test]
 fn reserved_windows_names_refuse_before_rebase() {
     for name in [
-        "con", "nul.txt", "Aux", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "con", "PRN", "prn.txt", "nul.txt", "Aux", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6",
+        "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+        "LPT9",
     ] {
         let git = Script::new("1: a = 1: b same", true);
         git.replies
