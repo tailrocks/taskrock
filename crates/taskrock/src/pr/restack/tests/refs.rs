@@ -103,6 +103,10 @@ fn unsafe_changed_path_components_are_refused_before_rebase() {
         "dir//empty\0",
         "a\\..\\b\0",
         "dir\\link\0",
+        "dir/D:foo\0",
+        "dir/CON.txt\0",
+        "dir/name. \0",
+        "dir/name.\0",
     ] {
         let git = Script::new("1: a = 1: b same", true);
         set(&git, "diff -z --name-only oldhead", changed);

@@ -103,9 +103,25 @@ fn invalid_path(path: &[u8]) -> bool {
     path.contains(&b'\\')
         || path_from_bytes(path).is_absolute()
         || path.is_empty()
-        || path
-            .split(|byte| *byte == b'/')
-            .any(|component| component.is_empty() || component == b"..")
+        || path.split(|byte| *byte == b'/').any(|component| {
+            component.is_empty() || component == b".." || windows_invalid_component(component)
+        })
+}
+
+fn windows_invalid_component(component: &[u8]) -> bool {
+    if component.contains(&b':') || matches!(component.last(), Some(b'.' | b' ')) {
+        return true;
+    }
+    let stem = component
+        .split(|byte| *byte == b'.')
+        .next()
+        .unwrap_or(component);
+    let stem = stem.to_ascii_uppercase();
+    matches!(stem.as_slice(), b"CON" | b"PRN" | b"AUX" | b"NUL")
+        || [b"COM".as_slice(), b"LPT".as_slice()].iter().any(|prefix| {
+            stem.strip_prefix(*prefix)
+                .is_some_and(|suffix| suffix.len() == 1 && (b'1'..=b'9').contains(&suffix[0]))
+        })
 }
 
 fn ignored_collision(path: &[u8], ignored: &[&[u8]]) -> bool {
