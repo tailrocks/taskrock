@@ -1,10 +1,13 @@
 //! Tests of the milestone that an issue keeps or takes in its own repository, and of the room under each parent.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use crate::apply::create_issues;
 use crate::error::Error;
 use crate::gh::FakeGh;
+use crate::link::IssueLink;
 
 use super::super::tests::{
     FIELDS, MILESTONES, MISSING, created, dry_options, has_call, not_found, options, post_bodies,
@@ -72,6 +75,29 @@ fn a_parent_at_100_refuses_one_more() {
         format!("{FIVE} has 100 sub-issues and GitHub allows 100: file under a child Epic of it")
     );
     assert!(!has_call(&gh, "POST"), "nothing is created");
+}
+
+#[test]
+fn room_counts_parent_links_case_insensitively() {
+    let upper = "https://github.com/TAILROCKS/HOLLA/issues/5";
+    let lower = "https://github.com/tailrocks/holla/issues/5";
+    let mut draft =
+        crate::draft::parse::read(&super::tests::links_folder()).expect("fixture is a draft");
+    let mut second = draft.issues[0].clone();
+    second.key = "A2".to_owned();
+    draft.issues.push(second);
+    draft.issues[0].parent = Some(upper.to_owned());
+    draft.issues[1].parent = Some(lower.to_owned());
+    let link = upper.parse::<IssueLink>().expect("parent link parses");
+    let value = serde_json::json!({"sub_issues_summary": {"total": 99}});
+    let Err(Error::Apply(message)) = super::check_room(&draft, &BTreeMap::new(), &link, &value)
+    else {
+        panic!("expected Error::Apply");
+    };
+    assert_eq!(
+        message,
+        format!("{upper} has 99 sub-issues and GitHub allows 100: file under a child Epic of it")
+    );
 }
 
 /// The `milestone` of the first issue `POST` to `repo`.
