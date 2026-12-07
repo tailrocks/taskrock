@@ -190,7 +190,7 @@ fn filter_free_patch_mismatch_restores_without_push() {
     git.replies
         .borrow_mut()
         .iter_mut()
-        .filter(|(call, _)| call == "diff-tree --no-commit-id -p")
+        .filter(|(call, _)| call == "diff-tree --no-commit-id -r")
         .nth(1)
         .expect("rebased patch")
         .1
@@ -245,4 +245,56 @@ fn rebase_and_range_diff_ignore_user_ref_and_color_settings() {
             .iter()
             .any(|call| call.starts_with("range-diff --no-color "))
     );
+}
+
+fn set(git: &Script, prefix: &str, text: &str) {
+    git.replies
+        .borrow_mut()
+        .iter_mut()
+        .find(|(call, _)| call.starts_with(prefix))
+        .expect("scripted reply")
+        .1
+        .text = text.into();
+}
+
+#[test]
+fn ignored_directory_collides_with_a_changed_file_of_its_name() {
+    let git = Script::new("1: a = 1: b same", true);
+    set(&git, "ls-files -z --others", "cache/\0");
+    set(&git, "diff -z --name-only oldhead origin/main", "cache\0");
+    let error =
+        super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("ignored collision");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("rebase "))
+    );
+}
+
+#[test]
+fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
+    let git = Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    let second = replies
+        .iter_mut()
+        .filter(|(call, _)| call == "diff-tree --no-commit-id -r")
+        .nth(1)
+        .expect("second raw diff");
+    second.1.text = ":100644 100644 aaa ccc M\0a\0".into();
+    drop(replies);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("changed blob");
+    assert!(error.to_string().contains("branch restored"), "{error}");
+    let calls = git.calls.borrow();
+    let rebase = calls
+        .iter()
+        .position(|call| call.starts_with("rebase "))
+        .expect("rebase");
+    assert!(!calls[rebase..].iter().any(|call| call.starts_with("log ")));
+    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(!calls.iter().any(|call| call.starts_with("push ")));
 }

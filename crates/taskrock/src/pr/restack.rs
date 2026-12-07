@@ -82,7 +82,7 @@ pub fn run(
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
-    refuse_ignored_collisions(git, parent, &old, &default)?;
+    refuse_ignored_collisions(git, &changed_paths(git, parent, &old, &default)?)?;
     let rebased = git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
         return Err(match git.run(&["rebase", "--abort"]) {
@@ -108,7 +108,7 @@ fn verify_and_push(
         &format!("{default}..{new}"),
     ]);
     if !range.is_ok_and(|out| equal_pairs(&out)) {
-        let restored = restore_if_clean(git, old, parent);
+        let restored = restore_if_clean(git, old);
         return Err(Error::Refused(if restored {
             "range-diff found changed commits; branch restored".to_owned()
         } else {
@@ -116,7 +116,7 @@ fn verify_and_push(
         }));
     }
     if !same_commit_patches(git, parent, old, default, &new) {
-        let restored = restore_if_clean(git, old, parent);
+        let restored = restore_if_clean(git, old);
         return Err(Error::Refused(if restored {
             "commit patches changed; branch restored".to_owned()
         } else {
@@ -127,7 +127,7 @@ fn verify_and_push(
     let refspec = format!("HEAD:refs/heads/{branch}");
     let pushed = git.run(&["push", &lease, "origin", &refspec]);
     if !successful(&pushed) {
-        let restored = restore_if_clean(git, old, parent);
+        let restored = restore_if_clean(git, old);
         return Err(Error::Refused(if restored {
             "push failed; branch restored".to_owned()
         } else {
@@ -177,12 +177,9 @@ fn repository_url(url: &str, link: &PullLink) -> bool {
     .any(|form| form == &url)
 }
 
-fn refuse_ignored_collisions(
-    git: &dyn Git,
-    parent: &str,
-    old: &str,
-    default: &str,
-) -> Result<(), Error> {
+/// Refuse when an ignored file or folder sits on, under or above one of the NUL-separated
+/// `changed` paths, so neither a rebase nor a reset can overwrite or remove it.
+fn refuse_ignored_collisions(git: &dyn Git, changed: &str) -> Result<(), Error> {
     let ignored = output(
         git,
         &[
@@ -194,7 +191,6 @@ fn refuse_ignored_collisions(
             "--directory",
         ],
     )?;
-    let changed = changed_paths(git, parent, old, default)?;
     let entries: Vec<_> = ignored
         .split('\0')
         .filter(|entry| !entry.is_empty())
@@ -205,6 +201,7 @@ fn refuse_ignored_collisions(
         .any(|path| {
             entries.iter().any(|entry| {
                 path == *entry
+                    || path == entry.trim_end_matches('/')
                     || (entry.ends_with('/') && path.starts_with(*entry))
                     || path
                         .strip_prefix(entry)
@@ -255,31 +252,24 @@ fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, ne
         })
 }
 
+/// The raw change of one commit: for each path, its old and new mode and blob id. Equal raw
+/// changes mean byte-identical results, whatever attributes, filters or encodings say. A
+/// rebase where the default branch also changed one of these files is therefore refused, and
+/// that commit must be restacked by hand.
 fn patch(git: &dyn Git, commit: &str) -> Option<String> {
     let result = git
         .run(&[
             "diff-tree",
             "--no-commit-id",
-            "-p",
-            "--binary",
-            "--no-textconv",
-            "--no-ext-diff",
-            "--full-index",
-            "-U0",
+            "-r",
+            "-z",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
             commit,
         ])
         .ok()?;
-    if !result.success {
-        return None;
-    }
-    Some(
-        result
-            .text
-            .lines()
-            .filter(|line| !line.starts_with("index ") && !line.starts_with("@@"))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    result.success.then_some(result.text)
 }
 
 fn equal_pairs(output: &Output) -> bool {
@@ -319,11 +309,17 @@ fn output(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
     }
 }
 
-fn restore_if_clean(git: &dyn Git, old: &str, parent: &str) -> bool {
+fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
     // Ignored files such as build output are kept: the reset is refused only when one of
     // them sits on a path that differs between the rebased head and the old head.
     let clean = matches!(git.run(&["status", "--porcelain"]), Ok(Output { success: true, ref text }) if text.is_empty());
-    if !clean || refuse_ignored_collisions(git, parent, "HEAD", old).is_err() {
+    // `reset --hard` writes only the paths that differ between the two heads.
+    let endpoint = output(git, &["diff", "-z", "--name-only", "HEAD", old]);
+    if !clean
+        || endpoint
+            .and_then(|paths| refuse_ignored_collisions(git, &paths))
+            .is_err()
+    {
         return false;
     }
     matches!(git.run(&["reset", "--hard", old]), Ok(out) if out.success)

@@ -92,7 +92,10 @@ fn nul_delimited_non_ascii_ignored_directory_collides() {
     assert!(git(&path, &["checkout", "-q", &base]));
     fs::create_dir_all(path.join("ignored-é")).expect("restore ignored directory");
     fs::write(path.join("ignored-é/local.txt"), "local").expect("ignored local file");
-    let result = super::super::refuse_ignored_collisions(&repo, &base, &base, "target");
+    let result = super::super::refuse_ignored_collisions(
+        &repo,
+        &super::super::changed_paths(&repo, &base, &base, "target").expect("paths"),
+    );
     let error = result.expect_err("ignored directory collision should be refused");
     assert!(
         error.to_string().contains("ignored files collide"),
