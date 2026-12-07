@@ -21,7 +21,7 @@ fn root_level_ignored_entry_from_subdirectory_refuses_before_rebase() {
     set(&git, "ls-files -z --others", "cache/\0");
     set(
         &git,
-        "diff -z --name-only oldhead refs/remotes/origin/main",
+        "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main",
         "cache/item\0",
     );
     let error =
@@ -109,7 +109,11 @@ fn unsafe_changed_path_components_are_refused_before_rebase() {
         "dir/name.\0",
     ] {
         let git = Script::new("1: a = 1: b same", true);
-        set(&git, "diff -z --name-only oldhead", changed);
+        set(
+            &git,
+            "diff --ignore-submodules=none -z --name-only oldhead",
+            changed,
+        );
         let error = super::super::run(&gh(), &link(), Some("parent"), &git)
             .expect_err("unsafe changed path");
         assert!(

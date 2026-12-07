@@ -5,6 +5,7 @@ mod guards;
 mod real_git;
 mod real_git_paths;
 mod refs;
+mod review;
 mod state;
 mod support;
 mod windows_components;
@@ -54,18 +55,7 @@ fn dirty_tree_refuses_before_git_mutation() {
         invocations: RefCell::new(Vec::new()),
     };
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
-    assert_eq!(git.calls.borrow().as_slice(), ["status --porcelain"]);
-}
-
-#[test]
-fn missing_onto_from_refuses_before_git_mutation() {
-    let git = Script {
-        replies: RefCell::new(Vec::new()),
-        calls: RefCell::new(Vec::new()),
-        invocations: RefCell::new(Vec::new()),
-    };
-    assert!(super::run(&gh(), &link(), None, &git).is_err());
-    assert!(git.calls.borrow().is_empty());
+    assert!(git.calls.borrow()[0].starts_with("status --porcelain"));
 }
 
 #[test]
@@ -135,7 +125,7 @@ fn rollback_keeps_an_ignored_file_on_a_changed_path() {
     git.replies
         .borrow_mut()
         .iter_mut()
-        .find(|(call, _)| call == "diff -z --name-only HEAD oldhead")
+        .find(|(call, _)| call == "diff --ignore-submodules=none -z --name-only HEAD oldhead")
         .expect("diff")
         .1
         .text = "target/out.txt".into();

@@ -1,0 +1,147 @@
+use std::{fs, path::Path};
+
+use crate::scratch::Scratch;
+
+use super::super::Git;
+use super::real_git::{Repo, isolated};
+use super::support::{Script, gh, link};
+
+#[test]
+fn missing_onto_from_refuses_before_git_mutation() {
+    let git = Script {
+        replies: std::cell::RefCell::new(Vec::new()),
+        calls: std::cell::RefCell::new(Vec::new()),
+        invocations: std::cell::RefCell::new(Vec::new()),
+    };
+    assert!(super::super::run(&gh(), &link(), None, &git).is_err());
+    assert!(git.calls.borrow().is_empty());
+}
+
+#[test]
+fn changed_ancestor_of_ignored_entry_is_refused() {
+    let (folder, repo) = repository("restack-review-ancestor");
+    let path = folder.path();
+    fs::write(path.join(".gitignore"), "dir/cache\n").expect("ignore rule");
+    fs::create_dir_all(path.join("dir")).expect("tracked directory");
+    fs::write(path.join("dir/keep"), "tracked").expect("tracked child");
+    git(path, &["add", ".gitignore", "dir/keep"]);
+    commit(path, "base");
+    fs::create_dir_all(path.join("dir")).expect("directory");
+    fs::write(path.join("dir/cache"), "local").expect("ignored entry");
+    let ignored = repo
+        .run_bytes(&[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ])
+        .expect("ignored inventory");
+    assert!(super::super::paths::ignored_collision(
+        b"dir",
+        &ignored
+            .1
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+            .collect::<Vec<_>>(),
+    ));
+    let error = super::super::refuse_ignored_collisions(&repo, path, b"dir\0")
+        .expect_err("changed ancestor must be refused");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn assume_unchanged_local_edit_on_replayed_path_is_refused() {
+    let (folder, repo) = repository("restack-review-hidden");
+    let path = folder.path();
+    fs::write(path.join("file"), "base\n").expect("file");
+    git(path, &["add", "file"]);
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    fs::write(path.join("file"), "target\n").expect("target file");
+    commit(path, "target");
+    let target = rev(&repo);
+    git(path, &["checkout", "-q", &base]);
+    fs::write(path.join("file"), "local secret\n").expect("local edit");
+    git(path, &["update-index", "--assume-unchanged", "file"]);
+    let error = super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
+        .expect_err("hidden tracked edit must be refused");
+    assert!(error.to_string().contains("file"), "{error}");
+}
+
+#[test]
+fn patch_verification_includes_gitlinks_ignored_by_gitmodules() {
+    let (folder, repo) = repository("restack-review-submodule");
+    let path = folder.path();
+    fs::write(
+        path.join(".gitmodules"),
+        "[submodule \"child\"]\n path = child\n url = x\n ignore = all\n",
+    )
+    .expect("gitmodules");
+    git(path, &["add", ".gitmodules"]);
+    git(
+        path,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,1111111111111111111111111111111111111111,child",
+        ],
+    );
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    git(
+        path,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,2222222222222222222222222222222222222222,child",
+        ],
+    );
+    git(path, &["commit", "-qm", "target"]);
+    let target = rev(&repo);
+    let raw_change = super::super::patch(&repo, &target).expect("raw patch");
+    assert!(raw_change.contains("child"), "{raw_change}");
+    assert_ne!(base, target);
+}
+
+fn repository(name: &str) -> (Scratch, Repo) {
+    let folder = Scratch::new(name).expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    git(&path, &["init", "-q"]);
+    git(&path, &["config", "user.email", "test@example.com"]);
+    git(&path, &["config", "user.name", "Test"]);
+    (folder, Repo(path))
+}
+
+fn git(path: &Path, args: &[&str]) {
+    assert!(
+        isolated()
+            .arg("-C")
+            .arg(path)
+            .args(args)
+            .status()
+            .is_ok_and(|s| s.success()),
+        "git {args:?}"
+    );
+}
+
+fn commit(path: &Path, message: &str) {
+    git(path, &["add", "-A"]);
+    git(path, &["commit", "-qm", message]);
+}
+
+fn rev(repo: &Repo) -> String {
+    repo.run(&["rev-parse", "HEAD"])
+        .expect("revision")
+        .text
+        .trim()
+        .to_owned()
+}

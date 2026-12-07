@@ -29,6 +29,11 @@ impl Script {
                 ("branch --show-current".into(), ok("feat/child")),
                 ("rev-parse HEAD".into(), ok("oldhead")),
                 ("rev-parse --show-toplevel".into(), ok(&root)),
+                (
+                    "log -z --name-only --format= --no-renames parent..oldhead".into(),
+                    ok(""),
+                ),
+                ("ls-files -v -z".into(), ok("")),
                 ("rev-parse --show-toplevel".into(), ok(&root)),
                 ("remote get-url origin".into(), ok("https://github.com/o/r")),
                 (
@@ -44,7 +49,8 @@ impl Script {
                 ("ls-files -z".into(), ok("src/lib.rs\0")),
                 ("ls-files -z".into(), ok("src/lib.rs\0")),
                 (
-                    "diff -z --name-only oldhead refs/remotes/origin/main".into(),
+                    "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
+                        .into(),
                     ok(""),
                 ),
                 ("log -z --name-only".into(), ok("")),
@@ -71,7 +77,7 @@ impl Script {
                 ("status --porcelain".into(), ok("")),
                 ("ls-files -z --others".into(), ok("target/\0")),
                 (
-                    "diff -z --name-only HEAD oldhead".into(),
+                    "diff --ignore-submodules=none -z --name-only HEAD oldhead".into(),
                     ok("src/lib.rs\0"),
                 ),
                 ("reset --hard oldhead".into(), ok("")),

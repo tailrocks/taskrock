@@ -13,6 +13,11 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
         ("rev-parse --show-toplevel", ok(&format!("{}\n", root()))),
+        (
+            "log -z --name-only --format= --no-renames parent..oldhead",
+            ok(""),
+        ),
+        ("ls-files -v -z", ok("")),
         ("remote get-url origin", ok("https://github.com/o/r")),
         (
             "remote get-url --push --all origin",
@@ -117,7 +122,9 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
         .text = "cache/é/\0".into();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "diff -z --name-only oldhead refs/remotes/origin/main")
+        .find(|(call, _)| {
+            call == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
+        })
         .expect("diff reply")
         .1
         .text = "cache/é/item\0".into();
@@ -150,7 +157,9 @@ fn ignored_file_prefix_of_changed_path_refuses_before_rebase() {
         .text = "cache\0".into();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "diff -z --name-only oldhead refs/remotes/origin/main")
+        .find(|(call, _)| {
+            call == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
+        })
         .expect("diff reply")
         .1
         .text = "cache/item\0".into();
@@ -269,7 +278,7 @@ fn ignored_directory_collides_with_a_changed_file_of_its_name() {
     set(&git, "ls-files -z --others", "cache/\0");
     set(
         &git,
-        "diff -z --name-only oldhead refs/remotes/origin/main",
+        "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main",
         "cache\0",
     );
     let error =

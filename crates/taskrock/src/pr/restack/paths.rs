@@ -1,3 +1,6 @@
+use std::ffi::OsString;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use crate::error::Error;
@@ -31,7 +34,17 @@ pub(super) fn changed_paths(
     old: &str,
     other: &str,
 ) -> Result<Vec<u8>, Error> {
-    let mut paths = command_bytes(git, &["diff", "-z", "--name-only", old, other])?;
+    let mut paths = command_bytes(
+        git,
+        &[
+            "diff",
+            "--ignore-submodules=none",
+            "-z",
+            "--name-only",
+            old,
+            other,
+        ],
+    )?;
     let range = format!("{parent}..{old}");
     let commits = command_bytes(
         git,
@@ -49,6 +62,81 @@ pub(super) fn changed_paths(
     }
     paths.extend(commits);
     Ok(paths)
+}
+
+pub(super) fn refuse_hidden_tracked_edits(
+    git: &dyn Git,
+    parent: &str,
+    old: &str,
+) -> Result<(), Error> {
+    let changed = command_bytes(
+        git,
+        &[
+            "log",
+            "-z",
+            "--name-only",
+            "--format=",
+            "--no-renames",
+            &format!("{parent}..{old}"),
+        ],
+    )?;
+    let changed = changed
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty());
+    let marked = command_bytes(git, &["ls-files", "-v", "-z"])?;
+    let marked = marked.split(|byte| *byte == 0).filter_map(|entry| {
+        entry
+            .strip_prefix(b"h ")
+            .or_else(|| entry.strip_prefix(b"S "))
+            .or_else(|| entry.strip_prefix(b"s "))
+    });
+    let changed: Vec<_> = changed.collect();
+    for path in marked {
+        if changed.contains(&path) && local_path_differs(git, old, path)? {
+            let name = String::from_utf8_lossy(path);
+            return Err(Error::Refused(format!(
+                "tracked path {name} has hidden local changes"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn local_path_differs(git: &dyn Git, old: &str, path: &[u8]) -> Result<bool, Error> {
+    #[cfg(unix)]
+    let path = OsString::from_vec(path.to_vec());
+    #[cfg(not(unix))]
+    let path = OsString::from(String::from_utf8_lossy(path).into_owned());
+    let (success, hash) = git
+        .run_os_bytes(&[
+            OsString::from("hash-object"),
+            OsString::from("--"),
+            path.clone(),
+        ])
+        .map_err(Error::Refused)?;
+    if !success {
+        return Ok(true);
+    }
+    let hash = String::from_utf8_lossy(&hash).trim().to_owned();
+    let (success, tree) = git
+        .run_os_bytes(&[
+            OsString::from("ls-tree"),
+            OsString::from("-z"),
+            OsString::from(old),
+            OsString::from("--"),
+            path,
+        ])
+        .map_err(Error::Refused)?;
+    if !success {
+        return Ok(true);
+    }
+    let Some(header) = tree.split(|byte| *byte == b'\t').next() else {
+        return Ok(true);
+    };
+    let Some(expected) = header.split(|byte| *byte == b' ').nth(2) else {
+        return Ok(true);
+    };
+    Ok(expected != hash.as_bytes())
 }
 
 pub(super) fn refuse_ignored_collisions(
@@ -76,14 +164,15 @@ pub(super) fn refuse_ignored_collisions(
     let tracked = command_bytes(git, &["ls-files", "-z"])?;
     let ignored = nul_entries(&ignored);
     let tracked = nul_entries(&tracked);
-    if paths.iter().any(|path| {
+    if let Some(path) = paths.iter().find(|path| {
         parent_is_symlink(root, path)
             || ignored_collision(path, &ignored)
             || metadata_collision(root, path, &tracked)
     }) {
-        return Err(Error::Refused(
-            "ignored files collide with paths changed by the target branch".to_owned(),
-        ));
+        return Err(Error::Refused(format!(
+            "ignored files collide with path changed by the target branch: {}",
+            String::from_utf8_lossy(path)
+        )));
     }
     Ok(())
 }
@@ -128,7 +217,7 @@ fn windows_invalid_component(component: &[u8]) -> bool {
         })
 }
 
-fn ignored_collision(path: &[u8], ignored: &[&[u8]]) -> bool {
+pub(super) fn ignored_collision(path: &[u8], ignored: &[&[u8]]) -> bool {
     ignored.iter().any(|entry| {
         let trimmed = entry.strip_suffix(b"/").unwrap_or(entry);
         path == *entry
@@ -136,6 +225,9 @@ fn ignored_collision(path: &[u8], ignored: &[&[u8]]) -> bool {
             || (entry.ends_with(b"/") && path.starts_with(entry))
             || path
                 .strip_prefix(*entry)
+                .is_some_and(|rest| rest.starts_with(b"/"))
+            || trimmed
+                .strip_prefix(path)
                 .is_some_and(|rest| rest.starts_with(b"/"))
     })
 }

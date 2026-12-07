@@ -11,7 +11,9 @@ fn reserved_windows_names_refuse_before_rebase() {
         git.replies
             .borrow_mut()
             .iter_mut()
-            .find(|(call, _)| call.starts_with("diff -z --name-only oldhead"))
+            .find(|(call, _)| {
+                call.starts_with("diff --ignore-submodules=none -z --name-only oldhead")
+            })
             .expect("changed paths reply")
             .1
             .text = format!("dir/{name}\0");
@@ -25,11 +27,8 @@ fn reserved_windows_names_refuse_before_rebase() {
             "{error}"
         );
         let calls = git.calls.borrow();
-        assert!(
-            calls
-                .iter()
-                .any(|call| call == "diff -z --name-only oldhead refs/remotes/origin/main")
-        );
+        assert!(calls.iter().any(|call| call
+            == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"));
         assert!(
             !calls.iter().any(|call| call.starts_with("rebase ")),
             "{name}"
@@ -44,7 +43,9 @@ fn similar_non_reserved_windows_names_are_accepted() {
         git.replies
             .borrow_mut()
             .iter_mut()
-            .find(|(call, _)| call.starts_with("diff -z --name-only oldhead"))
+            .find(|(call, _)| {
+                call.starts_with("diff --ignore-submodules=none -z --name-only oldhead")
+            })
             .expect("changed paths reply")
             .1
             .text = format!("dir/{name}\0");

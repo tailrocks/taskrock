@@ -142,7 +142,7 @@ pub fn run(
             "fork pull requests are not supported; restack from the head repository".to_owned(),
         ));
     }
-    let clean = git.run(&["status", "--porcelain"]);
+    let clean = git.run(&["status", "--porcelain", "--ignore-submodules=none"]);
     if !matches!(clean, Ok(Output { success: true, ref text }) if text.is_empty()) {
         return Err(Error::Refused("working tree must be clean".to_owned()));
     }
@@ -155,6 +155,7 @@ pub fn run(
     }
     let root = paths::required_root(git)?;
     let root_git = RootGit { git, root };
+    paths::refuse_hidden_tracked_edits(&root_git, parent, &old)?;
     preflight(&root_git, link, parent, &old)?;
     let default = format!("refs/remotes/origin/{}", pull.default_branch);
     let branch_ref = format!("+refs/heads/{}:{default}", pull.default_branch);
@@ -297,6 +298,7 @@ fn patch(git: &dyn Git, commit: &str) -> Option<String> {
             "--raw",
             "--no-abbrev",
             "--no-renames",
+            "--ignore-submodules=none",
             commit,
         ])
         .ok()?;
@@ -343,9 +345,19 @@ fn output(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
 fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
     // Ignored files such as build output are kept: the reset is refused only when one of
     // them sits on a path that differs between the rebased head and the old head.
-    let clean = matches!(git.run(&["status", "--porcelain"]), Ok(Output { success: true, ref text }) if text.is_empty());
+    let clean = matches!(git.run(&["status", "--porcelain", "--ignore-submodules=none"]), Ok(Output { success: true, ref text }) if text.is_empty());
     // `reset --hard` writes only the paths that differ between the two heads.
-    let endpoint = paths::command_bytes(git, &["diff", "-z", "--name-only", "HEAD", old]);
+    let endpoint = paths::command_bytes(
+        git,
+        &[
+            "diff",
+            "--ignore-submodules=none",
+            "-z",
+            "--name-only",
+            "HEAD",
+            old,
+        ],
+    );
     if !clean
         || endpoint
             .and_then(|paths| {

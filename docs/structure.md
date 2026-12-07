@@ -110,6 +110,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/state.rs`
   - `src/pr/restack/tests/support.rs`
   - `src/pr/restack/tests/real_git_paths.rs`
+  - `src/pr/restack/tests/review.rs`
   - `src/pr/restack/tests/windows_components.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
