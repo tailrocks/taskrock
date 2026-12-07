@@ -27,14 +27,14 @@ fn used_returns_each_parent_and_blocker_link_once() {
     let draft = Draft {
         plan,
         issues: vec![
-            issue("A", first, &[second, first]),
-            issue("B", third, &[second]),
+            issue("A", third, &[first, third]),
+            issue("B", second, &[first, second]),
         ],
     };
 
     let found = used(&draft);
     let urls: Vec<_> = found.iter().map(crate::link::IssueLink::url).collect();
-    assert_eq!(urls, [first, second, third]);
+    assert_eq!(urls, [third, first, second]);
 }
 
 #[test]
