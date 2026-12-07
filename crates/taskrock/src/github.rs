@@ -183,7 +183,7 @@ fn response<'a>(stdout: &'a str, stderr: &'a str) -> Response<'a> {
     }
     let reset = headers
         .get("x-ratelimit-reset")
-        .and_then(|value| rate_limit::format_reset(value));
+        .map(|value| rate_limit::format_reset(value).unwrap_or_else(|| "unknown reset".to_owned()));
     let status = status.or_else(|| status_from_stderr(stderr));
     Response {
         status,
@@ -213,7 +213,7 @@ fn rest_limited(response: &Response<'_>) -> bool {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
         })
-        .is_some_and(|message| is_rate_limit_text(&message));
+        .is_some_and(|message| is_rate_limit_message(&message));
     message_limit
         || (matches!(response.status, Some(403 | 429))
             && response
@@ -223,16 +223,27 @@ fn rest_limited(response: &Response<'_>) -> bool {
         || is_rate_limit_text(response.stderr)
 }
 
-/// True when a line is an API rate-limit message, excluding URLs and documentation links.
+fn is_rate_limit_message(message: &str) -> bool {
+    rate_limit_prefix(message)
+}
+
+/// True when a `gh` error line starts with a known GitHub rate-limit message.
 pub(crate) fn is_rate_limit_text(text: &str) -> bool {
-    text.lines().any(|line| {
-        let lower = line.to_ascii_lowercase();
-        let message = lower.split("://").next().unwrap_or(&lower);
-        !message.contains("documentation_url")
-            && (message.contains("rate limit")
-                || message.contains("rate-limit")
-                || message.contains("was submitted too quickly"))
+    text.lines().map(str::trim).any(|line| {
+        let message = line.strip_prefix("gh: ").unwrap_or(line);
+        rate_limit_prefix(message)
     })
+}
+
+fn rate_limit_prefix(message: &str) -> bool {
+    [
+        "API rate limit exceeded",
+        "You have exceeded a secondary rate limit",
+        "secondary rate limit",
+        "was submitted too quickly",
+    ]
+    .iter()
+    .any(|prefix| message.starts_with(prefix))
 }
 
 fn is_graphql_rate_limit(answer: &serde_json::Value) -> bool {
@@ -242,10 +253,6 @@ fn is_graphql_rate_limit(answer: &serde_json::Value) -> bool {
         .is_some_and(|errors| {
             errors.iter().any(|error| {
                 error.get("type").and_then(serde_json::Value::as_str) == Some("RATE_LIMITED")
-                    || error
-                        .pointer("/extensions/code")
-                        .and_then(serde_json::Value::as_str)
-                        == Some("RATE_LIMITED")
             })
         })
 }

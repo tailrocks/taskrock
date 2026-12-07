@@ -24,18 +24,46 @@ pub(super) fn reset_value(value: &serde_json::Value) -> Option<String> {
 
 /// Converts a Unix time or UTC timestamp to a readable absolute UTC time.
 pub(super) fn format_reset(value: &str) -> Option<String> {
-    if let Ok(seconds) = value.parse::<i64>() {
+    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        let seconds = value.parse::<i64>().ok()?;
         if seconds < 1_000_000_000 {
             return None;
         }
         return Some(unix_utc(seconds));
     }
-    let utc = value
-        .strip_suffix('Z')
-        .or_else(|| value.strip_suffix("+00:00"))?;
-    let (date, time) = utc.split_once('T')?;
-    let time = time.get(..8)?;
-    Some(format!("{date} {time} UTC"))
+    let bytes = value.as_bytes();
+    if bytes.len() != 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+        || bytes[19] != b'Z'
+    {
+        return None;
+    }
+    for (start, end) in [(0, 4), (5, 7), (8, 10), (11, 13), (14, 16), (17, 19)] {
+        if !bytes[start..end].iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+    }
+    let month = value[5..7].parse::<u8>().ok()?;
+    let day = value[8..10].parse::<u8>().ok()?;
+    let hour = value[11..13].parse::<u8>().ok()?;
+    let minute = value[14..16].parse::<u8>().ok()?;
+    let second = value[17..19].parse::<u8>().ok()?;
+    let year = value[..4].parse::<u16>().ok()?;
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if !(1..=days_in_month).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    Some(format!("{} {} UTC", &value[..10], &value[11..19]))
 }
 
 fn unix_utc(seconds: i64) -> String {

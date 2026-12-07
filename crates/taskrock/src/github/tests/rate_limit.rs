@@ -26,6 +26,15 @@ fn rest_429_header_prints_the_absolute_reset() {
 }
 
 #[test]
+fn escape_laden_reset_is_not_printed() {
+    let response = "HTTP/2 429 Too Many Requests\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 2030-\x1b[31m01-02T03:04:05Z\r\n\r\n{}";
+    let gh = FakeGh::new().ok("repos/o/r", response);
+    let error = get(&gh, "repos/o/r").expect_err("limited");
+    assert!(error.to_string().contains("unknown reset"), "{error}");
+    assert!(!error.to_string().contains('\x1b'), "{error}");
+}
+
+#[test]
 fn rest_json_message_rate_limit_is_detected_without_headers() {
     let body = r#"{"message":"You have exceeded a secondary rate limit"}"#;
     let gh = FakeGh::new()
@@ -70,6 +79,16 @@ fn rate_limit_stderr_phrases_are_detected_without_matching_urls() {
     assert!(!is_rate_limit_text(
         "https://docs.github.com/rate-limits documentation_url"
     ));
+    assert!(!is_rate_limit_text("gh: unrelated rate limit details"));
+}
+
+#[test]
+fn unrelated_json_message_with_rate_limit_mid_text_is_not_limited() {
+    let body = r#"{"message":"An unrelated failure mentions rate limit information"}"#;
+    let gh = FakeGh::new().fail_with_output("api", "gh: request failed", body);
+    let error = get(&gh, "repos/o/r").expect_err("failure");
+    assert!(matches!(error, Error::Gh { .. }), "{error}");
+    assert_eq!(gh.calls().len(), 1);
 }
 
 #[test]
