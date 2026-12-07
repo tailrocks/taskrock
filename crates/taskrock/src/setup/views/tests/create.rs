@@ -83,6 +83,28 @@ fn a_created_board_sends_visible_fields() {
 }
 
 #[test]
+fn a_created_table_sends_visible_fields() {
+    let gh = fake(&answer(None, &[]), 13);
+    let (result, _) = run_step(&gh, &existing(Delivery), false);
+    result.expect("step");
+    let ready = input(&gh, 3);
+    assert_eq!(ready["name"], "Ready");
+    assert_eq!(ready["layout"], "TABLE_LAYOUT");
+    assert_eq!(
+        ready["configuration"]["visibleFieldIds"],
+        json!([
+            "Title",
+            "Status",
+            "Milestone",
+            "Agent",
+            "Runtime",
+            "Model",
+            "Effort"
+        ])
+    );
+}
+
+#[test]
 fn a_dry_run_writes_nothing_and_skips_unknown_columns() {
     let fields = ["Title", "Status", "Sub-issues progress", "Start date"];
     let gh = fake(&answer(Some(&fields), &[]), 0);

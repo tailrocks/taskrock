@@ -321,7 +321,7 @@ Each fact was tested in tailrocks with projects, an issue field and an issue mad
 
 | # | Fact | Result | What setup does |
 |---|---|---|---|
-| F1 | Views through the API | **Works.** `createProjectV2View` sets name and layout, and sets `visibleFieldIds` for Board and Table views; creating Roadmap views omits `configuration`. `updateProjectV2View` sets the filter, the columns and the layout. There is no REST endpoint for views. | Creates and fixes views with GraphQL. |
+| F1 | Views through the API | **Works.** `createProjectV2View` sets name and layout, and sets `visibleFieldIds` for Board and Table views; `create()` in `crates/taskrock/src/setup/views.rs` omits `configuration` for Roadmap views. `updateProjectV2View` sets the filter, the columns and the layout; `rename()` and `fix()` can still send configuration for Roadmap views. There is no REST endpoint for views. | Creates and fixes views with GraphQL. |
 | F2 | Board grouping | **Works by default.** A board made through the API groups its columns by Status. The API cannot set any group-by or sort. | Checks it. |
 | F3 | Workflows of a new project | **All six are on.** A new project also has one table view "View 1", is private, and has Status Todo, In Progress and Done. | Renames "View 1". Checks the workflows. |
 | F4 | README marker | **Works.** An HTML comment in the README comes back through the API exactly as written. | Finds projects by the marker. |
