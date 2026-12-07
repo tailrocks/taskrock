@@ -1,0 +1,57 @@
++++
+key = "T-SIZE"
+title = "A `size` for each task, sent to the native `Size` field"
+type = "Task"
+parent = "E-DRAFT"
+blocked_by = ["T-PROJ"]
+milestone = "v0.6.0"
+agent = "tailrocks-systems-engineer"
+runtime = "claude"
+model = "claude-sonnet-5-5"
+effort = "high"
+review_agent = "tailrocks-code-reviewer"
+review_runtime = "codex"
+review_model = "gpt-6.2-sol"
+review_effort = "high"
++++
+## Outcome
+
+A Task or Bug file may carry `size = "XS" | "S" | "M" | "L" | "XL"`. `taskrock check` refuses any other value or a size on another kind of issue, `check --json` prints it, and `taskrock apply` writes it to the native issue field `Size` of the organization.
+
+## Decisions already made
+
+- GitHub's default issue field `Effort` holds work sizes, and `taskrock setup` renames it to `Size` (`crates/taskrock/src/setup/fields.rs`). The draft key `effort` stays the builder's reasoning effort and is not a size. Owner decision of 2026-12-08: the size goes to the native field, so the timeline of the review package and `taskrock-goal` can both use it.
+- `crates/taskrock/src/fields.rs`: `#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum Size { Xs, S, M, L, Xl }` with `pub fn as_str(self) -> &'static str` (`"XS"`, `"S"`, `"M"`, `"L"`, `"XL"`) and `impl FromStr` with `type Err = ()` that accepts the exact upper-case names only.
+- `crates/taskrock/src/draft/parse.rs`: `RawIssue.size: Option<String>`; `parse_issue` converts it. A bad value is `Error::Draft { file, message: "size must be one of XS, S, M, L, XL" }`. `DraftIssue` gets `pub size: Option<Size>`.
+- `crates/taskrock/src/draft/check/body.rs`: new `pub(super) fn sizes(draft, out)`, called from `check`: a size on an issue that is not a Task or a Bug gets `only a Task or Bug has a size`; a size on an Owner task gets `an Owner task has no size`.
+- `crates/taskrock/src/apply/create.rs`, function `field_values`: after the routing fields, when `issue.size` is `Some`, push `{"field_id": <id of the field Size>, "value": "<M>"}`. When `fields` has no `Size`, return `Error::Project("the organization has no issue field Size. Run taskrock setup")`.
+- `crates/taskrock/src/draft/json.rs`: each issue gets `size` (a string or null) after `routing`. Regenerate `crates/taskrock/fixtures/draft-json/expected.json` with the command of the `check --json` task and commit it.
+- New fixture `crates/taskrock/fixtures/draft-size/`: a copy of `draft-good` whose `T01.md` has `size = "M"`.
+- Tests:
+  - binary tests in `crates/taskrock/tests/check_size.rs`: `a_valid_size_passes_and_is_in_the_json` (`check fixtures/draft-size --json`: the issue `T01` has `size` `"M"`, the others `null`); `an_invalid_size_names_the_file` (a copy in `Scratch` with `size = "XXL"`: exit 1 and standard error `error: T01.md: size must be one of XS, S, M, L, XL`); `a_size_on_an_epic_is_refused` (the line `E1.md: only a Task or Bug has a size`); `a_size_on_an_owner_task_is_refused`; `an_absent_size_is_allowed` (`draft-good` stays `OK 4 issues`).
+  - an apply test in `crates/taskrock/src/apply/create/tests.rs` or a sibling file listed in `docs/structure.md`, `size_is_sent_to_the_size_field`: the `POST` body of `T01` holds `{"field_id": <Size id>, "value": "M"}`; and `a_missing_size_field_stops_apply`: the answer of `issue-fields` has no `Size`, and `apply` returns `Error::Project` with that text before any `POST`.
+- Docs: `docs/structure.md`: add `size` to the list of issue keys, and name `Size`. `docs/setup.md`, the `apply` row: the size goes to the field `Size`. `CHANGELOG.md`, heading `## 0.6.0`: a bullet.
+
+## Steps
+
+1. Write the failing tests and the fixture.
+2. Add `Size`, parse it, and add the `size` field to `DraftIssue`.
+3. Add the rule `sizes`.
+4. Change `field_values` in `create.rs`.
+5. Add `size` to `json.rs` and regenerate `expected.json`.
+6. Edit the docs and `CHANGELOG.md`.
+7. Run the Done when commands.
+8. List in the pull request each mutation and the test it turned red: accept `XXL`; skip the Owner rule; send no `Size`.
+
+## Done when
+
+- [ ] `cargo nextest run -p taskrock --locked -E 'binary(check_size) | test(size_is_sent_to_the_size_field) | test(a_missing_size_field_stops_apply)'` exits 0 and its summary line has `7 tests run` and no `failed`
+- [ ] `cargo run --locked --quiet -p taskrock -- check crates/taskrock/fixtures/draft-size --json | jq -e '[.issues[] | select(.size != null) | .key] == ["T01"]'` exits 0
+- [ ] `cargo run --locked --quiet -p taskrock -- check crates/taskrock/fixtures/draft-good --json | diff - crates/taskrock/fixtures/draft-json/expected.json` exits 0 with no output
+- [ ] `cargo nextest run -p taskrock --locked -E 'binary(layout)'` exits 0
+- [ ] `mise run check` exits 0
+
+## Out of scope
+
+- Updating `Size` of an issue that already exists on GitHub.
+- Any use of the size in `ready` or in the goal skill.

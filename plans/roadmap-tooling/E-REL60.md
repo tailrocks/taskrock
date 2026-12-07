@@ -1,0 +1,29 @@
++++
+key = "E-REL60"
+title = "Release taskrock 0.6.0"
+type = "Epic"
+parent = "INIT"
+milestone = "v0.6.0"
++++
+## Outcome
+
+- The version pull request for 0.6.0 is merged.
+- The owner pushes the tag `v0.6.0` and verifies the release and the tap formula.
+
+## Decisions already made
+
+- The release ships the epics "One draft holds a whole roadmap", "`apply` stops cleanly on a limit and resumes" and "One case-insensitive RepoName type for every repository comparison". It adds no code.
+- Only the owner creates a `v*` tag.
+
+## Not yet specified
+
+None.
+
+## Out of scope
+
+- Any code change other than the version files.
+
+## Done when
+
+- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`
+- [ ] `gh release view v0.6.0 -R tailrocks/taskrock --json tagName,isImmutable --jq '[.tagName,.isImmutable] | @tsv'` prints `v0.6.0` and `true`

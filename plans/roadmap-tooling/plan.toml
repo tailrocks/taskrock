@@ -1,0 +1,15 @@
+id = "roadmap-tooling"
+repo = "tailrocks/taskrock"
+project = "https://github.com/orgs/tailrocks/projects/3"
+
+[[milestones]]
+title = "v0.5.3"
+description = "Release the fixes merged after 0.5.2."
+
+[[milestones]]
+title = "v0.6.0"
+description = "One draft holds a whole roadmap, and apply stops cleanly on a limit and resumes."
+
+[[milestones]]
+title = "v0.7.0"
+description = "Rules for large plans, the marks gate and the local review package."

@@ -1,0 +1,60 @@
++++
+key = "T-DOC"
+title = "Record the design refinements in docs/design.md"
+type = "Task"
+parent = "E-DRAFT"
+blocked_by = ["T-REL53"]
+milestone = "v0.6.0"
+agent = "tailrocks-docs-writer"
+runtime = "claude"
+model = "claude-sonnet-5-5"
+effort = "medium"
+review_agent = "tailrocks-code-reviewer"
+review_runtime = "codex"
+review_model = "gpt-6.2-sol"
+review_effort = "medium"
++++
+## Outcome
+
+`docs/design.md` states the two owner decisions of 2026-12-08 and the design of large drafts, each next to the option that was rejected and the reason, in the style of the page. Nothing else changes.
+
+## Decisions already made
+
+- Edit only `docs/design.md`. Write each addition as a choice in the form of the page (Chosen, Rejected, Reason). Say which release ships it. Write nothing as shipped behavior that is not yet shipped.
+- Edit 1, section "A small custom tool, and plain `gh` for the rest":
+  - Append to **Chosen**: "`taskrock check <draft> --json` prints the parsed draft and its findings as JSON (schema 1, version 0.6.0). It is a flag of the command `check`, so the number of commands stays eleven. Tools that show a draft read it, so no second program parses the front matter."
+  - Append to **Rejected**: "A `plan import` or `plan export` command, a `review serve` command in the binary, a `taskrock waves` command until a second roadmap needs a pull-in wave assignment, and a batch scheduler for `apply`."
+  - Append to **Reason**: "`check --json` prints something `gh` cannot produce: only the tool parses a draft. The `export` that stays left out is the export of issues that already exist on GitHub."
+  - In the list "Left out of version 1 on purpose", in the item that starts "Also left out.", add after "export and rewrite of issues": "(`check --json` prints a draft that is not on GitHub yet; it does not export GitHub)".
+- Edit 2, section "A plan is a draft that is applied and then used up":
+  - In **Rejected**, replace "A draft kept in the repository." by "A draft kept in the repository after `apply`."
+  - Append to **Chosen**: "A large plan may be kept on a planning branch of a repository until `apply` finishes with exit code 0, so that its writers lose nothing. The branch is deleted in the same session. After `apply`, GitHub is the only copy."
+  - Append to **Reason**: "A copy kept before `apply` is not a second copy of anything yet, because nothing on GitHub exists. A copy kept after `apply` goes stale, which is the reason it stays rejected."
+- Edit 3: add the section `### A large draft holds a whole roadmap, and review is a separate package` after the section of edit 2, with this content:
+  - **Chosen (0.6.0).** The folder of a draft is read recursively; folders whose name starts with `.` or `_` are skipped. An issue has its own `project`; its default is the `project` of `plan.toml`. `check` and `apply` take `--config <owner>=<file>` for each organization. `apply --max-create <n>` stops before the (n+1)th creation, and a GitHub rate limit stops `apply` too; both exit with code 10, and the same command run again finishes the work, because the marker makes each creation idempotent.
+  - **Chosen (0.7.0).** Waves are ordered milestones (`wave` on a `[[milestones]]` table); `check` refuses a blocker in a later wave. One notation embeds a shared section: a fenced block `taskrock-embed` that names `<file>#<heading>` of the folder `_shared`. `check` also refuses a Done when that waits on itself, a body that names a file of the draft, and an owner spelled in two ways. `apply --marks <file>` refuses an issue that is not approved at its current SHA-256.
+  - **Chosen (separate package).** The local review app is the repository `tailrocks/taskrock-review`, run with `bunx`. It reads `check --json`, binds `127.0.0.1` and calls no GitHub API. A mark of the app is tied to the SHA-256 of the issue, so an edit makes it stale.
+  - **Rejected.** Waves as a project field (see "Facts live in native GitHub features"). Relaxed blockers that stay in the draft and are ignored by one script: a blocker that is not real is deleted, with the reason in Decisions. A review server inside the Rust binary: it needs an HTTP dependency and a generated bundle with no owner in the crate. The package inside `taskrock-plugins`: that repository is cloned into every agent's cache. Marks keyed by issue only: an approval would survive an edit.
+  - **Reason.** In the roadmap session, 1,019 issues in 19 plans needed a 2,736-line converter, four embed notations, a graph checker, a cross-plan blocker file and a batch scheduler, because the plan was written as prose and the draft could not hold it. With one draft, a cross-plan blocker is an ordinary key, and rerunning `apply` replaces the scheduler.
+- Do not touch the other sections. Do not change `docs/structure.md`, `docs/setup.md` or `README.md`: each task that ships a feature updates them.
+
+## Steps
+
+1. Read `docs/design.md` and find the three places.
+2. Make edit 1.
+3. Make edit 2.
+4. Make edit 3.
+5. Run the Done when commands.
+
+## Done when
+
+- [ ] `git diff --name-only origin/main...HEAD` prints exactly `docs/design.md`
+- [ ] `test "$(grep -Fc 'check <draft> --json' docs/design.md)" -ge 1 && test "$(grep -Fc 'planning branch' docs/design.md)" -ge 1 && test "$(grep -Fc 'tailrocks/taskrock-review' docs/design.md)" -ge 1` exits 0
+- [ ] `grep -Fc 'A draft kept in the repository after' docs/design.md` prints `1`, and `grep -Fc 'A draft kept in the repository.' docs/design.md` prints `0`
+- [ ] `test "$(grep -c '^### ' docs/design.md)" -eq "$(( $(git show origin/main:docs/design.md | grep -c '^### ') + 1 ))"` exits 0 (one new section)
+- [ ] `mise run check` exits 0
+
+## Out of scope
+
+- Any code, any other doc and the changelog.
+- Rewriting sections other than the three edits.
