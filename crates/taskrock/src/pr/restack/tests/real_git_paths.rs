@@ -1,10 +1,12 @@
+#![cfg(unix)]
+
 use std::{cell::RefCell, ffi::OsString, fs, path::Path};
 
 use crate::{gh::FakeGh, scratch::Scratch};
 
-use super::super::super::{Git, Output};
-use super::super::support::link;
-use super::{Repo, isolated};
+use super::super::{Git, Output};
+use super::real_git::{Repo, isolated};
+use super::support::link;
 
 #[test]
 fn non_utf8_changed_path_that_exists_as_local_file_is_refused_by_metadata() {
@@ -31,8 +33,7 @@ fn non_utf8_changed_path_that_exists_as_local_file_is_refused_by_metadata() {
         eprintln!("skipping: filesystem rejects non-UTF-8 names");
         return;
     }
-    let changed =
-        super::super::super::changed_paths(&repo, &base, &base, "target").expect("changed");
+    let changed = super::super::changed_paths(&repo, &base, &base, "target").expect("changed");
     assert!(
         changed
             .windows(b"local-\xff".len())
@@ -49,7 +50,7 @@ fn non_utf8_changed_path_that_exists_as_local_file_is_refused_by_metadata() {
         ])
         .expect("ignored paths");
     assert_eq!(ignored.text, "");
-    let error = super::super::super::refuse_ignored_collisions(&repo, &path, &changed)
+    let error = super::super::refuse_ignored_collisions(&repo, &path, &changed)
         .expect_err("non-UTF-8 local path collision");
     assert!(
         error.to_string().contains("ignored files collide"),
@@ -83,12 +84,11 @@ fn tracked_symlink_parent_refuses_before_rebase() {
             .file_type()
             .is_symlink()
     );
-    let response = include_str!("../../../../../fixtures/pull-restack-open.json")
+    let response = include_str!("../../../../fixtures/pull-restack-open.json")
         .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{old}\""));
     let gh = FakeGh::new().ok("pulls/5", &response);
     let git = NoNetworkGit::new(repo);
-    let error =
-        super::super::super::run(&gh, &link(), Some(&base), &git).expect_err("symlink parent");
+    let error = super::super::run(&gh, &link(), Some(&base), &git).expect_err("symlink parent");
     assert!(
         error.to_string().contains("ignored files collide"),
         "{error}"

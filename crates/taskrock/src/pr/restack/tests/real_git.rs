@@ -7,9 +7,6 @@ use std::{
 use super::super::{Git, Output, RealGit};
 use crate::scratch::Scratch;
 
-#[cfg(unix)]
-mod paths;
-
 pub(super) struct Repo(pub(super) PathBuf);
 
 impl Git for Repo {

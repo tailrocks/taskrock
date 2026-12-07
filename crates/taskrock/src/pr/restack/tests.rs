@@ -1,13 +1,13 @@
-use std::cell::RefCell;
-
 use self::support::{Script, gh, link, ok};
 use super::Output;
-
+use std::cell::RefCell;
 mod guards;
 mod real_git;
+mod real_git_paths;
 mod refs;
 mod state;
 mod support;
+mod windows_components;
 #[test]
 fn equal_pairs_push_with_lease() {
     let git = Script::new("1: a = 1: b same", true);

@@ -4,8 +4,6 @@ use crate::scratch::Scratch;
 
 use super::support::{Script, gh, link, root};
 
-mod windows_components;
-
 #[test]
 fn root_level_ignored_entry_from_subdirectory_refuses_before_rebase() {
     let folder = Scratch::new("restack-script-root").expect("scratch root");

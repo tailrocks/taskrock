@@ -1,4 +1,4 @@
-use super::super::support::{Script, gh, link};
+use super::support::{Script, gh, link};
 
 #[test]
 fn reserved_windows_names_refuse_before_rebase() {
@@ -15,7 +15,7 @@ fn reserved_windows_names_refuse_before_rebase() {
             .1
             .text = format!("dir/{name}\0");
 
-        let error = super::super::super::run(&gh(), &link(), Some("parent"), &git)
+        let error = super::super::run(&gh(), &link(), Some("parent"), &git)
             .expect_err("reserved component");
         assert!(
             error.to_string().contains("ignored files collide"),
@@ -46,8 +46,7 @@ fn similar_non_reserved_windows_names_are_accepted() {
             .1
             .text = format!("dir/{name}\0");
 
-        super::super::super::run(&gh(), &link(), Some("parent"), &git)
-            .expect("non-reserved component");
+        super::super::run(&gh(), &link(), Some("parent"), &git).expect("non-reserved component");
         assert!(
             git.calls
                 .borrow()
