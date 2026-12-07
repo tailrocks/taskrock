@@ -103,6 +103,7 @@ pub fn loose<'a>(items: &'a [Item], link: &Link) -> Vec<&'a Item> {
         .filter(|item| {
             item.open
                 && item.link != *target
+                && same_repository(&item.link, target)
                 && item.parent.is_none()
                 && item.milestone.as_deref() == Some(milestone)
                 && matches!(
@@ -111,6 +112,14 @@ pub fn loose<'a>(items: &'a [Item], link: &Link) -> Vec<&'a Item> {
                 )
         })
         .collect()
+}
+
+fn same_repository(left: &IssueLink, right: &IssueLink) -> bool {
+    IssueLink {
+        owner: left.owner.clone(),
+        repo: left.repo.clone(),
+        number: right.number,
+    } == *right
 }
 
 /// The issues that have a claim branch.
