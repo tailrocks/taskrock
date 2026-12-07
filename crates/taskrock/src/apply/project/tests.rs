@@ -78,6 +78,18 @@ fn second_read_with_every_issue_sends_no_further_post() {
 }
 
 #[test]
+fn canonical_item_casing_does_not_add_issues_again() {
+    let i1 = item(11, 111, "CSV export everywhere");
+    let e1 = item(12, 112, "CSV export");
+    let t01 = item(13, 113, "Add CSV rendering to the report command");
+    let t02 = item(14, 114, "Add `--format csv` to the report command");
+    let canonical = format!("{i1},{e1},{t01},{t02}").replace("tailrocks", "Tailrocks");
+    let (lines, posts) = added("", &canonical);
+    assert_eq!(lines, ["project: added #11"]);
+    assert_eq!(posts.len(), 1, "canonical links are already present");
+}
+
+#[test]
 fn issue_missing_after_last_read_is_added() {
     let i1 = item(11, 111, "CSV export everywhere");
     let e1 = item(12, 112, "CSV export");
