@@ -7,6 +7,8 @@ use crate::github::items::project_of;
 use crate::link::{IssueLink, ProjectLink};
 use crate::projects::{Marker, marker_line};
 
+use super::MAX_PROJECT_PAGES;
+
 fn issue() -> IssueLink {
     "https://github.com/tailrocks/taskrock/issues/12"
         .parse()
@@ -98,6 +100,60 @@ fn project_of_reads_delivery_projects_after_the_first_page() {
     let next: serde_json::Value =
         serde_json::from_str(calls[1].1.as_deref().expect("input")).expect("json");
     assert_eq!(next["variables"]["after"], "cursor-1");
+}
+
+#[test]
+fn project_of_returns_a_match_on_the_last_allowed_page() {
+    let mut gh = FakeGh::new();
+    for page_number in 0..MAX_PROJECT_PAGES {
+        let next = page_number + 1 < MAX_PROJECT_PAGES;
+        let body = serde_json::json!({"data": {"repository": {"issue": {"projectItems": {
+            "pageInfo": {"hasNextPage": next, "endCursor": format!("cursor-{page_number}")},
+            "nodes": if next { vec![] } else { vec![node(101, None)] }
+        }}}}});
+        gh = gh.ok("graphql", &body.to_string());
+    }
+
+    assert_eq!(
+        project_of(&gh, &issue()).expect("last page project"),
+        project(101)
+    );
+    assert_eq!(gh.calls().len(), MAX_PROJECT_PAGES);
+}
+
+#[test]
+fn project_of_rejects_delivery_projects_on_different_pages() {
+    let first = serde_json::json!({"data": {"repository": {"issue": {"projectItems": {
+        "pageInfo": {"hasNextPage": true, "endCursor": "cursor-0"},
+        "nodes": [node(101, None)]
+    }}}}});
+    let second = serde_json::json!({"data": {"repository": {"issue": {"projectItems": {
+        "pageInfo": {"hasNextPage": false, "endCursor": "cursor-1"},
+        "nodes": [node(102, None)]
+    }}}}});
+    let gh = FakeGh::new()
+        .ok("graphql", &first.to_string())
+        .ok("graphql", &second.to_string());
+
+    assert!(matches!(project_of(&gh, &issue()), Err(Error::Project(_))));
+    assert_eq!(gh.calls().len(), 2);
+}
+
+#[test]
+fn project_of_rejects_more_pages_than_the_bound() {
+    let mut gh = FakeGh::new();
+    for page_number in 0..MAX_PROJECT_PAGES {
+        gh = gh.ok(
+            "graphql",
+            &page(&serde_json::json!(format!("cursor-{page_number}"))),
+        );
+    }
+
+    let error = project_of(&gh, &issue()).expect_err("page limit");
+    assert!(
+        matches!(error, Error::Json(message) if message.contains(&MAX_PROJECT_PAGES.to_string()))
+    );
+    assert_eq!(gh.calls().len(), MAX_PROJECT_PAGES);
 }
 
 #[test]

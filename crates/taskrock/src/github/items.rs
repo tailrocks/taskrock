@@ -86,6 +86,12 @@ pub fn project_items(gh: &dyn Gh, project: &ProjectLink) -> Result<Vec<Item>, Er
     Ok(items)
 }
 
+/// The most `projectItems` pages `project_of` reads for one issue: 10 pages of 100, so at
+/// most 1,000 project memberships. When the 10th page still reports another page,
+/// `project_of` makes no further request and returns
+/// `Error::Json("projectItems exceeds 10 pages")` instead of judging a partial list.
+const MAX_PROJECT_PAGES: usize = 10;
+
 /// The project that holds an issue.
 ///
 /// # Errors
@@ -99,7 +105,8 @@ pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> 
     let mut after = None;
     let mut cursors = HashSet::new();
     let mut nodes = Vec::new();
-    loop {
+    let mut complete = false;
+    for _ in 0..MAX_PROJECT_PAGES {
         let variables = serde_json::json!({
             "o": issue.owner,
             "r": issue.repo,
@@ -121,6 +128,7 @@ pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> 
             .and_then(Value::as_bool)
             != Some(true)
         {
+            complete = true;
             break;
         }
         let cursor = info
@@ -133,6 +141,11 @@ pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> 
             return Err(Error::Json("endCursor".to_owned()));
         }
         after = Some(cursor);
+    }
+    if !complete {
+        return Err(Error::Json(format!(
+            "projectItems exceeds {MAX_PROJECT_PAGES} pages"
+        )));
     }
     let mut delivery = Vec::new();
     for node in &nodes {
