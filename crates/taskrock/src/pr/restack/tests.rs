@@ -5,9 +5,9 @@ use super::Output;
 
 mod guards;
 mod real_git;
+mod refs;
 mod state;
 mod support;
-
 #[test]
 fn equal_pairs_push_with_lease() {
     let git = Script::new("1: a = 1: b same", true);
@@ -18,7 +18,7 @@ fn equal_pairs_push_with_lease() {
     let calls = git.calls.borrow();
     let fetch = calls
         .iter()
-        .position(|call| call == "fetch origin main")
+        .position(|call| call == "fetch origin +refs/heads/main:refs/remotes/origin/main")
         .expect("fetch");
     let rebase = calls
         .iter()
@@ -36,7 +36,6 @@ fn differing_pair_restores_without_push() {
     assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
 }
-
 #[test]
 fn conflict_aborts_and_does_not_push() {
     let git = Script::new("", false);
@@ -52,6 +51,7 @@ fn dirty_tree_refuses_before_git_mutation() {
     let git = Script {
         replies: RefCell::new(vec![("status --porcelain".into(), ok(" M file"))]),
         calls: RefCell::new(Vec::new()),
+        invocations: RefCell::new(Vec::new()),
     };
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
     assert_eq!(git.calls.borrow().as_slice(), ["status --porcelain"]);
@@ -62,6 +62,7 @@ fn missing_onto_from_refuses_before_git_mutation() {
     let git = Script {
         replies: RefCell::new(Vec::new()),
         calls: RefCell::new(Vec::new()),
+        invocations: RefCell::new(Vec::new()),
     };
     assert!(super::run(&gh(), &link(), None, &git).is_err());
     assert!(git.calls.borrow().is_empty());

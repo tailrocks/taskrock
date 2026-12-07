@@ -11,6 +11,7 @@ fn refused(fixture: &str) {
     let git = Script {
         replies: RefCell::new(Vec::new()),
         calls: RefCell::new(Vec::new()),
+        invocations: RefCell::new(Vec::new()),
     };
     let error = super::super::run(&gh, &link(), Some("parent"), &git).expect_err("refused");
     assert!(error.to_string().contains("must be open"), "{error}");

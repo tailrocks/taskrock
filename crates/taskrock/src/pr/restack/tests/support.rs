@@ -7,6 +7,7 @@ use super::super::{Git, Output};
 pub(super) struct Script {
     pub(super) replies: RefCell<Vec<(String, Output)>>,
     pub(super) calls: RefCell<Vec<String>>,
+    pub(super) invocations: RefCell<Vec<String>>,
 }
 
 impl Script {
@@ -16,15 +17,25 @@ impl Script {
                 ("status --porcelain".into(), ok("")),
                 ("branch --show-current".into(), ok("feat/child")),
                 ("rev-parse HEAD".into(), ok("oldhead")),
+                ("rev-parse --show-toplevel".into(), ok(".")),
+                ("rev-parse --show-toplevel".into(), ok(".")),
                 ("remote get-url origin".into(), ok("https://github.com/o/r")),
                 (
                     "remote get-url --push --all origin".into(),
                     ok("https://github.com/o/r"),
                 ),
                 ("rev-list --merges".into(), ok("")),
-                ("fetch origin main".into(), ok("")),
+                (
+                    "fetch origin +refs/heads/main:refs/remotes/origin/main".into(),
+                    ok(""),
+                ),
                 ("ls-files -z --others".into(), ok("")),
-                ("diff -z --name-only oldhead origin/main".into(), ok("")),
+                ("ls-files -z".into(), ok("src/lib.rs\0")),
+                ("ls-files -z".into(), ok("src/lib.rs\0")),
+                (
+                    "diff -z --name-only oldhead refs/remotes/origin/main".into(),
+                    ok(""),
+                ),
                 ("log -z --name-only".into(), ok("")),
                 ("rebase --no-update-refs --onto".into(), outcome(rebase)),
                 ("rebase --abort".into(), ok("")),
@@ -35,7 +46,7 @@ impl Script {
                     ok("oldcommit\n"),
                 ),
                 (
-                    "rev-list --reverse origin/main..newhead".into(),
+                    "rev-list --reverse refs/remotes/origin/main..newhead".into(),
                     ok("newcommit\n"),
                 ),
                 (
@@ -56,6 +67,7 @@ impl Script {
                 ("push".into(), ok("")),
             ]),
             calls: RefCell::new(Vec::new()),
+            invocations: RefCell::new(Vec::new()),
         }
     }
 }
@@ -88,13 +100,25 @@ pub(super) fn link() -> PullLink {
 
 impl Git for Script {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let call = args.join(" ");
+        self.invocations.borrow_mut().push(args.join(" "));
+        let normalized = if args.first() == Some(&"-C") {
+            args.get(2..).unwrap_or_default()
+        } else {
+            args
+        };
+        let call = normalized.join(" ");
         self.calls.borrow_mut().push(call.clone());
         let mut replies = self.replies.borrow_mut();
+        let longest = replies
+            .iter()
+            .filter(|(pattern, _)| call.starts_with(pattern))
+            .map(|(pattern, _)| pattern.len())
+            .max()
+            .ok_or_else(|| call.clone())?;
         let at = replies
             .iter()
-            .position(|(pattern, _)| call.starts_with(pattern))
-            .ok_or(call)?;
+            .position(|(pattern, _)| pattern.len() == longest && call.starts_with(pattern))
+            .ok_or_else(|| call.clone())?;
         Ok(replies.remove(at).1)
     }
 }

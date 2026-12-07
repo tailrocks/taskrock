@@ -1,6 +1,6 @@
 //! `taskrock pr restack`: verify a rebased stack before pushing it.
 
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 use crate::{
     error::Error,
@@ -26,6 +26,19 @@ pub trait Git {
 
 #[derive(Debug)]
 pub struct RealGit;
+
+struct RootGit<'a> {
+    git: &'a dyn Git,
+    root: String,
+}
+
+impl Git for RootGit<'_> {
+    fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let mut rooted = vec!["-C", self.root.as_str()];
+        rooted.extend_from_slice(args);
+        self.git.run(&rooted)
+    }
+}
 
 impl Git for RealGit {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
@@ -76,21 +89,28 @@ pub fn run(
             "the checked out branch must be the open pull request on its default base".to_owned(),
         ));
     }
-    preflight(git, link, parent, &old)?;
-    let default = format!("origin/{}", pull.default_branch);
-    let fetched = git.run(&["fetch", "origin", &pull.default_branch]);
+    let root = required(git, &["rev-parse", "--show-toplevel"])?;
+    let root_git = RootGit { git, root };
+    preflight(&root_git, link, parent, &old)?;
+    let default = format!("refs/remotes/origin/{}", pull.default_branch);
+    let branch_ref = format!("+refs/heads/{}:{default}", pull.default_branch);
+    let fetched = root_git.run(&["fetch", "origin", &branch_ref]);
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
-    refuse_ignored_collisions(git, &changed_paths(git, parent, &old, &default)?)?;
-    let rebased = git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
+    refuse_ignored_collisions(
+        &root_git,
+        Path::new(&root_git.root),
+        &changed_paths(&root_git, parent, &old, &default)?,
+    )?;
+    let rebased = root_git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
-        return Err(match git.run(&["rebase", "--abort"]) {
+        return Err(match root_git.run(&["rebase", "--abort"]) {
             Ok(out) if out.success => Error::Refused("rebase failed; branch restored".to_owned()),
             _ => Error::Refused("rebase failed; abort failed; inspect git status".to_owned()),
         });
     }
-    verify_and_push(git, parent, &default, &old, &branch)
+    verify_and_push(&root_git, parent, &default, &old, &branch)
 }
 
 fn verify_and_push(
@@ -179,7 +199,7 @@ fn repository_url(url: &str, link: &PullLink) -> bool {
 
 /// Refuse when an ignored file or folder sits on, under or above one of the NUL-separated
 /// `changed` paths, so neither a rebase nor a reset can overwrite or remove it.
-fn refuse_ignored_collisions(git: &dyn Git, changed: &str) -> Result<(), Error> {
+fn refuse_ignored_collisions(git: &dyn Git, root: &Path, changed: &str) -> Result<(), Error> {
     let ignored = output(
         git,
         &[
@@ -195,25 +215,58 @@ fn refuse_ignored_collisions(git: &dyn Git, changed: &str) -> Result<(), Error> 
         .split('\0')
         .filter(|entry| !entry.is_empty())
         .collect();
-    if changed
+    let tracked = output(git, &["ls-files", "-z"])?;
+    let tracked: Vec<_> = tracked
         .split('\0')
         .filter(|path| !path.is_empty())
-        .any(|path| {
-            entries.iter().any(|entry| {
-                path == *entry
-                    || path == entry.trim_end_matches('/')
-                    || (entry.ends_with('/') && path.starts_with(*entry))
-                    || path
-                        .strip_prefix(entry)
-                        .is_some_and(|rest| rest.starts_with('/'))
+        .collect();
+    let paths: Vec<_> = changed
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .collect();
+    if paths.iter().any(|path| {
+        entries.iter().any(|entry| {
+            *path == *entry
+                || *path == entry.trim_end_matches('/')
+                || (entry.ends_with('/') && path.starts_with(*entry))
+                || path
+                    .strip_prefix(entry)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        }) || {
+            let prefixes = path_prefixes(path);
+            prefixes.iter().enumerate().any(|(index, prefix)| {
+                let tracked_directory = index + 1 < prefixes.len()
+                    && tracked.iter().any(|tracked_path| {
+                        tracked_path
+                            .strip_prefix(prefix)
+                            .is_some_and(|rest| rest.starts_with('/'))
+                    });
+                std::fs::symlink_metadata(root.join(prefix)).is_ok()
+                    && !tracked.contains(prefix)
+                    && !tracked_directory
             })
-        })
-    {
+        }
+    }) {
         return Err(Error::Refused(
             "ignored files collide with paths changed by the target branch".to_owned(),
         ));
     }
     Ok(())
+}
+
+fn path_prefixes(path: &str) -> Vec<&str> {
+    let mut prefixes = Vec::new();
+    let mut end = 0;
+    for (index, character) in path.char_indices() {
+        if character == '/' {
+            prefixes.push(&path[..index]);
+            end = index + 1;
+        }
+    }
+    if end < path.len() {
+        prefixes.push(path);
+    }
+    prefixes
 }
 
 fn changed_paths(git: &dyn Git, parent: &str, old: &str, other: &str) -> Result<String, Error> {
@@ -320,7 +373,10 @@ fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
     let endpoint = output(git, &["diff", "-z", "--name-only", "HEAD", old]);
     if !clean
         || endpoint
-            .and_then(|paths| refuse_ignored_collisions(git, &paths))
+            .and_then(|paths| {
+                let root = required(git, &["rev-parse", "--show-toplevel"])?;
+                refuse_ignored_collisions(git, Path::new(&root), &paths)
+            })
             .is_err()
     {
         return false;

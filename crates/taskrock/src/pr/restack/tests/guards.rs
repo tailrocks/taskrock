@@ -12,6 +12,7 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
         ("status --porcelain", ok("")),
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
+        ("rev-parse --show-toplevel", ok(".")),
         ("remote get-url origin", ok("https://github.com/o/r")),
         (
             "remote get-url --push --all origin",
@@ -28,6 +29,7 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
     Script {
         replies: RefCell::new(all.into_iter().map(|(p, o)| (p.to_owned(), o)).collect()),
         calls: RefCell::new(Vec::new()),
+        invocations: RefCell::new(Vec::new()),
     }
 }
 
@@ -115,7 +117,7 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
         .text = "cache/é/\0".into();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "diff -z --name-only oldhead origin/main")
+        .find(|(call, _)| call == "diff -z --name-only oldhead refs/remotes/origin/main")
         .expect("diff reply")
         .1
         .text = "cache/é/item\0".into();
@@ -127,7 +129,11 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
         "{error}"
     );
     let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| call == "fetch origin main"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "fetch origin +refs/heads/main:refs/remotes/origin/main")
+    );
     assert!(!calls.iter().any(|call| call.starts_with("rebase ")));
     assert!(!calls.iter().any(|call| call.starts_with("reset ")));
 }
@@ -144,7 +150,7 @@ fn ignored_file_prefix_of_changed_path_refuses_before_rebase() {
         .text = "cache\0".into();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "diff -z --name-only oldhead origin/main")
+        .find(|(call, _)| call == "diff -z --name-only oldhead refs/remotes/origin/main")
         .expect("diff reply")
         .1
         .text = "cache/item\0".into();
@@ -261,7 +267,11 @@ fn set(git: &Script, prefix: &str, text: &str) {
 fn ignored_directory_collides_with_a_changed_file_of_its_name() {
     let git = Script::new("1: a = 1: b same", true);
     set(&git, "ls-files -z --others", "cache/\0");
-    set(&git, "diff -z --name-only oldhead origin/main", "cache\0");
+    set(
+        &git,
+        "diff -z --name-only oldhead refs/remotes/origin/main",
+        "cache\0",
+    );
     let error =
         super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("ignored collision");
     assert!(
@@ -275,7 +285,6 @@ fn ignored_directory_collides_with_a_changed_file_of_its_name() {
             .any(|call| call.starts_with("rebase "))
     );
 }
-
 #[test]
 fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
     let git = Script::new("1: a = 1: b same", true);

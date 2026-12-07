@@ -24,6 +24,22 @@ impl Git for Repo {
     }
 }
 
+struct CwdRepo(PathBuf);
+
+impl Git for CwdRepo {
+    fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let result = isolated()
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())?;
+        Ok(Output {
+            success: result.status.success(),
+            text: String::from_utf8_lossy(&result.stdout).into_owned(),
+        })
+    }
+}
+
 /// A `git` that reads no user or system config, so a signing or hook setting on the
 /// machine cannot change, slow down or prompt during the test.
 fn isolated() -> Command {
@@ -94,6 +110,7 @@ fn nul_delimited_non_ascii_ignored_directory_collides() {
     fs::write(path.join("ignored-é/local.txt"), "local").expect("ignored local file");
     let result = super::super::refuse_ignored_collisions(
         &repo,
+        &path,
         &super::super::changed_paths(&repo, &base, &base, "target").expect("paths"),
     );
     let error = result.expect_err("ignored directory collision should be refused");
@@ -176,6 +193,116 @@ fn an_unchanged_rebase_passes_patch_verification() {
     assert!(super::super::same_commit_patches(
         &repo, &base, &old, &target, &new
     ));
+}
+
+#[test]
+fn root_ignored_collision_is_found_when_git_starts_in_a_subdirectory() {
+    let folder = Scratch::new("restack-subdir").expect("create repository directory");
+    let path = folder.path().to_path_buf();
+    let nested = path.join("nested");
+    fs::create_dir(&nested).expect("nested directory");
+    let repo = Repo(path.clone());
+    init(&path);
+    fs::write(path.join(".gitignore"), "root-cache/\n").expect("ignore rule");
+    assert!(git(&path, &["add", ".gitignore"]));
+    assert!(git(&path, &["commit", "-qm", "base"]));
+    let base = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "target"]));
+    fs::create_dir(path.join("root-cache")).expect("target directory");
+    fs::write(path.join("root-cache/item"), "target").expect("target path");
+    assert!(git(&path, &["add", "-f", "root-cache/item"]));
+    assert!(git(&path, &["commit", "-qm", "target"]));
+    assert!(git(&path, &["checkout", "-q", "--detach", &base]));
+    fs::create_dir(path.join("root-cache")).expect("ignored directory");
+    fs::write(path.join("root-cache/local"), "local").expect("ignored local file");
+    let cwd_repo = CwdRepo(nested);
+    let root_git = super::super::RootGit {
+        git: &cwd_repo,
+        root: path.display().to_string(),
+    };
+    let changed =
+        super::super::changed_paths(&root_git, &base, &base, "target").expect("changed paths");
+    let error = super::super::refuse_ignored_collisions(&root_git, &path, &changed)
+        .expect_err("root ignored entry collision");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn case_insensitive_ignored_path_collision_is_refused() {
+    let folder = Scratch::new("restack-case").expect("create repository directory");
+    let path = folder.path().to_path_buf();
+    fs::write(path.join("probe"), "probe").expect("filesystem probe");
+    if !path.join("PROBE").exists() {
+        eprintln!("skipping: Scratch folder is case-sensitive");
+        return;
+    }
+    let repo = Repo(path.clone());
+    init(&path);
+    fs::write(path.join(".gitignore"), ".env\n").expect("ignore rule");
+    assert!(git(&path, &["add", ".gitignore"]));
+    assert!(git(&path, &["commit", "-qm", "base"]));
+    let base = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "target"]));
+    fs::write(path.join(".ENV"), "target").expect("target uppercase path");
+    assert!(git(&path, &["add", "-f", ".ENV"]));
+    assert!(git(&path, &["commit", "-qm", "target"]));
+    assert!(git(&path, &["checkout", "-q", "--detach", &base]));
+    fs::write(path.join(".env"), "local").expect("ignored lowercase path");
+    let changed =
+        super::super::changed_paths(&repo, &base, &base, "target").expect("changed paths");
+    let error = super::super::refuse_ignored_collisions(&repo, &path, &changed)
+        .expect_err("case-insensitive path collision");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn shadowing_origin_main_tag_does_not_change_remote_rebase_target() {
+    let folder = Scratch::new("restack-shadow-ref").expect("create repository directory");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    fs::write(path.join("base"), "base").expect("base file");
+    assert!(git(&path, &["add", "base"]));
+    assert!(git(&path, &["commit", "-qm", "base"]));
+    let base = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "remote-target"]));
+    fs::write(path.join("upstream"), "target").expect("upstream file");
+    assert!(git(&path, &["add", "upstream"]));
+    assert!(git(&path, &["commit", "-qm", "upstream"]));
+    let target = rev(&repo, "HEAD");
+    assert!(git(
+        &path,
+        &["update-ref", "refs/remotes/origin/main", &target]
+    ));
+    assert!(git(&path, &["checkout", "-qb", "shadow"]));
+    fs::write(path.join("shadow"), "tag target").expect("shadow file");
+    assert!(git(&path, &["add", "shadow"]));
+    assert!(git(&path, &["commit", "-qm", "shadow"]));
+    let shadow = rev(&repo, "HEAD");
+    assert!(git(&path, &["tag", "origin/main", &shadow]));
+    assert_eq!(rev(&repo, "origin/main"), shadow);
+    assert_eq!(rev(&repo, "refs/remotes/origin/main"), target);
+    assert!(git(&path, &["checkout", "-qb", "child", &base]));
+    fs::write(path.join("child"), "child").expect("child file");
+    assert!(git(&path, &["add", "child"]));
+    assert!(git(&path, &["commit", "-qm", "child"]));
+    assert!(git(
+        &path,
+        &["rebase", "--onto", "refs/remotes/origin/main", &base]
+    ));
+    assert_eq!(rev(&repo, "HEAD^"), target);
+}
+
+fn init(path: &Path) {
+    assert!(git(path, &["init", "-q"]));
+    assert!(git(path, &["config", "user.email", "test@example.com"]));
+    assert!(git(path, &["config", "user.name", "Test"]));
 }
 
 fn rev(repo: &Repo, name: &str) -> String {
