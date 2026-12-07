@@ -1,6 +1,6 @@
 //! Tests of branch issue-number parsing.
 
-use super::issue_number;
+use crate::stack::issue_number;
 
 #[test]
 fn issue_branch_number_is_parsed() {

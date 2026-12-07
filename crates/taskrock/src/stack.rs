@@ -9,8 +9,6 @@ use crate::github::items::Item;
 use crate::link::IssueLink;
 
 #[cfg(test)]
-mod issue_tests;
-#[cfg(test)]
 mod tests;
 
 /// How many base branches the chain of a blocker follows.
