@@ -34,8 +34,7 @@ fn view_1_becomes_the_first_view() {
     );
     assert_eq!(
         input(&gh, 2),
-        json!({"projectId": "P_3", "name": "Roadmap", "layout": "ROADMAP_LAYOUT",
-            "configuration": {"visibleFieldIds": ["Title", "Status", "Sub-issues progress"]}})
+        json!({"projectId": "P_3", "name": "Roadmap", "layout": "ROADMAP_LAYOUT"})
     );
     assert_eq!(
         input(&gh, 3),
