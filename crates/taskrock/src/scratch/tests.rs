@@ -85,3 +85,26 @@ fn dropping_after_the_folder_was_removed_does_not_panic() {
     std::fs::remove_dir(guard.path()).expect("the folder is removed by hand");
     drop(guard);
 }
+
+#[test]
+fn write_rejects_a_name_that_escapes_the_folder() {
+    let guard = Scratch::new("escape").expect("the folder is made");
+    let folder_name = guard
+        .path()
+        .file_name()
+        .expect("the scratch folder has a name")
+        .to_string_lossy();
+    let outside_name = format!("{folder_name}-outside");
+    let outside = guard
+        .path()
+        .parent()
+        .expect("the scratch folder has a parent")
+        .join(&outside_name);
+
+    let error = guard
+        .write(&format!("../{outside_name}"), "overwritten")
+        .expect_err("the file name cannot leave the scratch folder");
+
+    assert_eq!(error.kind(), ErrorKind::InvalidInput);
+    assert!(!outside.exists());
+}

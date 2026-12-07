@@ -49,6 +49,15 @@ impl Scratch {
     ///
     /// Returns the error of `std::fs::write`.
     pub fn write(&self, name: &str, text: &str) -> std::io::Result<PathBuf> {
+        let mut components = Path::new(name).components();
+        if !matches!(components.next(), Some(std::path::Component::Normal(_)))
+            || components.next().is_some()
+        {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "file name must be one normal path component",
+            ));
+        }
         let path = self.path.join(name);
         std::fs::write(&path, text)?;
         Ok(path)
