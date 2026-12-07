@@ -59,6 +59,11 @@ pub fn run(
             "the pull request must be open; it is closed or merged".to_owned(),
         ));
     }
+    if pull.cross_repository {
+        return Err(Error::Refused(
+            "fork pull requests are not supported; restack from the head repository".to_owned(),
+        ));
+    }
     let clean = git.run(&["status", "--porcelain"]);
     if !matches!(clean, Ok(Output { success: true, ref text }) if text.is_empty()) {
         return Err(Error::Refused("working tree must be clean".to_owned()));
@@ -70,12 +75,13 @@ pub fn run(
             "the checked out branch must be the open pull request on its default base".to_owned(),
         ));
     }
+    preflight(git, link, parent, &old)?;
     let default = format!("origin/{}", pull.default_branch);
     let fetched = git.run(&["fetch", "origin", &pull.default_branch]);
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
-    let rebased = git.run(&["rebase", "--onto", &default, parent]);
+    let rebased = git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
         drop(git.run(&["rebase", "--abort"]));
         return Err(Error::Refused("rebase failed; branch restored".to_owned()));
@@ -93,6 +99,7 @@ fn verify_and_push(
     let new = required(git, &["rev-parse", "HEAD"])?;
     let range = git.run(&[
         "range-diff",
+        "--no-color",
         &format!("{parent}..{old}"),
         &format!("{default}..{new}"),
     ]);
@@ -111,6 +118,30 @@ fn verify_and_push(
     }
     println!("{new}");
     Ok(0)
+}
+
+/// Refuse before any mutation when `origin` is not the pull request's repository, or when
+/// the range holds a merge commit, whose changes `rebase` and `range-diff` would skip.
+fn preflight(git: &dyn Git, link: &PullLink, parent: &str, old: &str) -> Result<(), Error> {
+    let url = required(git, &["remote", "get-url", "origin"])?;
+    let path = url
+        .trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_ascii_lowercase();
+    let wanted = format!("{}/{}", link.owner, link.repo).to_ascii_lowercase();
+    if !(path.ends_with(&format!("/{wanted}")) || path.ends_with(&format!(":{wanted}"))) {
+        return Err(Error::Refused(format!(
+            "origin must be {}/{}; it is {url}",
+            link.owner, link.repo
+        )));
+    }
+    let merges = git.run(&["rev-list", "--merges", &format!("{parent}..{old}")]);
+    if !matches!(merges, Ok(Output { success: true, ref text }) if text.is_empty()) {
+        return Err(Error::Refused(
+            "the range holds a merge commit; restack it by hand".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 fn equal_pairs(output: &Output) -> bool {

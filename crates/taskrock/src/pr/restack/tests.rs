@@ -4,6 +4,7 @@ use crate::{gh::FakeGh, link::PullLink};
 
 use super::{Git, Output};
 
+mod guards;
 mod state;
 
 struct Script {
@@ -18,14 +19,10 @@ impl Script {
                 ("status --porcelain".into(), ok("")),
                 ("branch --show-current".into(), ok("feat/child")),
                 ("rev-parse HEAD".into(), ok("oldhead")),
+                ("remote get-url origin".into(), ok("git@github.com:o/r")),
+                ("rev-list --merges".into(), ok("")),
                 ("fetch origin main".into(), ok("")),
-                (
-                    "rebase --onto".into(),
-                    Output {
-                        success: rebase,
-                        text: String::new(),
-                    },
-                ),
+                ("rebase --no-update-refs --onto".into(), outcome(rebase)),
                 ("rev-parse HEAD".into(), ok("newhead")),
                 ("range-diff".into(), ok(range)),
                 ("status --porcelain".into(), ok("")),
@@ -33,6 +30,13 @@ impl Script {
             ]),
             calls: RefCell::new(Vec::new()),
         }
+    }
+}
+
+fn outcome(success: bool) -> Output {
+    Output {
+        success,
+        text: String::new(),
     }
 }
 
@@ -88,7 +92,7 @@ fn equal_pairs_push_with_lease() {
         .expect("fetch");
     let rebase = calls
         .iter()
-        .position(|call| call.starts_with("rebase --onto"))
+        .position(|call| call.starts_with("rebase --no-update-refs --onto"))
         .expect("rebase");
     assert!(fetch < rebase);
     assert!(calls.iter().any(|call| call == "push --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
