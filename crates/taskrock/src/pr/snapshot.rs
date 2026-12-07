@@ -85,6 +85,7 @@ pub struct QueueFact {
 pub enum BotStatus {
     Running,
     Completed,
+    Failed,
 }
 
 /// One review that a bot records for a commit.

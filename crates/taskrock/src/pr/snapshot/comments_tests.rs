@@ -62,10 +62,12 @@ fn comments_distinguish_any_findings_from_unresolved_findings() {
 }
 
 #[test]
-fn comments_read_a_status_that_is_not_completed_as_running() {
-    let found = read_with(&[comment("x[bot]", &state("failed", None))]);
-    assert_eq!(found.bot_states[0].code.status, BotStatus::Running);
-    assert_eq!(found.bot_states[0].security.status, BotStatus::Completed);
+fn comments_read_failed_and_unknown_statuses_as_terminal() {
+    for status in ["failed", "queued"] {
+        let found = read_with(&[comment("x[bot]", &state(status, None))]);
+        assert_eq!(found.bot_states[0].code.status, BotStatus::Failed);
+        assert_eq!(found.bot_states[0].security.status, BotStatus::Completed);
+    }
 }
 
 #[test]

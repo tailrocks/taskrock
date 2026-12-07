@@ -97,14 +97,14 @@ fn state(body: &str, login: &str, seen: Option<Timestamp>) -> Option<Result<BotS
     }))
 }
 
-/// A status other than `completed` is `Running`: an unknown status never satisfies a review.
+/// Only `completed` satisfies a review; failed or unrecognized terminal statuses are blockers.
 fn review(raw: Review) -> BotReview {
     BotReview {
         sha: raw.commit_sha.unwrap_or_default(),
-        status: if raw.status.as_deref() == Some("completed") {
-            BotStatus::Completed
-        } else {
-            BotStatus::Running
+        status: match raw.status.as_deref() {
+            Some("completed") => BotStatus::Completed,
+            Some("running" | "pending") | None => BotStatus::Running,
+            Some(_) => BotStatus::Failed,
         },
         findings: raw.has_unresolved_findings,
         has_any_findings: raw.has_any_findings,

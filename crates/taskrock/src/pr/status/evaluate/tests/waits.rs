@@ -1,7 +1,9 @@
 //! One test per wait code.
 
+use super::independent::{CODEX, old, state, with};
 use super::{State, check, codes, judge, ready};
-use crate::pr::snapshot::QueueEntry;
+use crate::config::{self, Required};
+use crate::pr::snapshot::{BotStatus, QueueEntry};
 
 #[test]
 fn evaluate_mergeability_pending_when_github_has_not_decided() {
@@ -91,4 +93,50 @@ fn evaluate_checks_pending_while_the_only_check_runs_and_no_required_check_is_re
     assert_eq!(codes(&verdict), ["checks_pending"]);
     assert_eq!(verdict.state, State::Waiting);
     assert_eq!(verdict.findings[0].items, ["Build"]);
+}
+
+#[test]
+fn evaluate_a_failed_exact_head_independent_review_blocks_when_required() {
+    let snapshot = with(state(
+        CODEX,
+        super::HEAD,
+        BotStatus::Failed,
+        None,
+        super::NOW,
+    ));
+    let mut config = config::default();
+    config.review.independent.required = Required::Count(1);
+    let verdict = super::evaluate(&snapshot, &config, &super::link());
+    assert_eq!(codes(&verdict), ["bot_review_failed"]);
+    assert_eq!(verdict.state, State::Blocked);
+    assert_eq!(
+        verdict.next,
+        "owner: inspect the failed Codex review and decide how to proceed"
+    );
+}
+
+#[test]
+fn evaluate_a_failed_exact_head_review_does_not_gate_when_unconfigured() {
+    let snapshot = with(state(
+        CODEX,
+        super::HEAD,
+        BotStatus::Failed,
+        None,
+        super::NOW,
+    ));
+    let mut config = config::default();
+    config.review.independent.reviewers.clear();
+    let verdict = super::evaluate(&snapshot, &config, &super::link());
+    assert_eq!(verdict.findings, []);
+    assert_eq!(verdict.state, State::Ready);
+}
+
+#[test]
+fn evaluate_a_failed_review_of_an_older_head_is_not_a_terminal_blocker() {
+    let old_head = old();
+    let snapshot = with(state(CODEX, &old_head, BotStatus::Failed, None, super::NOW));
+    let mut config = config::default();
+    config.review.independent.required = Required::Count(1);
+    let verdict = super::evaluate(&snapshot, &config, &super::link());
+    assert_eq!(codes(&verdict), ["bot_review_missing"]);
 }

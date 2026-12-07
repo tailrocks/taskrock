@@ -177,6 +177,15 @@ fn state_for_head<'a>(snapshot: &'a PullSnapshot, reviewer: &Reviewer) -> Option
         .max_by_key(|state| state.seen_at)
 }
 
+fn failed_on_head(snapshot: &PullSnapshot, reviewer: &Reviewer) -> bool {
+    state_for_head(snapshot, reviewer).is_some_and(|state| {
+        [&state.code, &state.security].iter().any(|review| {
+            review.sha.eq_ignore_ascii_case(&snapshot.head_sha)
+                && review.status == BotStatus::Failed
+        })
+    })
+}
+
 /// The reviews of every configured reviewer for the head, in the order of the config.
 pub(crate) fn head_reviews<'a>(
     snapshot: &PullSnapshot,
@@ -231,6 +240,17 @@ pub(super) fn judge(
                     reviewer.login
                 ),
                 "human: investigate the review records before merging",
+            ));
+            continue;
+        }
+        if failed_on_head(snapshot, reviewer) {
+            out.push(Finding::new(
+                Code::BotReviewFailed,
+                format!(
+                    "{} reported a terminal review status for the current head.",
+                    reviewer.login
+                ),
+                "owner: inspect the failed Codex review and decide how to proceed",
             ));
             continue;
         }
