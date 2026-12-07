@@ -92,6 +92,10 @@ pub fn project_items(gh: &dyn Gh, project: &ProjectLink) -> Result<Vec<Item>, Er
 /// `Error::Json("projectItems exceeds 10 pages")` instead of judging a partial list.
 const MAX_PROJECT_PAGES: usize = 10;
 
+fn pages_exhausted() -> Error {
+    Error::Json(format!("projectItems exceeds {MAX_PROJECT_PAGES} pages"))
+}
+
 /// The project that holds an issue.
 ///
 /// # Errors
@@ -143,9 +147,7 @@ pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> 
         after = Some(cursor);
     }
     if !complete {
-        return Err(Error::Json(format!(
-            "projectItems exceeds {MAX_PROJECT_PAGES} pages"
-        )));
+        return Err(pages_exhausted());
     }
     let mut delivery = Vec::new();
     for node in &nodes {
