@@ -5,15 +5,22 @@ use std::cell::RefCell;
 
 use crate::gh::FakeGh;
 
-use super::{Script, gh, link, ok};
+use super::support::{Script, gh, link, ok};
 
 fn bare(replies: Vec<(&str, super::Output)>) -> Script {
     let mut all = vec![
         ("status --porcelain", ok("")),
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
+        ("remote get-url --push origin", ok("https://github.com/o/r")),
     ];
-    all.extend(replies);
+    for (pattern, output) in replies {
+        if let Some((_, existing)) = all.iter_mut().find(|(key, _)| *key == pattern) {
+            *existing = output;
+        } else {
+            all.push((pattern, output));
+        }
+    }
     Script {
         replies: RefCell::new(all.into_iter().map(|(p, o)| (p.to_owned(), o)).collect()),
         calls: RefCell::new(Vec::new()),
@@ -46,14 +53,84 @@ fn foreign_origin_refuses_before_fetch() {
         "remote get-url origin",
         ok("git@github.com:fork/r.git"),
     )]);
-    assert!(super::super::run(&gh(), &link(), Some("parent"), &git).is_err());
+    let error =
+        super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("foreign origin");
+    assert!(error.to_string().contains("origin and push URL"), "{error}");
     assert!(!mutated(&git));
+}
+
+#[test]
+fn same_repository_path_on_foreign_host_refuses_before_fetch() {
+    let git = bare(vec![(
+        "remote get-url origin",
+        ok("https://evil.example/o/r"),
+    )]);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("foreign host");
+    assert!(error.to_string().contains("origin and push URL"), "{error}");
+    assert!(!mutated(&git));
+}
+
+#[test]
+fn foreign_push_url_refuses_before_fetch() {
+    let git = bare(vec![
+        ("remote get-url origin", ok("git@github.com:o/r.git")),
+        (
+            "remote get-url --push origin",
+            ok("git@evil.example:o/r.git"),
+        ),
+    ]);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("foreign push");
+    assert!(error.to_string().contains("origin and push URL"), "{error}");
+    assert!(!mutated(&git));
+}
+
+#[test]
+fn ignored_path_changed_by_target_refuses_before_rebase() {
+    let git = super::support::Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call == "ls-files --others --ignored")
+        .expect("ignored reply")
+        .1
+        .text = "cache/item\n".into();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call == "diff --name-only oldhead origin/main")
+        .expect("diff reply")
+        .1
+        .text = "cache/item\n".into();
+    drop(replies);
+    let error =
+        super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("ignored collision");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+    let calls = git.calls.borrow();
+    assert!(calls.iter().any(|call| call == "fetch origin main"));
+    assert!(!calls.iter().any(|call| call.starts_with("rebase ")));
+    assert!(!calls.iter().any(|call| call.starts_with("reset ")));
+}
+
+#[test]
+fn branch_or_head_mismatch_refuses_before_mutation() {
+    for (pattern, text) in [
+        ("branch --show-current", "feat/other"),
+        ("rev-parse HEAD", "wronghead"),
+    ] {
+        let git = bare(vec![(pattern, ok(text))]);
+        let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("mismatch");
+        assert!(error.to_string().contains("checked out branch"), "{error}");
+        assert!(!mutated(&git));
+    }
 }
 
 #[test]
 fn merge_commit_in_range_refuses_before_rebase() {
     let git = bare(vec![
         ("remote get-url origin", ok("git@github.com:o/r.git")),
+        ("remote get-url --push origin", ok("git@github.com:o/r.git")),
         ("rev-list --merges", ok("mergecommit")),
     ]);
     assert!(super::super::run(&gh(), &link(), Some("parent"), &git).is_err());
@@ -62,7 +139,7 @@ fn merge_commit_in_range_refuses_before_rebase() {
 
 #[test]
 fn rebase_and_range_diff_ignore_user_ref_and_color_settings() {
-    let git = super::Script::new("1: a = 1: b same", true);
+    let git = Script::new("1: a = 1: b same", true);
     super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack");
     let calls = git.calls.borrow();
     assert!(

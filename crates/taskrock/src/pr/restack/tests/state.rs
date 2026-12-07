@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use crate::gh::FakeGh;
 
-use super::{Script, link};
+use super::support::{Script, link};
 
 fn refused(fixture: &str) {
     let gh = FakeGh::new().ok("pulls/5", fixture);

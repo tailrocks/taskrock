@@ -81,10 +81,15 @@ pub fn run(
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
+    refuse_ignored_collisions(git, &old, &default)?;
     let rebased = git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
-        drop(git.run(&["rebase", "--abort"]));
-        return Err(Error::Refused("rebase failed; branch restored".to_owned()));
+        return Err(match git.run(&["rebase", "--abort"]) {
+            Ok(out) if out.success => Error::Refused("rebase failed; branch restored".to_owned()),
+            _ => Error::Refused(
+                "rebase failed; abort failed and repository is left mid-rebase".to_owned(),
+            ),
+        });
     }
     verify_and_push(git, parent, &default, &old, &branch)
 }
@@ -104,17 +109,23 @@ fn verify_and_push(
         &format!("{default}..{new}"),
     ]);
     if !range.is_ok_and(|out| equal_pairs(&out)) {
-        restore_if_clean(git, old);
-        return Err(Error::Refused(
-            "range-diff found changed commits; branch restored".to_owned(),
-        ));
+        let restored = restore_if_clean(git, old);
+        return Err(Error::Refused(if restored {
+            "range-diff found changed commits; branch restored".to_owned()
+        } else {
+            format!("range-diff found changed commits; branch was NOT restored to {old}")
+        }));
     }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
     let pushed = git.run(&["push", &lease, "origin", &refspec]);
     if !successful(&pushed) {
-        restore_if_clean(git, old);
-        return Err(Error::Refused("push failed; branch restored".to_owned()));
+        let restored = restore_if_clean(git, old);
+        return Err(Error::Refused(if restored {
+            "push failed; branch restored".to_owned()
+        } else {
+            format!("push failed; branch was NOT restored to {old}")
+        }));
     }
     println!("{new}");
     Ok(0)
@@ -124,14 +135,10 @@ fn verify_and_push(
 /// the range holds a merge commit, whose changes `rebase` and `range-diff` would skip.
 fn preflight(git: &dyn Git, link: &PullLink, parent: &str, old: &str) -> Result<(), Error> {
     let url = required(git, &["remote", "get-url", "origin"])?;
-    let path = url
-        .trim_end_matches('/')
-        .trim_end_matches(".git")
-        .to_ascii_lowercase();
-    let wanted = format!("{}/{}", link.owner, link.repo).to_ascii_lowercase();
-    if !(path.ends_with(&format!("/{wanted}")) || path.ends_with(&format!(":{wanted}"))) {
+    let push_url = required(git, &["remote", "get-url", "--push", "origin"])?;
+    if !repository_url(&url, link) || !repository_url(&push_url, link) {
         return Err(Error::Refused(format!(
-            "origin must be {}/{}; it is {url}",
+            "origin and push URL must be {}/{}; they are {url} and {push_url}",
             link.owner, link.repo
         )));
     }
@@ -139,6 +146,46 @@ fn preflight(git: &dyn Git, link: &PullLink, parent: &str, old: &str) -> Result<
     if !matches!(merges, Ok(Output { success: true, ref text }) if text.is_empty()) {
         return Err(Error::Refused(
             "the range holds a merge commit; restack it by hand".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn repository_url(url: &str, link: &PullLink) -> bool {
+    let url = url
+        .trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_ascii_lowercase();
+    let wanted = format!("{}/{}", link.owner, link.repo).to_ascii_lowercase();
+    [
+        format!("https://github.com/{wanted}"),
+        format!("git@github.com:{wanted}"),
+        format!("ssh://git@github.com/{wanted}"),
+    ]
+    .iter()
+    .any(|form| form == &url)
+}
+
+fn refuse_ignored_collisions(git: &dyn Git, old: &str, default: &str) -> Result<(), Error> {
+    let ignored = output(
+        git,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ],
+    )?;
+    let changed = output(git, &["diff", "--name-only", old, default])?;
+    let entries: Vec<_> = ignored.lines().collect();
+    if changed.lines().any(|path| {
+        entries
+            .iter()
+            .any(|entry| path == *entry || (entry.ends_with('/') && path.starts_with(*entry)))
+    }) {
+        return Err(Error::Refused(
+            "ignored files collide with paths changed by the target branch".to_owned(),
         ));
     }
     Ok(())
@@ -171,11 +218,22 @@ fn required(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
     }
 }
 
-fn restore_if_clean(git: &dyn Git, old: &str) {
-    if matches!(git.run(&["status", "--porcelain"]), Ok(Output { success: true, ref text }) if text.is_empty())
-    {
-        drop(git.run(&["reset", "--hard", old]));
+fn output(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
+    match git.run(args) {
+        Ok(result) if result.success => Ok(result.text),
+        Ok(_) => Err(Error::Refused(format!("git {} failed", args.join(" ")))),
+        Err(error) => Err(Error::Refused(error)),
     }
+}
+
+fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
+    // Ignored files such as build output are kept: the reset is refused only when one of
+    // them sits on a path that differs between the rebased head and the old head.
+    let clean = matches!(git.run(&["status", "--porcelain"]), Ok(Output { success: true, ref text }) if text.is_empty());
+    if !clean || refuse_ignored_collisions(git, "HEAD", old).is_err() {
+        return false;
+    }
+    matches!(git.run(&["reset", "--hard", old]), Ok(out) if out.success)
 }
 
 #[cfg(test)]

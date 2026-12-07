@@ -1,82 +1,11 @@
 use std::cell::RefCell;
 
-use crate::{gh::FakeGh, link::PullLink};
-
-use super::{Git, Output};
+use self::support::{Script, gh, link, ok};
+use super::Output;
 
 mod guards;
 mod state;
-
-struct Script {
-    replies: RefCell<Vec<(String, Output)>>,
-    calls: RefCell<Vec<String>>,
-}
-
-impl Script {
-    fn new(range: &str, rebase: bool) -> Self {
-        Self {
-            replies: RefCell::new(vec![
-                ("status --porcelain".into(), ok("")),
-                ("branch --show-current".into(), ok("feat/child")),
-                ("rev-parse HEAD".into(), ok("oldhead")),
-                ("remote get-url origin".into(), ok("git@github.com:o/r")),
-                ("rev-list --merges".into(), ok("")),
-                ("fetch origin main".into(), ok("")),
-                ("rebase --no-update-refs --onto".into(), outcome(rebase)),
-                ("rev-parse HEAD".into(), ok("newhead")),
-                ("range-diff".into(), ok(range)),
-                ("status --porcelain".into(), ok("")),
-                ("push".into(), ok("")),
-            ]),
-            calls: RefCell::new(Vec::new()),
-        }
-    }
-}
-
-fn outcome(success: bool) -> Output {
-    Output {
-        success,
-        text: String::new(),
-    }
-}
-
-fn ok(text: &str) -> Output {
-    Output {
-        success: true,
-        text: text.into(),
-    }
-}
-
-impl Git for Script {
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let call = args.join(" ");
-        self.calls.borrow_mut().push(call.clone());
-        if call == "reset --hard oldhead" || call == "rebase --abort" {
-            return Ok(ok(""));
-        }
-        let mut replies = self.replies.borrow_mut();
-        let at = replies
-            .iter()
-            .position(|(pattern, _)| call.starts_with(pattern))
-            .ok_or(call)?;
-        Ok(replies.remove(at).1)
-    }
-}
-
-fn gh() -> FakeGh {
-    FakeGh::new().ok(
-        "pulls/5",
-        include_str!("../../../fixtures/pull-restack-open.json"),
-    )
-}
-
-fn link() -> PullLink {
-    PullLink {
-        owner: "o".into(),
-        repo: "r".into(),
-        number: 5,
-    }
-}
+mod support;
 
 #[test]
 fn equal_pairs_push_with_lease() {
@@ -146,5 +75,74 @@ fn subject_containing_pair_marker_does_not_accept_changed_pair() {
             .borrow()
             .iter()
             .any(|call| call.starts_with("push "))
+    );
+}
+
+#[test]
+fn unmatched_range_pair_restores_and_never_pushes() {
+    let git = Script::new("1: a < -: -------", true);
+    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("unmatched pair");
+    assert!(error.to_string().contains("branch restored"), "{error}");
+    let calls = git.calls.borrow();
+    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+}
+
+#[test]
+fn failed_abort_reports_mid_rebase() {
+    let git = Script::new("", false);
+    let mut replies = git.replies.borrow_mut();
+    let abort = replies
+        .iter_mut()
+        .find(|(call, _)| call == "rebase --abort")
+        .expect("abort reply");
+    abort.1.success = false;
+    drop(replies);
+    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("rebase failure");
+    assert!(error.to_string().contains("abort failed"), "{error}");
+    assert!(error.to_string().contains("mid-rebase"), "{error}");
+}
+
+#[test]
+fn dirty_tree_after_verification_failure_is_not_reset() {
+    let git = Script::new("1: a ! 1: b changed", true);
+    git.replies
+        .borrow_mut()
+        .iter_mut()
+        .filter(|(call, _)| call == "status --porcelain")
+        .nth(1)
+        .expect("status")
+        .1
+        .text = " M file".into();
+    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("changed range");
+    assert!(
+        error.to_string().contains("NOT restored to oldhead"),
+        "{error}"
+    );
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("reset "))
+    );
+}
+
+#[test]
+fn rollback_keeps_an_ignored_file_on_a_changed_path() {
+    let git = Script::new("1: a ! 1: b changed", true);
+    git.replies
+        .borrow_mut()
+        .iter_mut()
+        .find(|(call, _)| call == "diff --name-only HEAD oldhead")
+        .expect("diff")
+        .1
+        .text = "target/out.txt".into();
+    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("changed range");
+    assert!(error.to_string().contains("NOT restored"), "{error}");
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("reset "))
     );
 }
