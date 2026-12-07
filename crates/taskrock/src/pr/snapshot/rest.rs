@@ -128,7 +128,7 @@ struct State {
 #[derive(Deserialize)]
 struct Review {
     commit_sha: String,
-    status: String,
+    status: Option<String>,
 }
 
 fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
@@ -335,11 +335,19 @@ fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
     let json = after.split_once(" -->").map_or(after, |(json, _)| json);
     let state: Result<State, Error> =
         serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
-    Some(state.map(|state| CodexFact {
-        code_sha: state.code_review.commit_sha,
-        code_status: state.code_review.status,
-        security_sha: state.security_review.commit_sha,
-        security_status: state.security_review.status,
+    Some(state.map(|state| {
+        CodexFact {
+            code_sha: state.code_review.commit_sha,
+            code_status: state
+                .code_review
+                .status
+                .unwrap_or_else(|| "pending".to_owned()),
+            security_sha: state.security_review.commit_sha,
+            security_status: state
+                .security_review
+                .status
+                .unwrap_or_else(|| "pending".to_owned()),
+        }
     }))
 }
 
