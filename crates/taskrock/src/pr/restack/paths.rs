@@ -56,6 +56,12 @@ pub(super) fn refuse_ignored_collisions(
     root: &Path,
     changed: &[u8],
 ) -> Result<(), Error> {
+    let paths = nul_entries(changed);
+    if paths.iter().any(|path| invalid_path(path)) {
+        return Err(Error::Refused(
+            "invalid path changed by the target branch".to_owned(),
+        ));
+    }
     let ignored = command_bytes(
         git,
         &[
@@ -70,10 +76,8 @@ pub(super) fn refuse_ignored_collisions(
     let tracked = command_bytes(git, &["ls-files", "-z"])?;
     let ignored = nul_entries(&ignored);
     let tracked = nul_entries(&tracked);
-    let paths = nul_entries(changed);
     if paths.iter().any(|path| {
-        invalid_path(path)
-            || parent_is_symlink(root, path)
+        parent_is_symlink(root, path)
             || ignored_collision(path, &ignored)
             || metadata_collision(root, path, &tracked)
     }) {

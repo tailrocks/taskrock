@@ -113,7 +113,9 @@ fn unsafe_changed_path_components_are_refused_before_rebase() {
         let error = super::super::run(&gh(), &link(), Some("parent"), &git)
             .expect_err("unsafe changed path");
         assert!(
-            error.to_string().contains("ignored files collide"),
+            error
+                .to_string()
+                .contains("invalid path changed by the target branch"),
             "{error}"
         );
         assert!(

@@ -19,7 +19,9 @@ fn reserved_windows_names_refuse_before_rebase() {
         let error = super::super::run(&gh(), &link(), Some("parent"), &git)
             .expect_err("reserved component");
         assert!(
-            error.to_string().contains("ignored files collide"),
+            error
+                .to_string()
+                .contains("invalid path changed by the target branch"),
             "{error}"
         );
         let calls = git.calls.borrow();

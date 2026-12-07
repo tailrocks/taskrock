@@ -116,7 +116,7 @@ fn reserved_symlink_parent_refuses_as_invalid_path() {
     assert!(
         error
             .to_string()
-            .contains("ignored files collide with paths changed by the target branch"),
+            .contains("invalid path changed by the target branch"),
         "{error}"
     );
 }
