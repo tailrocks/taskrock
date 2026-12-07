@@ -16,6 +16,9 @@ pub enum Error {
     /// GitHub answered a GraphQL call with an `errors` array. Nothing failed on the way.
     #[error("GitHub GraphQL error: {message}")]
     GraphQl { message: String },
+    /// GitHub's request budget is exhausted until `reset`.
+    #[error("GitHub {resource} rate limit exceeded; resets at {reset}")]
+    RateLimit { resource: String, reset: String },
     /// GitHub sent output that is not JSON.
     #[error("GitHub sent JSON that taskrock cannot read: {0}")]
     Json(String),
@@ -54,6 +57,7 @@ impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Refused(_) => 3,
+            Self::RateLimit { .. } => 4,
             _ => 1,
         }
     }

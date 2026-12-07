@@ -106,7 +106,7 @@ fn set_status_sends_patch_with_field_and_option() {
     assert_eq!(
         gh.calls(),
         [(
-            "api -X PATCH orgs/tailrocks/projectsV2/3/items/314 --input -".to_owned(),
+            "api -X PATCH orgs/tailrocks/projectsV2/3/items/314 --input - --include".to_owned(),
             Some(r#"{"fields":[{"id":7,"value":"t"}]}"#.to_owned()),
         )]
     );

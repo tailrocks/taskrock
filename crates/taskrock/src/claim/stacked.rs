@@ -88,7 +88,7 @@ fn post_comment(gh: &dyn Gh, issue: &IssueLink, stack: &Stack) -> Result<u64, Er
 
 fn delete_comment(gh: &dyn Gh, issue: &IssueLink, id: u64) {
     let path = format!("repos/{}/{}/issues/comments/{id}", issue.owner, issue.repo);
-    match gh.run(&["api", "-X", "DELETE", &path], None) {
+    match gh.run_once(&["api", "-X", "DELETE", &path], None) {
         Ok(_) | Err(_) => {}
     }
 }

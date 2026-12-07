@@ -1,5 +1,7 @@
 //! Tests for the ready rule.
 
+mod rate_limit;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Report, claimed, report, scope};

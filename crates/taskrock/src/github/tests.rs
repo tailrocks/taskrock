@@ -1,5 +1,7 @@
 //! Tests of the GitHub helpers.
 
+mod rate_limit;
+
 use serde_json::json;
 
 use crate::error::Error;
@@ -40,7 +42,7 @@ fn send_passes_body_as_input() {
     assert_eq!(
         gh.calls(),
         [(
-            "api -X POST path --input -".to_owned(),
+            "api -X POST path --input - --include".to_owned(),
             Some(body.to_string())
         )]
     );
