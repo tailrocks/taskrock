@@ -33,7 +33,7 @@ pub fn get_raw(gh: &dyn Gh, args: &[&str]) -> Result<String, Error> {
     rest_text(gh, &args, None, "core")
 }
 
-/// `gh api --paginate --slurp --include <path>`. GitHub returns one array per page.
+/// `gh api --paginate --slurp <path>`. GitHub returns one array per page.
 /// This returns the items of all pages as one list.
 ///
 /// # Errors
@@ -41,12 +41,7 @@ pub fn get_raw(gh: &dyn Gh, args: &[&str]) -> Result<String, Error> {
 /// Returns [`Error::Gh`] when `gh` fails, [`Error::RateLimit`] when GitHub's budget is exhausted,
 /// and [`Error::Json`] when the output is not JSON.
 pub fn get_all(gh: &dyn Gh, path: &str) -> Result<Vec<serde_json::Value>, Error> {
-    let stdout = rest_text(
-        gh,
-        &["api", "--paginate", "--slurp", path, "--include"],
-        None,
-        "core",
-    )?;
+    let stdout = rest_text(gh, &["api", "--paginate", "--slurp", path], None, "core")?;
     let pages: Vec<Vec<serde_json::Value>> =
         serde_json::from_str(&stdout).map_err(|error| Error::Json(error.to_string()))?;
     Ok(pages.into_iter().flatten().collect())

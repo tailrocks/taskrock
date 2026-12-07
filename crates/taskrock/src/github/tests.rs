@@ -34,6 +34,19 @@ fn get_all_joins_pages() {
 }
 
 #[test]
+fn get_all_joins_pages_without_including_headers() {
+    let gh = FakeGh::new().ok("api", "[[1,2],[3]]");
+    assert_eq!(
+        get_all(&gh, "path").expect("pages"),
+        [json!(1), json!(2), json!(3)]
+    );
+    assert_eq!(
+        gh.calls(),
+        [("api --paginate --slurp path".to_owned(), None)]
+    );
+}
+
+#[test]
 fn send_passes_body_as_input() {
     let gh = FakeGh::new().ok("api", r#"{"ok":true}"#);
     let body = json!({"a": 1});
