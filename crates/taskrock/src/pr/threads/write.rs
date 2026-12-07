@@ -26,7 +26,11 @@ pub(super) fn settle(
     text: &str,
 ) -> Result<(), Error> {
     let marker = marker(thread);
-    if !thread.bodies.iter().any(|body| body.contains(&marker)) {
+    if !thread
+        .bodies
+        .iter()
+        .any(|body| body.lines().any(|line| line == marker))
+    {
         reply(gh, link, thread, &format!("{text}\n\n{marker}"))?;
     }
     resolve(gh, thread)

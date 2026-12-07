@@ -60,6 +60,37 @@ fn threads_rerun_with_the_marker_only_resolves() {
 }
 
 #[test]
+fn threads_a_quoted_marker_does_not_count_as_a_prior_reply() {
+    let quoted = thread(
+        "A",
+        1,
+        ("review-bot[bot]", "Bot"),
+        &[
+            P3,
+            "This report mentions <!-- taskrock:A --> as an example.",
+        ],
+        false,
+    );
+    let gh = reads(&[quoted])
+        .ok("pulls/5/comments/1/replies", "{}")
+        .ok("graphql", &resolved())
+        .ok("pulls/5", &super::pull("open", HEAD));
+    assert_eq!(
+        run(&gh, &link(), &Action::Defer, false).expect("runs"),
+        EXIT_DONE
+    );
+    assert_eq!(
+        writes(&gh),
+        [
+            format!(
+                "reply repos/tailrocks/taskrock/pulls/5/comments/1/replies {REPLY}\n\n<!-- taskrock:A -->"
+            ),
+            "resolve A".to_owned(),
+        ]
+    );
+}
+
+#[test]
 fn threads_a_moved_head_or_a_closed_pull_refuses_before_any_write() {
     for fresh in [
         super::pull("open", &"f".repeat(40)),
