@@ -1,7 +1,9 @@
 //! The six REST reads of a snapshot.
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::de::Visitor;
+use serde::{Deserialize, Deserializer};
+use std::fmt;
 
 use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
@@ -128,7 +130,46 @@ struct State {
 #[derive(Deserialize)]
 struct Review {
     commit_sha: String,
-    status: Option<String>,
+    #[serde(default)]
+    status: ReviewStatus,
+}
+
+#[derive(Default)]
+enum ReviewStatus {
+    #[default]
+    Missing,
+    Null,
+    Value(String),
+}
+
+impl<'de> Deserialize<'de> for ReviewStatus {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_option(ReviewStatusVisitor)
+    }
+}
+
+struct ReviewStatusVisitor;
+
+impl<'de> Visitor<'de> for ReviewStatusVisitor {
+    type Value = ReviewStatus;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a string or null review status")
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(ReviewStatus::Null)
+    }
+
+    fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        String::deserialize(deserializer).map(ReviewStatus::Value)
+    }
 }
 
 fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
@@ -335,20 +376,26 @@ fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
     let json = after.split_once(" -->").map_or(after, |(json, _)| json);
     let state: Result<State, Error> =
         serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
-    Some(state.map(|state| {
-        CodexFact {
-            code_sha: state.code_review.commit_sha,
-            code_status: state
-                .code_review
-                .status
-                .unwrap_or_else(|| "pending".to_owned()),
-            security_sha: state.security_review.commit_sha,
-            security_status: state
-                .security_review
-                .status
-                .unwrap_or_else(|| "pending".to_owned()),
+    Some(state.and_then(|state| {
+        if matches!(state.code_review.status, ReviewStatus::Missing)
+            || matches!(state.security_review.status, ReviewStatus::Missing)
+        {
+            return Err(Error::Json("Codex review status is missing".to_owned()));
         }
+        Ok(CodexFact {
+            code_sha: state.code_review.commit_sha,
+            code_status: review_status(state.code_review.status),
+            security_sha: state.security_review.commit_sha,
+            security_status: review_status(state.security_review.status),
+        })
     }))
+}
+
+fn review_status(status: ReviewStatus) -> String {
+    match status {
+        ReviewStatus::Null | ReviewStatus::Missing => "pending".to_owned(),
+        ReviewStatus::Value(status) => status,
+    }
 }
 
 /// The verdict of a review body that has a line starting with `Reviewer:` and whose last

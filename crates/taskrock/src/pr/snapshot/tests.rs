@@ -134,6 +134,25 @@ fn snapshot_a_null_codex_review_status_is_pending() {
 }
 
 #[test]
+fn snapshot_a_missing_codex_review_status_is_a_problem() {
+    let mut case = Case::recorded(2932);
+    case.comments = case
+        .comments
+        .replacen(r#",\"status\":\"completed\""#, "", 1);
+    let snapshot = snapshot(&case);
+    assert!(
+        snapshot.codex.is_none()
+            && snapshot
+                .problems
+                .iter()
+                .any(|problem| problem.contains("Codex")),
+        "codex: {:?}, problems: {:?}",
+        snapshot.codex,
+        snapshot.problems
+    );
+}
+
+#[test]
 fn snapshot_reads_the_place_in_the_merge_queue() {
     let snapshot = snapshot(&Case::recorded(3084));
     assert_eq!(snapshot.state, PullState::Open);
