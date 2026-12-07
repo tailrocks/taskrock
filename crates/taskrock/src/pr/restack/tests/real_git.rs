@@ -92,7 +92,7 @@ fn nul_delimited_non_ascii_ignored_directory_collides() {
     assert!(git(&path, &["checkout", "-q", &base]));
     fs::create_dir_all(path.join("ignored-é")).expect("restore ignored directory");
     fs::write(path.join("ignored-é/local.txt"), "local").expect("ignored local file");
-    let result = super::super::refuse_ignored_collisions(&repo, &base, "target");
+    let result = super::super::refuse_ignored_collisions(&repo, &base, &base, "target");
     let error = result.expect_err("ignored directory collision should be refused");
     assert!(
         error.to_string().contains("ignored files collide"),
@@ -107,4 +107,78 @@ fn real_git_keeps_raw_output() {
         return;
     };
     assert!(output.text.ends_with('\n'), "{:?}", output.text);
+}
+
+#[test]
+fn union_merge_attribute_cannot_hide_changed_patch_from_verification() {
+    let folder = Scratch::new("restack-union").expect("create repository directory");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    assert!(git(&path, &["init", "-q"]));
+    assert!(git(&path, &["config", "user.email", "test@example.com"]));
+    assert!(git(&path, &["config", "user.name", "Test"]));
+    fs::write(path.join(".gitattributes"), "payload -diff merge=union\n").expect("attributes");
+    fs::write(path.join("payload"), "base\n").expect("payload");
+    assert!(git(&path, &["add", ".gitattributes", "payload"]));
+    assert!(git(&path, &["commit", "-qm", "base"]));
+    let base = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "target"]));
+    fs::write(path.join("payload"), "base\ntarget\n").expect("target payload");
+    assert!(git(&path, &["commit", "-qam", "target"]));
+    let target = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "old", &base]));
+    fs::write(path.join("payload"), "base\nold\n").expect("old payload");
+    assert!(git(&path, &["commit", "-qam", "old"]));
+    let old = rev(&repo, "HEAD");
+    assert!(git(&path, &["rebase", "--onto", &target, &base]));
+    let new = rev(&repo, "HEAD");
+    let range = repo
+        .run(&[
+            "range-diff",
+            "--no-color",
+            &format!("{base}..{old}"),
+            &format!("{target}..{new}"),
+        ])
+        .expect("range diff");
+    assert!(super::super::equal_pairs(&range), "{}", range.text);
+    assert!(!super::super::same_commit_patches(
+        &repo, &base, &old, &target, &new
+    ));
+}
+
+#[test]
+fn an_unchanged_rebase_passes_patch_verification() {
+    let folder = Scratch::new("restack-same").expect("create repository directory");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    assert!(git(&path, &["init", "-q"]));
+    assert!(git(&path, &["config", "user.email", "test@example.com"]));
+    assert!(git(&path, &["config", "user.name", "Test"]));
+    fs::write(path.join("file"), "base\n").expect("file");
+    assert!(git(&path, &["add", "file"]));
+    assert!(git(&path, &["commit", "-qm", "base"]));
+    let base = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "target"]));
+    fs::write(path.join("other"), "upstream\n").expect("other");
+    assert!(git(&path, &["add", "other"]));
+    assert!(git(&path, &["commit", "-qm", "target"]));
+    let target = rev(&repo, "HEAD");
+    assert!(git(&path, &["checkout", "-qb", "old", &base]));
+    fs::write(path.join("file"), "base\nchild\n").expect("child");
+    assert!(git(&path, &["commit", "-qam", "child"]));
+    let old = rev(&repo, "HEAD");
+    assert!(git(&path, &["rebase", "--onto", &target, &base]));
+    let new = rev(&repo, "HEAD");
+    assert_ne!(old, new);
+    assert!(super::super::same_commit_patches(
+        &repo, &base, &old, &target, &new
+    ));
+}
+
+fn rev(repo: &Repo, name: &str) -> String {
+    repo.run(&["rev-parse", name])
+        .expect("revision")
+        .text
+        .trim()
+        .to_owned()
 }

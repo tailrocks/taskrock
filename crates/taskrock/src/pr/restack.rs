@@ -82,7 +82,7 @@ pub fn run(
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
-    refuse_ignored_collisions(git, &old, &default)?;
+    refuse_ignored_collisions(git, parent, &old, &default)?;
     let rebased = git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
         return Err(match git.run(&["rebase", "--abort"]) {
@@ -108,18 +108,26 @@ fn verify_and_push(
         &format!("{default}..{new}"),
     ]);
     if !range.is_ok_and(|out| equal_pairs(&out)) {
-        let restored = restore_if_clean(git, old);
+        let restored = restore_if_clean(git, old, parent);
         return Err(Error::Refused(if restored {
             "range-diff found changed commits; branch restored".to_owned()
         } else {
             format!("range-diff found changed commits; branch was NOT restored to {old}")
         }));
     }
+    if !same_commit_patches(git, parent, old, default, &new) {
+        let restored = restore_if_clean(git, old, parent);
+        return Err(Error::Refused(if restored {
+            "commit patches changed; branch restored".to_owned()
+        } else {
+            format!("commit patches changed; branch was NOT restored to {old}")
+        }));
+    }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
     let pushed = git.run(&["push", &lease, "origin", &refspec]);
     if !successful(&pushed) {
-        let restored = restore_if_clean(git, old);
+        let restored = restore_if_clean(git, old, parent);
         return Err(Error::Refused(if restored {
             "push failed; branch restored".to_owned()
         } else {
@@ -169,7 +177,12 @@ fn repository_url(url: &str, link: &PullLink) -> bool {
     .any(|form| form == &url)
 }
 
-fn refuse_ignored_collisions(git: &dyn Git, old: &str, default: &str) -> Result<(), Error> {
+fn refuse_ignored_collisions(
+    git: &dyn Git,
+    parent: &str,
+    old: &str,
+    default: &str,
+) -> Result<(), Error> {
     let ignored = output(
         git,
         &[
@@ -181,7 +194,7 @@ fn refuse_ignored_collisions(git: &dyn Git, old: &str, default: &str) -> Result<
             "--directory",
         ],
     )?;
-    let changed = output(git, &["diff", "-z", "--name-only", old, default])?;
+    let changed = changed_paths(git, parent, old, default)?;
     let entries: Vec<_> = ignored
         .split('\0')
         .filter(|entry| !entry.is_empty())
@@ -190,9 +203,13 @@ fn refuse_ignored_collisions(git: &dyn Git, old: &str, default: &str) -> Result<
         .split('\0')
         .filter(|path| !path.is_empty())
         .any(|path| {
-            entries
-                .iter()
-                .any(|entry| path == *entry || (entry.ends_with('/') && path.starts_with(*entry)))
+            entries.iter().any(|entry| {
+                path == *entry
+                    || (entry.ends_with('/') && path.starts_with(*entry))
+                    || path
+                        .strip_prefix(entry)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
         })
     {
         return Err(Error::Refused(
@@ -200,6 +217,69 @@ fn refuse_ignored_collisions(git: &dyn Git, old: &str, default: &str) -> Result<
         ));
     }
     Ok(())
+}
+
+fn changed_paths(git: &dyn Git, parent: &str, old: &str, other: &str) -> Result<String, Error> {
+    let endpoint = output(git, &["diff", "-z", "--name-only", old, other])?;
+    let range = format!("{parent}..{old}");
+    let commits = output(
+        git,
+        &[
+            "log",
+            "-z",
+            "--name-only",
+            "--format=",
+            "--no-renames",
+            &range,
+        ],
+    )?;
+    Ok(format!("{endpoint}{commits}"))
+}
+
+fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, new: &str) -> bool {
+    let old_range = format!("{parent}..{old}");
+    let new_range = format!("{default}..{new}");
+    let (Ok(old_commits), Ok(new_commits)) = (
+        output(git, &["rev-list", "--reverse", &old_range]),
+        output(git, &["rev-list", "--reverse", &new_range]),
+    ) else {
+        return false;
+    };
+    let old_commits: Vec<_> = old_commits.lines().collect();
+    let new_commits: Vec<_> = new_commits.lines().collect();
+    old_commits.len() == new_commits.len()
+        && old_commits.iter().zip(new_commits).all(|(old, new)| {
+            let old_patch = patch(git, old);
+            let new_patch = patch(git, new);
+            matches!((old_patch, new_patch), (Some(a), Some(b)) if a == b)
+        })
+}
+
+fn patch(git: &dyn Git, commit: &str) -> Option<String> {
+    let result = git
+        .run(&[
+            "diff-tree",
+            "--no-commit-id",
+            "-p",
+            "--binary",
+            "--no-textconv",
+            "--no-ext-diff",
+            "--full-index",
+            "-U0",
+            commit,
+        ])
+        .ok()?;
+    if !result.success {
+        return None;
+    }
+    Some(
+        result
+            .text
+            .lines()
+            .filter(|line| !line.starts_with("index ") && !line.starts_with("@@"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 fn equal_pairs(output: &Output) -> bool {
@@ -239,11 +319,11 @@ fn output(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
     }
 }
 
-fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
+fn restore_if_clean(git: &dyn Git, old: &str, parent: &str) -> bool {
     // Ignored files such as build output are kept: the reset is refused only when one of
     // them sits on a path that differs between the rebased head and the old head.
     let clean = matches!(git.run(&["status", "--porcelain"]), Ok(Output { success: true, ref text }) if text.is_empty());
-    if !clean || refuse_ignored_collisions(git, "HEAD", old).is_err() {
+    if !clean || refuse_ignored_collisions(git, parent, "HEAD", old).is_err() {
         return false;
     }
     matches!(git.run(&["reset", "--hard", old]), Ok(out) if out.success)

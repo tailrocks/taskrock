@@ -133,6 +133,77 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
 }
 
 #[test]
+fn ignored_file_prefix_of_changed_path_refuses_before_rebase() {
+    let git = super::support::Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call.starts_with("ls-files -z --others"))
+        .expect("ignored reply")
+        .1
+        .text = "cache\0".into();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call == "diff -z --name-only oldhead origin/main")
+        .expect("diff reply")
+        .1
+        .text = "cache/item\0".into();
+    drop(replies);
+    assert!(super::super::run(&gh(), &link(), Some("parent"), &git).is_err());
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("rebase "))
+    );
+}
+
+#[test]
+fn ignored_intermediate_commit_path_refuses_before_rebase() {
+    let git = super::support::Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call.starts_with("ls-files -z --others"))
+        .expect("ignored reply")
+        .1
+        .text = "transient\0".into();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call == "log -z --name-only")
+        .expect("log reply")
+        .1
+        .text = "transient\0".into();
+    drop(replies);
+    assert!(super::super::run(&gh(), &link(), Some("parent"), &git).is_err());
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| call.starts_with("rebase "))
+    );
+}
+
+#[test]
+fn filter_free_patch_mismatch_restores_without_push() {
+    let git = super::support::Script::new("1: a = 1: b same", true);
+    git.replies
+        .borrow_mut()
+        .iter_mut()
+        .filter(|(call, _)| call == "diff-tree --no-commit-id -p")
+        .nth(1)
+        .expect("rebased patch")
+        .1
+        .text = "different patch".into();
+    let error =
+        super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("patch mismatch");
+    assert!(error.to_string().contains("branch restored"), "{error}");
+    let calls = git.calls.borrow();
+    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+}
+
+#[test]
 fn branch_or_head_mismatch_refuses_before_mutation() {
     for (pattern, text) in [
         ("branch --show-current", "feat/other"),
