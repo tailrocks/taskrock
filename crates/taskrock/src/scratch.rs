@@ -9,6 +9,8 @@ mod tests;
 
 /// The number of the next folder of this process.
 static NEXT: AtomicU64 = AtomicU64::new(0);
+/// The number of the next temporary file of this process.
+static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
 /// A temporary folder that removes itself, with its content, when it is dropped.
 #[derive(Debug)]
@@ -47,7 +49,7 @@ impl Scratch {
     ///
     /// # Errors
     ///
-    /// Returns the error of `std::fs::write`.
+    /// Returns an error if the file cannot be written or renamed into place.
     pub fn write(&self, name: &str, text: &str) -> std::io::Result<PathBuf> {
         let mut components = Path::new(name).components();
         if !matches!(components.next(), Some(std::path::Component::Normal(_)))
@@ -59,7 +61,30 @@ impl Scratch {
             ));
         }
         let path = self.path.join(name);
-        std::fs::write(&path, text)?;
+        let (temporary, mut file) = loop {
+            let n = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+            let temporary = self
+                .path
+                .join(format!(".taskrock-write-{}-{n}", std::process::id()));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)
+            {
+                Ok(file) => break (temporary, file),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        };
+        let result = (|| {
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
+            drop(file);
+            std::fs::rename(&temporary, &path)
+        })();
+        if result.is_err() {
+            drop(std::fs::remove_file(&temporary));
+        }
+        result?;
         Ok(path)
     }
 }
