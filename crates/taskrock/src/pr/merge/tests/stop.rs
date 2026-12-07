@@ -10,21 +10,22 @@ fn nothing(gh: &crate::gh::FakeGh) {
 }
 
 #[test]
-fn merge_waits_for_bot_review() {
+fn merge_does_not_wait_for_unconfigured_codex() {
     let gh = Scene {
         codex_head: Some(OLD),
         ..Scene::ready()
     }
-    .gh();
+    .gh()
+    .ok("pulls/5/merge", r#"{"sha":"abc1234","merged":true}"#);
     let done = run(&gh).expect("not ready");
-    assert_eq!(done.code, 10);
-    assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
-    assert!(
-        done.lines[0].contains("bot_review_pending"),
-        "{:?}",
-        done.lines
+    assert_eq!(done.code, 0);
+    assert_eq!(done.report.outcome, super::super::Outcome::Merged);
+    assert_eq!(
+        writes(&gh),
+        [
+            "PUT repos/tailrocks/taskrock/pulls/5/merge {\"merge_method\":\"squash\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}"
+        ]
     );
-    nothing(&gh);
 }
 
 #[test]

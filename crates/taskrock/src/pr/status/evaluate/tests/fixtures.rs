@@ -41,7 +41,6 @@ fn evaluate_the_stacked_pull_3033_is_blocked_with_twelve_blocking_threads() {
             "base_not_default",
             "threads_blocking",
             "verdict_missing",
-            "bot_review_pending",
             "checks_pending"
         ]
     );
