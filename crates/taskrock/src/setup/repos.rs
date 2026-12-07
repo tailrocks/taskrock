@@ -29,7 +29,7 @@ pub(super) fn repos(
             None => Vec::new(),
         };
         for repo in &wanted.repos {
-            let action = if linked.contains(repo) {
+            let action = if linked.iter().any(|name| name.eq_ignore_ascii_case(repo)) {
                 Action::Exists
             } else {
                 Action::Create
@@ -43,7 +43,12 @@ pub(super) fn repos(
                 link(run, project, repo)?;
             }
         }
-        for repo in linked.iter().filter(|name| !wanted.repos.contains(name)) {
+        for repo in linked.iter().filter(|name| {
+            !wanted
+                .repos
+                .iter()
+                .any(|wanted| wanted.eq_ignore_ascii_case(name))
+        }) {
             run.note(format!("extra link {} {}/{repo}", wanted.title, run.owner));
         }
     }
