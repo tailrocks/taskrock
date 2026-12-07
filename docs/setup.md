@@ -210,7 +210,7 @@ kind  = "portfolio"
 
 The folder `crates/taskrock/fixtures/` holds a complete example, `config-good.toml`.
 
-**Codex repositories.** `review.codex` names the repositories of the owner where the Codex connector reviews pull requests. In them `taskrock pr status` gives the wait `bot_review_pending` for a ready pull request that has no Codex comment yet, because the connector posts its comment some seconds after the pull request is marked ready. In any other repository a missing comment gives nothing. The default is no repository. taskrock does not detect Codex.
+**Codex repositories.** `review.codex` names the repositories of the owner where the Codex connector reviews pull requests. In them `taskrock pr status` gives the wait `bot_review_pending` for a ready pull request that has no Codex comment yet, because the connector posts its comment some seconds after the pull request is marked ready. For a review of the current head, `completed` is done and `running` or `pending` waits; a null status, if represented by the snapshot, also waits. `failed` or any other status is terminal and gives the person-owned blocker `bot_review_failed`, with the statuses in its detail. A failed review suppresses the wait finding. Repositories absent from `review.codex` get no Codex finding, including when a current-head review is running. In any other repository a missing comment gives nothing. The default is no repository. taskrock does not detect Codex. `evaluate::review::codex` enforces these rules.
 
 **What becomes a GitHub field.** Only the names. Subagent names fill Agent and Review agent, by `can`. Model names fill Model and Review model. All efforts of all models fill Effort and Review effort. Runtimes fill Runtime and Review runtime.
 

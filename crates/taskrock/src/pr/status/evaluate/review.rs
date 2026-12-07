@@ -102,9 +102,10 @@ pub(super) fn threads(snapshot: &PullSnapshot, link: &PullLink, out: &mut Vec<Fi
     }
 }
 
-/// Codex has not reviewed the head yet, is still running, or failed. With no Codex comment there is
-/// nothing to wait for, except on a ready pull request of a repository in `review.codex`: the
-/// connector posts the comment about 14 seconds after the pull request is marked ready.
+/// For a configured repository, `completed` on the current head is done; `running` and `pending`
+/// wait; `failed` or any other status on the current head is a person-owned terminal blocker.
+/// With no Codex comment, a ready pull request waits because the connector posts it shortly after
+/// the pull request is marked ready. Unconfigured repositories produce no Codex finding.
 pub(super) fn codex(
     snapshot: &PullSnapshot,
     config: &Config,
@@ -112,40 +113,57 @@ pub(super) fn codex(
     out: &mut Vec<Finding>,
 ) {
     let head = &snapshot.head_sha;
-    let done = |sha: &str, status: &str| sha == head && status == "completed";
-    let failed = |sha: &str, status: &str| sha == head && status == "failed";
     let required = config
         .review
         .codex
         .iter()
         .any(|repo| repo.eq_ignore_ascii_case(&link.repo));
-    let pending = if let Some(codex) = &snapshot.codex {
-        !(done(&codex.code_sha, &codex.code_status) || failed(&codex.code_sha, &codex.code_status))
-            || !(done(&codex.security_sha, &codex.security_status)
-                || failed(&codex.security_sha, &codex.security_status))
-    } else {
-        !snapshot.draft && required
+    if !required {
+        return;
+    }
+    let Some(codex) = &snapshot.codex else {
+        if !snapshot.draft {
+            pending(head, out);
+        }
+        return;
     };
-    let failed = required
-        && snapshot.codex.as_ref().is_some_and(|codex| {
-            failed(&codex.code_sha, &codex.code_status)
-                || failed(&codex.security_sha, &codex.security_status)
-        });
-    if failed {
+    let current = |sha: &str| sha == head;
+    let terminal = |sha: &str, status: &str| {
+        current(sha) && !matches!(status, "completed" | "running" | "pending")
+    };
+    let failed = current(&codex.code_sha) && codex.code_status == "failed"
+        || current(&codex.security_sha) && codex.security_status == "failed";
+    let unknown = terminal(&codex.code_sha, &codex.code_status) && codex.code_status != "failed"
+        || terminal(&codex.security_sha, &codex.security_status)
+            && codex.security_status != "failed";
+    if failed || unknown {
+        let detail = format!(
+            "The Codex code review status is '{}' and security review status is '{}' for the head.",
+            codex.code_status, codex.security_status
+        );
         out.push(Finding::new(
             Code::BotReviewFailed,
-            "The Codex code or security review of the head failed.",
+            detail,
             "owner: inspect the failed Codex review and decide how to proceed",
         ));
+        return;
     }
-    if pending {
-        out.push(Finding::new(
-            Code::BotReviewPending,
-            "The Codex code and security review of the head has not completed.",
-            format!(
-                "wait for the Codex code and security review of {}",
-                short(head)
-            ),
-        ));
+    if !(current(&codex.code_sha)
+        && codex.code_status == "completed"
+        && current(&codex.security_sha)
+        && codex.security_status == "completed")
+    {
+        pending(head, out);
     }
+}
+
+fn pending(head: &str, out: &mut Vec<Finding>) {
+    out.push(Finding::new(
+        Code::BotReviewPending,
+        "The Codex code and security review of the head has not completed.",
+        format!(
+            "wait for the Codex code and security review of {}",
+            short(head)
+        ),
+    ));
 }
