@@ -1,4 +1,4 @@
-use self::support::{Script, gh, link};
+use self::support::{Script, gh, is_command, link};
 use super::Output;
 mod guards;
 mod real_git;
@@ -40,7 +40,7 @@ fn differing_pair_restores_without_push() {
             .iter()
             .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
     );
-    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+    assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
 #[test]
 fn conflict_aborts_and_does_not_push() {
@@ -52,12 +52,8 @@ fn conflict_aborts_and_does_not_push() {
             .iter()
             .any(|call| call == "-c submodule.recurse=false rebase --abort")
     );
-    assert!(
-        !calls
-            .iter()
-            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
-    );
-    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+    assert!(!calls.iter().any(|call| is_command(call, "reset")));
+    assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
 
 #[test]
@@ -68,7 +64,7 @@ fn subject_containing_pair_marker_does_not_accept_changed_pair() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("push "))
+            .any(|call| is_command(call, "push"))
     );
 }
 #[test]
@@ -82,7 +78,7 @@ fn unmatched_range_pair_restores_and_never_pushes() {
             .iter()
             .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
     );
-    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+    assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
 #[test]
 fn failed_abort_reports_mid_rebase() {
@@ -118,7 +114,7 @@ fn dirty_tree_after_verification_failure_is_not_reset() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("reset "))
+            .any(|call| is_command(call, "reset"))
     );
 }
 #[test]
@@ -137,6 +133,6 @@ fn rollback_keeps_an_ignored_file_on_a_changed_path() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("reset "))
+            .any(|call| is_command(call, "reset"))
     );
 }
