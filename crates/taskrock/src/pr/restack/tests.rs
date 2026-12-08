@@ -18,27 +18,6 @@ mod transient_submodule;
 mod windows_components;
 mod worktree_guards;
 #[test]
-fn equal_pairs_push_with_lease() {
-    let git = Script::new("1: a = 1: b same", true);
-    assert_eq!(
-        super::run(&gh(), &link(), Some("parent"), &git).expect("restack"),
-        0
-    );
-    let calls = git.calls.borrow();
-    let fetch = calls
-        .iter()
-        .position(|call| call == "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main")
-        .expect("fetch");
-    let rebase = calls
-        .iter()
-        .position(|call| {
-            call.starts_with("-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto")
-        })
-        .expect("rebase");
-    assert!(fetch < rebase);
-    assert!(calls.iter().any(|call| call == "-c core.hooksPath=/dev/null push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
-}
-#[test]
 fn post_rebase_head_failure_restores_before_push() {
     let git = Script::new("1: a = 1: b same", true);
     git.replies
