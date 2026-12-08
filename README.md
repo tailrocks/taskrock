@@ -118,6 +118,8 @@ The owner works in three ways, each through a skill of the plugin `taskrock`. Al
 | `edit` | Replace the body of an issue after checking it against its type. `--replan` allows a change to the frozen sections |
 | `pr restack` | Rebase a retargeted pull request on the default branch, verify every commit with `range-diff`, then push with a force-with-lease. Pass `--onto-from <sha>` for the old parent head |
 
+During restack, `refuse_ignored_collisions` refuses ignored paths that equal, contain or are contained by changed paths. It compares exact names, ASCII case-folded names when `core.ignorecase` is true, and NFC/NFD spellings of Latin-1 accented letters when either `core.ignorecase` or `core.precomposeunicode` is true. Names with different letters remain distinct. `refuse_changed_submodule_edits` refuses modified or untracked non-ignored files in changed submodules. It refuses ignored files only when they overlap a path changed between the submodule's old and target commits; if the target commit is unavailable locally, it refuses with an error.
+
 ## Documentation
 
 The folder [`docs/`](docs/README.md) explains [why taskrock exists](docs/why.md), its [design](docs/design.md) with the options that were rejected, the [setup](docs/setup.md) of an organization, its [structure](docs/structure.md), a [comparison](docs/comparison.md) with the projects that were studied, and the [facts proven by test](docs/facts.md).

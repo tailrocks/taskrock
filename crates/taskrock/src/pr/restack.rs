@@ -115,8 +115,10 @@ impl Git for RealGit {
     }
 }
 
+mod collision;
 mod paths;
-use paths::{changed_paths, refuse_changed_submodule_edits, refuse_ignored_collisions};
+use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
+use paths::changed_paths;
 
 /// Rebase, verify with range-diff, and push the pull request branch.
 ///
@@ -165,7 +167,7 @@ pub fn run(
     }
     let changed = changed_paths(&root_git, parent, &old, &default)?;
     refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
-    refuse_changed_submodule_edits(&root_git, parent, &old, &changed)?;
+    refuse_changed_submodule_edits(&root_git, parent, &old, &default, &changed)?;
     let rebased = root_git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
         return Err(match root_git.run(&["rebase", "--abort"]) {

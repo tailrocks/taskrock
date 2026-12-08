@@ -1,11 +1,17 @@
-use std::fs;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use crate::scratch::Scratch;
 
 use super::super::{Git, Output};
 use super::real_git::{Repo, git, init, isolated, rev};
 
-struct IgnoredListing<'a>(&'a Repo);
+struct IgnoredListing<'a> {
+    repo: &'a Repo,
+    entries: &'a [u8],
+}
 
 impl Git for IgnoredListing<'_> {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
@@ -21,10 +27,10 @@ impl Git for IgnoredListing<'_> {
         {
             return Ok(Output {
                 success: true,
-                text: ".env\0".to_owned(),
+                text: String::from_utf8_lossy(self.entries).into_owned(),
             });
         }
-        self.0.run(args)
+        self.repo.run(args)
     }
 }
 
@@ -45,7 +51,11 @@ fn configured_case_insensitive_ignored_path_collision_is_refused() {
     assert!(git(&path, &["commit", "-qm", "target"]));
     assert!(git(&path, &["checkout", "-q", "--detach", &base]));
     let changed = super::super::changed_paths(&repo, &base, &base, "target").expect("paths");
-    let error = super::super::refuse_ignored_collisions(&IgnoredListing(&repo), &path, &changed)
+    let listing = IgnoredListing {
+        repo: &repo,
+        entries: b".env\0",
+    };
+    let error = super::super::refuse_ignored_collisions(&listing, &path, &changed)
         .expect_err("configured case-insensitive path collision");
     assert!(
         error.to_string().contains("ignored files collide"),
@@ -54,21 +64,160 @@ fn configured_case_insensitive_ignored_path_collision_is_refused() {
 }
 
 #[test]
-fn changed_gitlink_with_dirty_ignored_submodule_is_refused() {
-    let folder = Scratch::new("restack-dirty-submodule").expect("scratch folder");
+fn configured_ignorecase_refuses_nfc_nfd_latin_collision() {
+    let folder = Scratch::new("restack-normalized-name").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    assert!(git(&path, &["config", "core.ignorecase", "true"]));
+    let listing = IgnoredListing {
+        repo: &repo,
+        entries: "caf\u{e9}.txt\0".as_bytes(),
+    };
+    let error =
+        super::super::refuse_ignored_collisions(&listing, &path, "cafe\u{301}.txt\0".as_bytes())
+            .expect_err("NFC and NFD Latin names collide");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn distinct_non_ascii_names_are_allowed_with_precompose_enabled() {
+    let folder = Scratch::new("restack-distinct-normalized-name").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    assert!(git(&path, &["config", "core.precomposeunicode", "true"]));
+    let listing = IgnoredListing {
+        repo: &repo,
+        entries: "na\u{ef}ve.txt\0".as_bytes(),
+    };
+    super::super::refuse_ignored_collisions(&listing, &path, "caf\u{e9}.txt\0".as_bytes())
+        .expect("different Unicode names do not collide");
+}
+
+#[test]
+fn changed_submodule_with_a_dirty_tracked_file_is_refused() {
+    let (_folder, repo, root, base, target) = submodule_fixture("restack-dirty-submodule", false);
+    fs::write(root.join("child/tracked"), "local edit").expect("dirty tracked file");
+    let error =
+        super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+            .expect_err("dirty tracked submodule file");
+    assert!(
+        error.to_string().contains("modified or untracked"),
+        "{error}"
+    );
+}
+
+#[test]
+fn changed_submodule_with_an_untracked_nonignored_file_is_refused() {
+    let (_folder, repo, root, base, target) =
+        submodule_fixture("restack-untracked-submodule", false);
+    fs::write(root.join("child/local"), "untracked").expect("untracked file");
+    let error =
+        super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+            .expect_err("untracked non-ignored submodule file");
+    assert!(
+        error.to_string().contains("modified or untracked"),
+        "{error}"
+    );
+}
+
+#[test]
+fn clean_submodule_ignored_path_untouched_by_diff_is_allowed() {
+    let (_folder, repo, root, base, target) = submodule_fixture("restack-clean-ignored", false);
+    fs::create_dir_all(root.join("child/target")).expect("ignored directory");
+    fs::write(root.join("child/target/local"), "ignored").expect("ignored file");
+    assert_ignored_target(&root);
+    super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+        .expect("ignored paths outside the submodule diff are safe");
+}
+
+fn assert_ignored_target(root: &Path) {
+    let output = isolated()
+        .arg("-C")
+        .arg(root.join("child"))
+        .args(["status", "--porcelain", "-z", "--ignored=matching"])
+        .output()
+        .expect("submodule status");
+    assert!(output.status.success());
+    assert!(output.stdout.windows(9).any(|entry| entry == b"!! target"));
+}
+
+#[test]
+fn ignored_submodule_path_colliding_with_diff_is_refused() {
+    let (_folder, repo, root, base, target) = submodule_fixture("restack-ignored-collision", true);
+    fs::create_dir_all(root.join("child/target")).expect("ignored directory");
+    fs::write(root.join("child/target/collision"), "ignored").expect("ignored collision");
+    let error =
+        super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+            .expect_err("ignored path collides with a submodule change");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn unavailable_submodule_target_commit_is_refused_clearly() {
+    let (_folder, repo, root, base, _target) =
+        submodule_fixture("restack-missing-submodule-target", false);
+    let missing = "1111111111111111111111111111111111111111";
+    let cache_entry = format!("160000,{missing},child");
+    assert!(git(&root, &["update-index", "--cacheinfo", &cache_entry]));
+    assert!(git(&root, &["commit", "-qm", "unavailable gitlink"]));
+    assert!(git(&root, &["branch", "unavailable"]));
+    let error = super::super::refuse_changed_submodule_edits(
+        &repo,
+        &base,
+        &base,
+        "unavailable",
+        b"child\0",
+    )
+    .expect_err("missing target commit");
+    assert!(
+        error
+            .to_string()
+            .contains("target commit is unavailable locally"),
+        "{error}"
+    );
+}
+
+fn submodule_fixture(name: &str, add_collision: bool) -> (Scratch, Repo, PathBuf, String, String) {
+    let folder = Scratch::new(name).expect("scratch folder");
     let source = folder.path().join("source");
     fs::create_dir(&source).expect("submodule source");
     init(&source);
-    fs::write(source.join("file"), "base").expect("submodule file");
-    assert!(git(&source, &["add", "file"]));
+    fs::write(source.join(".gitignore"), "target/\n").expect("ignore rule");
+    fs::write(source.join("tracked"), "base").expect("submodule file");
+    assert!(git(&source, &["add", ".gitignore", "tracked"]));
     assert!(git(&source, &["commit", "-qm", "submodule base"]));
-    let path = folder.path().join("super");
-    fs::create_dir(&path).expect("superproject");
-    init(&path);
+    let source_repo = Repo(source.clone());
+    let old_commit = rev(&source_repo, "HEAD");
+    let root = folder.path().join("super");
+    fs::create_dir(&root).expect("superproject");
+    init(&root);
+    add_submodule(&root);
+    assert!(git(&root, &["add", ".gitmodules", "child"]));
+    assert!(git(&root, &["commit", "-qm", "base"]));
+    let repo = Repo(root.clone());
+    let base = rev(&repo, "HEAD");
+    commit_submodule_target(&source, &root, add_collision);
+    assert!(git(&root, &["add", "-f", "child"]));
+    assert!(git(&root, &["commit", "-qm", "gitlink update"]));
+    let target = rev(&repo, "HEAD");
+    assert!(git(&root, &["checkout", "-q", "--detach", &base]));
+    assert!(git(&root.join("child"), &["checkout", "-q", &old_commit]));
+    (folder, repo, root, base, target)
+}
+
+fn add_submodule(root: &Path) {
     assert!(
         isolated()
             .arg("-C")
-            .arg(&path)
+            .arg(root)
             .args([
                 "-c",
                 "protocol.file.allow=always",
@@ -80,35 +229,26 @@ fn changed_gitlink_with_dirty_ignored_submodule_is_refused() {
             .status()
             .is_ok_and(|status| status.success())
     );
-    fs::write(
-        path.join(".gitmodules"),
-        "[submodule \"child\"]\n path = child\n url = ./source\n ignore = all\n",
-    )
-    .expect("gitmodules");
-    assert!(git(&path, &["add", ".gitmodules", "child"]));
-    assert!(git(&path, &["commit", "-qm", "base"]));
-    let repo = Repo(path.clone());
-    let base = rev(&repo, "HEAD");
-    fs::write(source.join("file"), "changed").expect("submodule update");
-    assert!(git(&source, &["commit", "-qam", "submodule update"]));
+}
+
+fn commit_submodule_target(source: &Path, root: &Path, add_collision: bool) {
+    fs::write(source.join("tracked"), "new target content").expect("target update");
+    assert!(git(source, &["add", "tracked"]));
+    if add_collision {
+        fs::create_dir(source.join("target")).expect("target path");
+        fs::write(source.join("target/collision"), "target content").expect("target file");
+        assert!(git(source, &["add", "-f", "target/collision"]));
+    }
+    assert!(git(source, &["commit", "-qm", "submodule update"]));
+    let source_repo = Repo(source.to_path_buf());
+    let new_commit = rev(&source_repo, "HEAD");
     assert!(
         isolated()
-            .args(["-c", "protocol.file.allow=always", "-C"])
-            .arg(path.join("child"))
-            .args(["fetch", "../../source"])
+            .arg("-C")
+            .arg(root.join("child"))
+            .args(["fetch", "origin", &new_commit])
             .status()
             .is_ok_and(|status| status.success())
     );
-    assert!(git(&path.join("child"), &["checkout", "-q", "FETCH_HEAD"]));
-    assert!(git(&path, &["checkout", "-qb", "target"]));
-    assert!(git(&path, &["add", "-f", "child"]));
-    assert!(git(&path, &["commit", "-qm", "gitlink update"]));
-    assert!(git(&path, &["checkout", "-q", "--detach", &base]));
-    fs::write(path.join("child/local"), "dirty").expect("dirty submodule file");
-    let changed = super::super::changed_paths(&repo, &base, "target", "target").expect("paths");
-    let before = rev(&repo, "HEAD");
-    let error = super::super::refuse_changed_submodule_edits(&repo, &base, "target", &changed)
-        .expect_err("dirty changed submodule");
-    assert!(error.to_string().contains("child"), "{error}");
-    assert_eq!(rev(&repo, "HEAD"), before);
+    assert!(git(&root.join("child"), &["checkout", "-q", &new_commit]));
 }
