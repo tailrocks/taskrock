@@ -143,6 +143,9 @@ function elbow(a: Box, b: Box, layout: "cols" | "rows"): { d: string; segs: read
 }
 
 function paint(canvas: HTMLElement, svg: SVGSVGElement, nodes: ReadonlyMap<string, HTMLElement>, edges: readonly Edge[], layout: Layout): void {
+  // Measure the page without the previous drawing: an old, wider drawing would otherwise keep the canvas wide.
+  svg.setAttribute("width", "0");
+  svg.setAttribute("height", "0");
   const base = canvas.getBoundingClientRect();
   const w = canvas.scrollWidth;
   const h = canvas.scrollHeight;

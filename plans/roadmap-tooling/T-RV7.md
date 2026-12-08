@@ -1,8 +1,7 @@
 +++
 key = "T-RV7"
-title = "The map inside a wave and inside an epic (levels 1 and 2)"
+title = "The issue page by draft key and the milestone list"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-REVIEW"
 blocked_by = ["T-RV6"]
 milestone = "v0.7.0"
@@ -17,38 +16,36 @@ review_effort = "high"
 +++
 ## Outcome
 
-`#/map/<stop id>` shows one wave as lanes of epics, and `#/map/<stop id>/<epic key>` shows one epic as numbered steps. A task opens as a card with a link to its issue page. A toggle `Your tasks` keeps only the owner's tasks at every level.
+`#/issue/<key>` shows one issue as the builder will read it: sections as safe HTML, parents, what blocks it and what it unblocks, its routing, its mark state and the verdict controls. `#/milestones` and `#/milestone/<title>` list the milestones of the plan and the issues of one. Nothing else of the GitHub imitation is kept: no organization, project or search page, no invented issue number, no fake field.
 
 ## Decisions already made
 
-- Routes: `Route`'s `map` variant becomes `{ kind: "map"; at: { level: 0 } | { level: 1; stop: string } | { level: 2; stop: string; epic: string }; params: MapParams }`. `MapParams` gains `t` (the key of the task whose card is open) and `focus` (a key). Both are parsed with zod; an unknown stop, epic or task key renders the not-found page that names it. The breadcrumb shows level, stop and epic and links back.
-- `src/app/map/data.ts` gains `lanes(stop: Stop): readonly Lane[]` with `Lane = { initiative: Issue | null; epics: readonly EpicBox[] }` and `EpicBox = { epic: Issue; tasks: readonly Issue[] }`. A lane is the root Initiative of the epics; epics with no Initiative ancestor form the lane `null`, titled `Other`. `steps(stop, epic): readonly (readonly Issue[])[]` returns the tasks of the epic grouped by dependency depth inside the stop (depth 1 has no blocker in the stop).
-- `src/app/map/level1.ts`: lanes run down; each epic is a box with its title and one square for each task (an owner task has the owner hue and an icon); the longest chain of the stop is always drawn and numbered; every other link appears only in focus mode (select or focus a box: its links are drawn, the rest dims). At most 12 boxes show first, then the button `Show <n> more`.
-- `src/app/map/level2.ts`: the tasks as a vertical list of numbered steps; focus mode marks what a task needs and what it unlocks.
-- `src/app/map/card.ts`: the task card as a drawer: title, one line from the first sentence of `Outcome`, the waits-for and unblocks lists, repository, `You` for an owner task, and the link `Full details` to `#/issue/<key>`. `Escape` closes it and returns the focus to the square.
-- The toolbar toggle `Your tasks` sets `mine=1`; with it only owner tasks are counted and shown.
-- Every control is reachable and usable by keyboard; the focus ring is visible; targets are at least 24 by 24 CSS pixels.
-- `scripts/shoot-map.ts` takes more shots: level 1 of each wave of `fixtures/draft-roadmap`, level 2 of one epic, a card open, focus mode, and `mine=1`, each at 400, 700 and 1280 px in light and in dark.
-- Tests, in `test/map-lanes.test.ts` and `test/level1.test.ts`: lanes group epics by Initiative and put the rest in `Other`; `steps` depth on a chain of three; the 13th box is behind `Show 1 more`; the route round trip (`parseHash(hrefs.map(at, params))` equals `{ kind: "map", at, params }`) for every level; an unknown epic gives the not-found page; `mine=1` keeps only owner tasks; the card closes on `Escape`.
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
+- The prototype is the commit with the subject `chore(review): import the review page prototype` (find it with `git log --grep '^chore(review): import the review page prototype' --format=%H main`). It holds the review page of the roadmap session in the layout of its snapshot: flat `src/`, `server/`, `test/` and `scripts/`. Read a file with `git show <that commit>:packages/taskrock-review/<path>`. A task ports from it: copy a file, adapt it to the types of this package and split it when it is over 400 lines. A behavior that a test of the prototype checks must still be checked by a test of this package; the task names those tests.
+- Owner decision of 2026-12-08: the app keeps only the issue page (by draft key) and the milestone list. Port `src/issue.ts` (120 lines) and the milestone views of `src/issues.ts` of the prototype. Do not port `org.ts`, `project.ts`, `query.ts`, `search.ts`, the repository header or the issue list.
+- Never print `#<n>` for an issue that is not on GitHub yet: show the key (`T01`). Routes use the key: `#/issue/<percent-encoded key>`. Do not show the fields that the prototype invented (`Status Open`, `Runtime`, `Development`, `0% Done`); the page shows only values of the report and of the marks.
+- `Route` gets `{ kind: "issue"; key: IssueKey }`, `{ kind: "milestones" }` and `{ kind: "milestone"; title: string }`. An unknown key renders the not-found page with `no issue <key> in this draft` and the closest key when one is at most 2 edits away.
+- Content of the issue page, in this order: a breadcrumb of the parents up to the root Initiative (links); one `<h1>` with the title and the key; chips for the type, the repository, the milestone (a link to its page), and the builder and reviewer agents; the mark-state chip with a word and an icon (`Not reviewed`, `Approved`, `Change asked`, `Question asked`, `Out of date: changed since you reviewed`), with the comment and, when the mark is out of date, a link `What changed` that the diff task fills in; each section as `<h2>` and its body from `GET /api/issue/<key>/sections` rendered by `renderMarkdown`; the sections load before the page paints, or space is reserved for them, so the page does not shift (layout shift under 0.05); `Blocked by` and `Unblocks` as lists of links with their state; the routing as a small table; the verdict controls of `T-RV6`. Simple mode shows no repository name or key in the headline; Advanced adds the front matter table.
+- The milestone list: one row for each milestone in plan order with its description, its issue counts by type and the progress sentence of `facts`; a milestone page lists its issues grouped by part, each row a link with the state chip.
+- The findings page links each finding that has a key to its issue.
+- Tests: `test/issue-page.test.ts` (`happy-dom`): the sections are in the order of the issue; a body with `<script>` and `<img onerror>` renders with neither; an external link has `rel="noopener noreferrer"`; a mark with the current hash shows `Approved`, the same mark after the hash changed shows `Out of date`; `Blocked by` and `Unblocks` hold the right keys on `fixtures/draft-roadmap`; an unknown key gives the not-found page with a suggestion; no `#<digits>` text anywhere on the page; one `<h1>`. `test/milestones.test.ts`: order, counts, an issue with no milestone is listed under `No milestone`. Journey `test/journeys/issue.test.ts`: open an issue from the findings page, approve it, reload, the state survives; layout shift measured below 0.05; axe smoke check on `#/issue/<key>` and `#/milestones`; the page reads the same at 400 px.
 
 ## Steps
 
 1. Write the tests.
-2. Extend the route and the data functions.
-3. Write `level1.ts`, `level2.ts` and `card.ts`.
-4. Add the toggle and the keyboard behaviour.
-5. Extend `scripts/shoot-map.ts`.
-6. Run the Done when commands.
-7. List in the pull request each mutation and the test it turned red: draw every link by default; drop the `Other` lane; ignore `mine`.
+2. Add the routes and the pages; port the markup of `issue.ts` and the milestone views.
+3. Run the Done when commands.
+4. List in the pull request each mutation and the test it turned red: print an invented number; render a section unsanitised; skip the out-of-date state.
 
 ## Done when
 
 - [ ] `bun run check` exits 0
-- [ ] `( bun src/cli.ts fixtures/draft-roadmap --port 4196 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4196/api/draft > /dev/null && break; sleep 0.2; done; bun scripts/shoot-map.ts http://127.0.0.1:4196/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0 (no console error, no overflow, at three widths and two schemes)
-- [ ] `bun test test/map-lanes.test.ts test/level1.test.ts` exits 0 and its summary has no `fail`
-- [ ] `wc -l src/app/map/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0`
+- [ ] `bun test test/issue-page.test.ts test/milestones.test.ts` exits 0 and its summary has no `fail`
+- [ ] `bun test test/journeys/issue.test.ts` exits 0 with Chrome installed
+- [ ] `git ls-files src | grep -E '(org|project|query|search)\.ts$'` exits 1 with no output
+- [ ] `mise run check` exits 0
 
 ## Out of scope
 
-- The guided tour and the preview views.
-- Drawing dates: no bar in the map has a date.
+- The diff of an out-of-date issue (its own task) and the reply under a question (its own task).
+- Editing the issue text: the app never writes the draft.

@@ -1,8 +1,7 @@
 +++
 key = "T-RV3"
-title = "Store marks in `.review/marks.json`, tied to the hash of each issue"
+title = "HTTP safety: loopback hosts, same-origin writes, security headers and a strict sanitiser"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-REVIEW"
 blocked_by = ["T-RV2"]
 milestone = "v0.7.0"
@@ -10,49 +9,47 @@ agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
 effort = "high"
-review_agent = "tailrocks-code-reviewer"
+review_agent = "tailrocks-security-reviewer"
 review_runtime = "codex"
 review_model = "gpt-6.2-sol"
 review_effort = "high"
 +++
 ## Outcome
 
-The server stores one mark for each issue in `<draft>/.review/marks.json`, with the hash the issue has when the mark is saved. A mark whose hash differs from the current hash of the issue is stale. The file is the one that `taskrock apply --marks` reads.
+Every response of the server carries the security headers (a CSP with `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff`, no referrer); a request that names another host is refused; a write is accepted only from the app's own origin with a JSON body; plan text rendered in the browser cannot restyle the page, post a form or call another host. A test fails when any of them is removed.
 
 ## Decisions already made
 
-- File, schema 1: `{"schema": 1, "plan": "<plan id>", "marks": {"<key>": {"status": "approved" | "change" | "question", "hash": "sha256:...", "comment": "", "at": "<ISO 8601 UTC>"}}}`.
-- `src/shared/marks-schema.ts`: zod `MarksFile` and `Mark` (`comment` at most 10,000 characters), and `export function markState(mark: Mark | undefined, current: { readonly hash: string }): "unmarked" | "approved" | "change" | "question" | "stale"`. A mark whose hash differs is `stale` whatever its status.
-- `src/server/marks.ts`: `export class MarksStore { constructor(path: string); read(): Promise<MarksFile | null>; put(plan: string, key: string, mark: Mark): Promise<void>; remove(key: string): Promise<void>; flush(): Promise<void> }`.
-  - Every write goes through one promise chain, so there is one writer; it reads the file, changes it in memory, writes a temp file in the same folder (`marks.json.<pid>.<uuid>.tmp`) and renames it over `marks.json`. It creates `.review/` when it is missing.
-  - A file whose `plan` differs from the draft's makes `put` fail with `PlanMismatch` (`the marks file is for plan <x>, not <id>`); an invalid file makes it fail with `InvalidMarks` (`marks.json is invalid: <issue>. Fix or delete it`). The store never overwrites either.
-  - `flush()` resolves when the chain is empty.
-- API in `src/server/serve.ts`:
-  - `GET /api/marks` answers `{ "plan": <id>, "marks": {...} }` (empty marks when the file is missing), or 409 with the message of `PlanMismatch` or `InvalidMarks`.
-  - `PUT /api/marks/<key>` takes `{ "status": ..., "comment": ... }` (zod). The server takes the `hash` of the issue from the current `DraftState` and `at` from the clock; a `hash` in the body is ignored. It answers 409 `the draft does not parse; no mark can be saved` when the state is `error`, 404 for a key that is not in the draft, 400 for a bad body, 413 above 64 KiB, and otherwise 200 with the saved mark.
-  - `DELETE /api/marks/<key>` answers 204.
-- Local-server safety, for every route: a request whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` gets 403 (this stops DNS rebinding); a `PUT` or `DELETE` that has an `Origin` header that is not `http://<host>:<port>` of the same server gets 403.
-- `src/cli.ts` creates the store at `<folder>/.review/marks.json` and calls `flush()` before it exits on SIGINT or SIGTERM.
-- Tests, in `test/marks.test.ts` and `test/marks-api.test.ts` (use a `Scratch`-like folder made with `fs.mkdtemp` and removed in `afterEach`): twenty concurrent `put` calls for twenty keys keep all twenty marks and leave no `.tmp` file; `put` replaces the mark of one key; `markState` for an absent mark, a matching approved mark, a matching `change` mark and a mark with another hash; a file for another plan gives 409 and stays byte for byte as it was; an invalid file gives 409 and stays; the hash in the saved mark is the one of the draft state and not the one in the body; a draft state that changes after the save makes `markState` return `stale`; `PUT` on an unknown key gives 404; on a draft in `error` state gives 409; a bad `Host` gives 403; a foreign `Origin` on `PUT` gives 403; a body over 64 KiB gives 413.
-- Contract with the core: a test reads `fixtures/draft-good.check.json`, saves an approved mark for each key through the API, and asserts that `marks.json` equals `{schema: 1, plan: "holla-csv", marks: {...}}` with each `hash` equal to the `hash` of that issue in the fixture.
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
+- The prototype is the commit with the subject `chore(review): import the review page prototype` (find it with `git log --grep '^chore(review): import the review page prototype' --format=%H main`). It holds the review page of the roadmap session in the layout of its snapshot: flat `src/`, `server/`, `test/` and `scripts/`. Read a file with `git show <that commit>:packages/taskrock-review/<path>`. A task ports from it: copy a file, adapt it to the types of this package and split it when it is over 400 lines. A behavior that a test of the prototype checks must still be checked by a test of this package; the task names those tests.
+- Port, do not redesign. The guards of the prototype are the floor, and each has a test that moves with it:
+  - Host: a request whose host is not `127.0.0.1`, `localhost` or `[::1]` gets 421 (`this server answers on 127.0.0.1 and localhost only`). The port of the Host header must equal the port the server listens on.
+  - Writes (`POST`, `PUT`, `PATCH`, `DELETE`): the `Origin` header must be present and equal the request's own origin, else 403 (`writes must come from this site`); a missing Origin is refused, not allowed. A write other than `DELETE` needs `content-type: application/json`, else 415. This is exactly the prototype's rule in `server/app.ts` `handle`; the weaker rule "refuse only a foreign Origin" is not acceptable.
+  - Body size: `content-length` and the real byte count are both checked: 64 KiB for one mark, 1 MiB for a bulk body; 413 above.
+  - Headers on every response, files, API, 304 and errors alike: `content-security-policy` `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-<hash of the one inline script of index.html, computed at start>'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'`, `x-frame-options: DENY`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`. `securityHeaders(inlineScript)` and `inlineScriptOf(indexHtml)` of the prototype move to `src/server/headers.ts`. A start with an `index.html` that has no inline script, or two, fails with a readable message.
+- Sanitiser (`src/app/md.ts`): `DOMPurify` with `FORBID_TAGS` `style`, `form`, `iframe`, `object`, `embed`, `meta`, `link`, `base`; `FORBID_ATTR` `style`, `id`, `name`; an `img` whose `src` is not a same-origin path or a `data:` image becomes its alt text; every link that does not start with `#/` gets `target="_blank"` and `rel="noopener noreferrer"`; the page has no inline event handler. The inline `style=` attributes that the page's own markup uses stay allowed through `style-src 'unsafe-inline'`; plan text never reaches them.
+- Structure: `src/server/guard.ts` exports `guard(handler, opts: { port: number; headers: Record<string, string> }): (req: Request) => Promise<Response>`, the one wrapper that checks Host, Origin, content type and body size and adds the headers to whatever the handler or the wrapper answers (an error from the handler becomes a 500 with the headers and no stack). `startServer` of the previous task wraps its handler with it; there is no route that is outside `guard`.
+- Port these tests with their titles intact (the title is the proof that nothing was lost) into `test/server-safety.test.ts`, and the production cases into `test/prod.test.ts`: from `test/server.test.ts`: "a foreign Origin, a missing Origin and a text body are refused; the store is not touched"; "a request that names another host is refused (DNS rebinding)"; "unknown ids, oversize comments, oversize bodies and fields the client may not send are refused" (the parts about size and fields; the id parts move with the marks task); "static files, the API, data, a 304, a 404, a 403 and a 421 all carry them"; "the script hash in the policy is the hash of the inline script in index.html"; "the page has no inline event handler and no inline script besides the hashed one". From `test/prod.test.ts`: "every production response carries the security headers". From `test/journeys/security.test.ts`: all four ("hostile plan text renders inert: no foreign request, no style, form, id or remote image"; "a same-origin and a data: image survive; an image to another host becomes its alt text"; "the app loads under the policy with no violation, and the detector sees a violation when one happens"; "the styles of the page survive a plan section that tries to restyle the nav"). The journeys need Chrome: the test finds it through `CHROME` or the macOS default path and fails with `Chrome is required: set CHROME` when it is missing; it does not skip.
+- A new test `test/guard.test.ts` for the one rule the prototype did not have on this API: a `DELETE` with no Origin is refused; a `PUT` with the right Origin and a foreign Host is refused; a header that is removed by a mutation fails `every production response carries the security headers`.
 
 ## Steps
 
-1. Write the tests.
-2. Write `marks-schema.ts` and `marks.ts`.
-3. Add the routes and the two safety checks to `serve.ts`.
-4. Wire the store in `cli.ts`.
-5. Run the Done when commands.
-6. List in the pull request each mutation and the test it turned red: trust the body's hash; write in place with no rename; skip the Host check.
+1. Write `guard.test.ts` and port the named tests; they fail.
+2. Port `securityHeaders`, `inlineScriptOf` and the Host, Origin and size checks into `headers.ts` and `guard.ts`; wrap `startServer`.
+3. Port the sanitiser profile into `md.ts`.
+4. Run the Done when commands.
+5. List in the pull request each mutation and the test it turned red: drop `frame-ancestors`; allow a missing Origin; skip the Host check; leave `style` out of `FORBID_TAGS`; leave one response (a 304, a 404) without headers.
 
 ## Done when
 
 - [ ] `bun run check` exits 0
-- [ ] `bun test test/marks.test.ts test/marks-api.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( bun src/cli.ts fixtures/draft-good --port 4191 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4191/api/draft > /dev/null && break; sleep 0.2; done; curl -s -X PUT -H 'content-type: application/json' -d '{"status":"approved","comment":""}' http://127.0.0.1:4191/api/marks/T01 | jq -e '.status == "approved" and (.hash | startswith("sha256:"))'; S=$?; kill $P; exit $S )` exits 0
-- [ ] `( bun src/cli.ts fixtures/draft-good --port 4192 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4192/api/draft > /dev/null && break; sleep 0.2; done; curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:4192/api/draft; S=$?; kill $P; exit $S )` prints `403`
+- [ ] `bun test test/guard.test.ts test/server-safety.test.ts test/prod.test.ts` exits 0 and its summary has no `fail`
+- [ ] `bun test test/journeys/security.test.ts` exits 0 with Chrome installed
+- [ ] `( bun src/cli.ts fixtures/draft-good --port 4192 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4192/api/info > /dev/null && break; sleep 0.2; done; curl -si http://127.0.0.1:4192/api/info | grep -ci '^content-security-policy:.*frame-ancestors .none.'; curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:4192/api/info; S=$?; kill $P; exit $S )` prints `1` and then `421`
+- [ ] `grep -c 'frame-ancestors' src/server/headers.ts` prints `1` or more
+- [ ] `mise run check` exits 0
 
 ## Out of scope
 
-- The marks in the browser.
-- Reading the marks in `taskrock apply` (done in the tool).
+- The marks API (the next task) and any view.
+- CSRF tokens or cookies: there is no session; the Origin and Host rules are the defence, as in the prototype.

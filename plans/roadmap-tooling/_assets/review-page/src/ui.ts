@@ -1,8 +1,8 @@
-import { esc, html, join, plural, raw, Raw } from "./html";
+import { esc, html, join, plural, raw, Raw, num } from "./html";
 import { icon, type IconName } from "./icons";
 import type { Issue, Label } from "./model";
 import type { Kind, ReviewStatus } from "./schema";
-import { hrefs, withParams } from "./router";
+import { withParams } from "./router";
 import { OUTDATED_LABEL, OUTDATED_TEXT, STATUS_LABEL, type ReviewStore, type Tally } from "./reviews";
 
 export const PAGE_SIZE = 25;
@@ -25,7 +25,7 @@ export function titleHtml(title: string, words: readonly string[] = []): Raw {
   );
 }
 
-export const KIND_ICON: Readonly<Record<Kind, IconName>> = { Initiative: "initiative", Epic: "epic", Task: "task" };
+const KIND_ICON: Readonly<Record<Kind, IconName>> = { Initiative: "initiative", Epic: "epic", Task: "task" };
 export const kindIcon = (k: Kind, size = 16): Raw => html`<span class="kind kind-${k.toLowerCase()}" title="${k}">${icon(KIND_ICON[k], size)}</span>`;
 export const typeBadge = (k: Kind): Raw => html`<span class="type-badge kind-${k.toLowerCase()}">${icon(KIND_ICON[k], 14)}${k}</span>`;
 
@@ -34,7 +34,7 @@ export function labelPill(l: Label, href?: string): Raw {
   return href ? html`<a class="label-link" href="${href}">${inner}</a>` : inner;
 }
 
-export function shortAgent(name: string): string {
+function shortAgent(name: string): string {
   return name.replace(/^tailrocks-/, "");
 }
 function initials(name: string): string {
@@ -71,19 +71,16 @@ export function subPill(i: Issue): Raw {
   return html`<span class="sub-pill" title="${plural(0, "sub-issue")} closed of ${i.children.length}">${icon("sub", 12)}<span class="ring" style="--p:0"></span>0/${i.children.length}</span>`;
 }
 
-const PILL_ICON: Record<ReviewStatus, IconName> = { approved: "check", change: "x", question: "question" };
+const PILL_ICON: Record<ReviewStatus, IconName> = { approved: "check", change: "comment-edit", question: "question" };
 
-export function reviewPill(s: ReviewStatus | null): Raw {
-  if (!s) return raw("");
-  return html`<span class="rv-pill rv-${s}" title="${STATUS_LABEL[s]}">${icon(PILL_ICON[s], 12)}${STATUS_LABEL[s]}</span>`;
-}
-
-/** The word for the mark on `id`: its verdict, or "Out of date" when the text changed since. Empty when unreviewed. */
+/** The word for the mark on `id`: its verdict, "Out of date" when the content changed since, or "Not saved" when the
+ * save failed. Empty when unreviewed. */
 export function markPill(store: ReviewStore, id: string): Raw {
   const m = store.get(id);
   if (!m) return raw("");
+  if (store.saveState(id).state === "failed") return html`<span class="rv-pill rv-unsaved" title="This verdict did not reach the server">${icon("alert", 12)}Not saved: ${STATUS_LABEL[m.status]}</span>`;
   if (m.outdated) return html`<span class="rv-pill rv-stale" title="${OUTDATED_TEXT}">${icon("clock", 12)}${OUTDATED_LABEL}</span>`;
-  return reviewPill(m.status);
+  return html`<span class="rv-pill rv-${m.status}">${icon(PILL_ICON[m.status], 12)}${STATUS_LABEL[m.status]}</span>`;
 }
 
 /** Progress ring: approved, change, question and out-of-date shares of `t.total`, clockwise from the top. */
@@ -96,6 +93,8 @@ export function ring(t: Tally, size: number, label: string, inner: Raw | string 
   const a = (t.approved / Math.max(1, t.total)) * 100;
   const c = (t.change / Math.max(1, t.total)) * 100;
   const q = (t.question / Math.max(1, t.total)) * 100;
+  // Before the first verdict an empty circle reads as a radio button; an inbox says "nothing in yet".
+  if (t.approved + t.change + t.question + t.stale === 0 && !inner) return html`<span class="ring ring-empty" style="--s:${size}px" role="img" aria-label="${label}">${icon("inbox", Math.round(size * 0.9))}</span>`;
   return html`<span class="ring" style="--s:${size}px" role="img" aria-label="${label}"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-bg" cx="18" cy="18" r="15.9155"/>${arc("ring-approved", t.approved, 0)}${arc("ring-change", t.change, a)}${arc("ring-question", t.question, a + c)}${arc("ring-stale", t.stale, a + c + q)}</svg>${inner ? html`<span class="ring-in" aria-hidden="true">${inner}</span>` : ""}</span>`;
 }
 
@@ -108,7 +107,6 @@ export function tallyWords(t: Tally, what: string): string {
 
 export const blockedPill = (i: Issue): Raw => (i.blockedBy.length > 0 ? html`<span class="blocked-pill" title="Blocked by ${plural(i.blockedBy.length, "issue")}">${icon("blocked", 12)}Blocked</span>` : raw(""));
 
-export const issueRef = (i: Issue): string => `${i.repoFull}#${i.number}`;
 
 export function pager(page: number, pages: number, href: (p: number) => string): Raw {
   if (pages <= 1) return raw("");
@@ -126,9 +124,9 @@ export function pager(page: number, pages: number, href: (p: number) => string):
 /** Native <details> menu. Items are links so the hash route stays the source of truth. */
 export function dropdown(label: string, items: readonly { href: string; text: Raw | string; selected: boolean; count?: number }[], extraCls = ""): Raw {
   return html`<details class="dd ${extraCls}"><summary class="btn-link">${label}${icon("chevron-down", 12)}</summary>
-    <div class="dd-menu" role="menu" aria-label="${label}">
+    <div class="dd-menu">
       <div class="dd-title">${label}</div>
-      ${items.length === 0 ? html`<div class="dd-empty">Nothing to filter by</div>` : join(items.map((it) => html`<a role="menuitemcheckbox" aria-checked="${it.selected ? "true" : "false"}" class="dd-item ${it.selected ? "sel" : ""}" href="${it.href}"><span class="dd-check">${it.selected ? icon("check", 14) : raw("")}</span><span class="dd-text">${it.text}</span>${it.count !== undefined ? html`<span class="counter">${it.count}</span>` : raw("")}</a>`))}
+      ${items.length === 0 ? html`<div class="dd-empty">Nothing to filter by</div>` : join(items.map((it) => html`<a ${it.selected ? raw('aria-current="true"') : raw("")} class="dd-item ${it.selected ? "sel" : ""}" href="${it.href}"><span class="dd-check">${it.selected ? icon("check", 14) : raw("")}</span><span class="dd-text">${it.text}</span>${it.count !== undefined ? html`<span class="counter">${it.count}</span>` : raw("")}</a>`))}
     </div></details>`;
 }
 
@@ -136,7 +134,6 @@ export function blankslate(title: string, body: Raw | string, ic: IconName = "se
   return html`<div class="blankslate">${icon(ic, 32)}<h3>${title}</h3><p>${body}</p></div>`;
 }
 
-export const counter = (n: number): Raw => html`<span class="counter">${n.toLocaleString("en-US")}</span>`;
+export const counter = (n: number): Raw => html`<span class="counter">${num(n)}</span>`;
 
 export const queryHref = (base: string, q: string, extra: Readonly<Record<string, string | null>> = {}, keep?: URLSearchParams): string => withParams(base, { q: q.trim() || null, page: null, ...extra }, keep);
-export { hrefs };

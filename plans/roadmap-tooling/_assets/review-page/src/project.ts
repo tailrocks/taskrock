@@ -2,7 +2,8 @@ import type { Ctx, View } from "./ctx";
 import { html, join, plural, raw, type Raw } from "./html";
 import { icon, type IconName } from "./icons";
 import type { Issue, Project } from "./model";
-import { PROJECT_STATUSES, statusOf } from "./model";
+import { mapData, type MapData } from "./mapdata";
+import { PROJECT_STATUSES, STATUS } from "./model";
 import { matcher } from "./query";
 import { hrefs, withParams } from "./router";
 import { avatar, blankslate, counter, dropdown, kindIcon, labelPill, pager, person, progressBar, markPill, titleHtml, typeBadge } from "./ui";
@@ -11,9 +12,9 @@ type ViewId = "table" | "board" | "roadmap" | "needs-you" | "ready";
 const VIEWS: readonly { id: ViewId; label: string; icon: IconName; preset: string; portfolio: boolean; hint: string }[] = [
   { id: "table", label: "Table", icon: "table", preset: "", portfolio: true, hint: "" },
   { id: "board", label: "Board", icon: "board", preset: "", portfolio: true, hint: "" },
-  { id: "roadmap", label: "Roadmap", icon: "roadmap", preset: "", portfolio: true, hint: "No dates exist yet, so the x-axis is dependency depth: depth 1 has no blockers, depth N waits for a chain of N-1 issues." },
+  { id: "roadmap", label: "Roadmap", icon: "roadmap", preset: "", portfolio: true, hint: "No dates exist yet, so the x-axis is the plan chart's dependency step: step 1 has no blockers, step N waits for a chain of N-1 tasks." },
   { id: "needs-you", label: "Needs you", icon: "person", preset: "is:owner", portfolio: false, hint: "Issues whose Agent is Owner: questions and manual work that wait for you." },
-  { id: "ready", label: "Ready", icon: "check", preset: "is:ready", portfolio: false, hint: "Tasks with no blockers (depth 1): they can start now." },
+  { id: "ready", label: "Ready", icon: "check", preset: "is:ready", portfolio: false, hint: "Tasks with no blockers (step 1): they can start now." },
 ];
 const GROUPS = [
   { id: "none", label: "None" },
@@ -71,12 +72,13 @@ interface Col {
   readonly cell: (i: Issue) => Raw;
 }
 function columns(ctx: Ctx, p: Project, view: ViewId): Col[] {
+  const D = mapData(ctx);
   const title: Col = {
     label: "Title",
     cls: "c-title",
     cell: (i) => html`<span class="t-ico">${kindIcon(i.kind)}</span><a class="row-link" href="${hrefs.issue(i)}">${titleHtml(i.title)}</a><span class="muted num">#${i.number}</span><span class="rv-slot" data-for="${i.id}">${markPill(ctx.reviews, i.id)}</span>`,
   };
-  const status: Col = { label: "Status", cls: "c-status", cell: (i) => html`<span class="status-chip"><span class="status-dot"></span>${statusOf(i)}</span>` };
+  const status: Col = { label: "Status", cls: "c-status", cell: () => html`<span class="status-chip"><span class="status-dot"></span>${STATUS}</span>` };
   const milestone: Col = { label: "Milestone", cls: "c-ms", cell: (i) => html`<a class="muted-link" href="${hrefs.milestone(ctx.model.milestoneOf(i))}">${i.milestone}</a>` };
   const repo: Col = { label: "Repo", cls: "c-repo", cell: (i) => html`<a class="muted-link" href="${hrefs.issues({ org: i.org, name: i.repoName })}" title="${i.repoFull}">${i.repoName}</a>` };
   if (p.kind === "portfolio") {
@@ -86,7 +88,7 @@ function columns(ctx: Ctx, p: Project, view: ViewId): Col[] {
       milestone,
       { label: "Epics", cls: "c-prog", cell: (i) => html`${progressBar(0, i.children.length, "Epic progress: 0% complete", "slim")}<span class="muted sm">0 / ${i.children.length} epics</span>` },
       { label: "Tasks", cls: "c-n", cell: (i) => html`${plural(i.taskCount, "task")}` },
-      { label: "Depth", cls: "c-n", cell: (i) => html`${i.waveMin === i.waveMax ? `${i.waveMin}` : `${i.waveMin} to ${i.waveMax}`}` },
+      { label: "Steps", cls: "c-n", cell: (i) => { const s = D.span(i); return html`${s ? (s[0] === s[1] ? `${s[0]}` : `${s[0]} to ${s[1]}`) : "—"}`; } },
       repo,
     ];
   }
@@ -142,7 +144,7 @@ function boardView(ctx: Ctx, p: Project, items: Issue[], params: URLSearchParams
   const lane: GroupId = isGroup(laneId) && laneId !== "type" ? laneId : "none";
   const columnsOf = (key: string, list: Issue[], lanes: boolean): Raw =>
     html`<div class="board">${PROJECT_STATUSES.map((st) => {
-      const mine = list.filter((i) => statusOf(i) === st);
+      const mine = list.filter(() => STATUS === st);
       const k = `${p.org}/${p.number}/board/${lane}/${key}/${st}`;
       const limit = ui.shown.get(k) ?? 25;
       const more = mine.length - limit;
@@ -195,22 +197,24 @@ function roadNodes(p: Project, items: readonly Issue[], group: GroupId | "epic")
   return groupItems(tasks, g).map((grp) => ({ key: `g:${g}:${grp.key}`, label: html`<strong>${grp.key}</strong>`, issue: null, leaves: grp.items, kids: g === "milestone" ? epicNodes(grp.items) : grp.items.map(taskNode) }));
 }
 
-function roadmapView(p: Project, items: Issue[], group: GroupId | "epic"): Raw {
+function roadmapView(D: MapData, p: Project, items: Issue[], group: GroupId | "epic"): Raw {
   const nodes = roadNodes(p, items, group);
+  const lo1 = (i: Issue): number => D.span(i)?.[0] ?? 1;
+  const hi1 = (i: Issue): number => D.span(i)?.[1] ?? 1;
   if (nodes.length === 0) return blankslate("Nothing to plot", "No tasks match this view.", "roadmap");
-  const W = Math.max(1, ...nodes.flatMap((n) => n.leaves.map((l) => l.waveMax)));
-  const axis = html`<div class="rm-row rm-axis"><div class="rm-label">Depth</div><div class="rm-track" style="--W:${W}">${Array.from({ length: W }, (_, n) => html`<span class="rm-wave" style="grid-column:${n + 1}" title="Depth ${n + 1}">${n + 1}</span>`)}</div></div>`;
+  const W = Math.max(1, ...nodes.flatMap((n) => n.leaves.map(hi1)));
+  const axis = html`<div class="rm-row rm-axis"><div class="rm-label">Step</div><div class="rm-track" style="--W:${W}">${Array.from({ length: W }, (_, n) => html`<span class="rm-wave" style="grid-column:${n + 1}" title="Step ${n + 1}">${n + 1}</span>`)}</div></div>`;
   const render = (n: RNode, depth: number, single: boolean): Raw => {
     const open = n.kids.length > 0 && (ui.open.has(n.key) || (single && depth === 0));
     const counts = new Map<number, number>();
-    for (const l of n.leaves) counts.set(l.waveMin, (counts.get(l.waveMin) ?? 0) + 1);
-    const lo = Math.min(...n.leaves.map((l) => l.waveMin));
-    const hi = Math.max(...n.leaves.map((l) => l.waveMax));
+    for (const l of n.leaves) counts.set(lo1(l), (counts.get(lo1(l)) ?? 0) + 1);
+    const lo = Math.min(...n.leaves.map(lo1));
+    const hi = Math.max(...n.leaves.map(hi1));
     const leaf = n.kids.length === 0 && n.issue !== null && n.issue.kind === "Task";
     const maxC = Math.max(...counts.values());
     const track = leaf
-      ? html`<span class="rm-task" style="grid-column:${lo}" title="Depth ${lo}${n.issue && n.issue.blockedBy.length ? `, blocked by ${n.issue.blockedBy.map((b) => b.key).join(", ")}` : ", no blockers"}">${n.issue?.key}</span>`
-      : html`<span class="rm-bar" style="grid-column:${lo} / ${hi + 1}"></span>${[...counts].map(([w, c]) => html`<span class="rm-count" style="grid-column:${w};--a:${(0.25 + (0.75 * c) / maxC).toFixed(2)}" title="${plural(c, "task")} at depth ${w}">${c}</span>`)}`;
+      ? html`<span class="rm-task" style="grid-column:${lo}" title="Step ${lo}${n.issue && n.issue.blockedBy.length ? `, blocked by ${n.issue.blockedBy.map((b) => b.key).join(", ")}` : ", no blockers"}">${n.issue?.key}</span>`
+      : html`<span class="rm-bar" style="grid-column:${lo} / ${hi + 1}"></span>${[...counts].map(([w, c]) => html`<span class="rm-count" style="grid-column:${w};--a:${(0.25 + (0.75 * c) / maxC).toFixed(2)}" title="${plural(c, "task")} in step ${w}">${c}</span>`)}`;
     const toggle = n.kids.length ? html`<button type="button" class="tgl" data-act="rm-toggle" data-key="${n.key}" aria-expanded="${open ? "true" : "false"}" aria-label="${open ? "Collapse" : "Expand"} row">${icon(open ? "chevron-down" : "chevron-right", 14)}</button>` : html`<span class="tgl"></span>`;
     return html`<div class="rm-row depth-${depth}"><div class="rm-label" style="--d:${depth}">${toggle}${n.issue ? kindIcon(n.issue.kind, 14) : ""}<span class="rm-text">${n.label}</span>${leaf ? "" : html`<span class="muted sm">${plural(n.leaves.length, "task")}</span>`}</div><div class="rm-track" style="--W:${W}">${track}</div></div>${open ? join(n.kids.map((k) => render(k, depth + 1, false))) : ""}`;
   };
@@ -243,7 +247,7 @@ export function projectView(ctx: Ctx, p: Project, params: URLSearchParams): View
         ? raw("")
         : dropdown(`Group: ${rGroup === "epic" ? "Epic" : (GROUPS.find((g) => g.id === rGroup)?.label ?? "Milestone")}`, [...GROUPS.filter((g) => g.id === "milestone" || g.id === "repo" || g.id === "agent").map((g) => ({ id: g.id as string, label: g.label })), { id: "epic", label: "Epic" }].map((g) => ({ href: pick("group", g.id, "milestone"), text: `Group by ${g.label.toLowerCase()}`, selected: rGroup === g.id })))
       : dropdown(`Group by: ${GROUPS.find((g) => g.id === group)?.label ?? "None"}`, GROUPS.map((g) => ({ href: pick("group", g.id, defaultGroup), text: g.id === "none" ? "No grouping" : g.label, selected: group === g.id })));
-  const content = cur.id === "board" ? boardView(ctx, p, items, params) : cur.id === "roadmap" ? roadmapView(p, items, rGroup) : tableView(ctx, p, cur.id, items, params, group);
+  const content = cur.id === "board" ? boardView(ctx, p, items, params) : cur.id === "roadmap" ? roadmapView(mapData(ctx), p, items, rGroup) : tableView(ctx, p, cur.id, items, params, group);
   return {
     title: `${p.title} · ${p.org} projects`,
     body: html`<div class="project-bar"><div class="container wide"><nav class="crumbs" aria-label="Breadcrumb"><a href="${hrefs.org(p.org)}">${p.org}</a><span class="sep">/</span><a href="${hrefs.projects(p.org)}">Projects</a></nav><h1 class="proj-h">${icon("project", 18)}<span>${p.title}</span><span class="muted">#${p.number}</span></h1><p class="muted">${p.description}</p>

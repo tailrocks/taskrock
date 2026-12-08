@@ -26,4 +26,7 @@ export function html(strings: TemplateStringsArray, ...vals: readonly Part[]): R
 }
 
 export const join = (items: readonly Raw[], sep = ""): Raw => new Raw(items.map((r) => r.value).join(sep));
-export const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const numbers = new Intl.NumberFormat("en-US");
+/** "1,065": one shared formatter, since toLocaleString builds a new one per call. */
+export const num = (n: number): string => (n < 1000 && n > -1000 ? String(n) : numbers.format(n));
+export const plural = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;

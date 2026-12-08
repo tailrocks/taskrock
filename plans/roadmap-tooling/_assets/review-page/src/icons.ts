@@ -51,9 +51,11 @@ const PATHS = {
   "arrow-left": '<path d="M13 8H3M7 4 3 8l4 4"/>',
   "arrow-right": '<path d="M3 8h10M9 4l4 4-4 4"/>',
   flag: '<path d="M3.5 14.5V2"/><path d="M3.5 2.5h9l-2 3 2 3h-9"/>',
+  alert: '<path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3"/><circle cx="8" cy="11.6" r=".6" fill="currentColor" stroke="none"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;
+export const isIconName = (v: unknown): v is IconName => typeof v === "string" && Object.hasOwn(PATHS, v);
 
 export function icon(name: IconName, size = 16, cls = ""): Raw {
   return new Raw(
@@ -61,7 +63,8 @@ export function icon(name: IconName, size = 16, cls = ""): Raw {
   );
 }
 
+/** The taskrock cairn: three stacked stones in one ink colour (design.md, "Brand mark"). */
 export const logo = (): Raw =>
   new Raw(
-    '<svg class="ic" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="2" y="2" width="28" height="28" rx="7" fill="currentColor"/><path d="M9 22v-4M14 22V13M19 22v-7M24 22V9" stroke="var(--logo-fg)" stroke-width="2.6" stroke-linecap="round"/></svg>',
+    '<svg class="ic" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><rect x="9.25" y="3" width="6.5" height="4" rx="2"/><rect x="6" y="8.5" width="12" height="5" rx="2.5"/><rect x="3" y="15" width="18" height="6" rx="3"/></svg>',
   );

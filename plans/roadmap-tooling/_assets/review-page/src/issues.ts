@@ -1,12 +1,12 @@
 import { repoHeader } from "./chrome";
 import type { Ctx, View } from "./ctx";
-import { html, join, plural, raw, type Raw } from "./html";
+import { html, join, plural, raw, type Raw, num } from "./html";
 import { icon } from "./icons";
 import type { Issue, Milestone, Repo } from "./model";
 import { clearTerm, hasTerm, matcher, parseQuery, SORTS, sortIssues, sortOf, toggleTerm, withoutState } from "./query";
 import { OUTDATED_LABEL, STATUS_LABEL } from "./reviews";
 import { hrefs, withParams } from "./router";
-import { avatar, blankslate, blockedPill, counter, dropdown, kindIcon, labelPill, markPill, PAGE_SIZE, pager, progressBar, queryHref, reviewBar, subPill, titleHtml } from "./ui";
+import { avatar, blankslate, blockedPill, dropdown, kindIcon, labelPill, markPill, PAGE_SIZE, pager, progressBar, queryHref, reviewBar, subPill, titleHtml } from "./ui";
 
 export function issueRow(ctx: Ctx, i: Issue, o: { showRepo?: boolean; words?: readonly string[] } = {}): Raw {
   const repo = ctx.model.repos.get(i.repoFull);
@@ -37,7 +37,7 @@ function listBlock(ctx: Ctx, s: Scope): Raw {
   const pool = s.milestone ? s.milestone.issues : s.repo.issues;
   const q = (s.params.get("q") ?? "").trim() || "is:open";
   const match = matcher(q, ctx.match);
-  const hits = sortIssues(pool.filter(match), sortOf(q));
+  const hits = sortIssues(pool.filter(match), sortOf(q), ctx.match.step);
   const total = withoutState(q) === "" ? pool.length : pool.filter(matcher(withoutState(q), ctx.match)).length;
   const closedMode = hasTerm(q, "is", "closed");
   const pages = Math.max(1, Math.ceil(hits.length / PAGE_SIZE));
@@ -71,12 +71,12 @@ function listBlock(ctx: Ctx, s: Scope): Raw {
     ${clear}
     <div class="box list-box">
       <div class="box-head list-head">
-        <div class="state-toggle"><a href="${go(toggleTerm(withoutState(q), "is", "open"))}" ${!closedMode ? html`aria-current="true" class="on"` : ""}>${icon("issue-open", 16)}Open <span class="n">${total.toLocaleString("en-US")}</span></a><a href="${go(toggleTerm(withoutState(q), "is", "closed"))}" ${closedMode ? html`aria-current="true" class="on"` : ""}>${icon("issue-closed", 16)}Closed <span class="n">0</span></a></div>
+        <div class="state-toggle"><a href="${go(toggleTerm(withoutState(q), "is", "open"))}" ${!closedMode ? html`aria-current="true" class="on"` : ""}>${icon("issue-open", 16)}Open <span class="n">${num(total)}</span></a><a href="${go(toggleTerm(withoutState(q), "is", "closed"))}" ${closedMode ? html`aria-current="true" class="on"` : ""}>${icon("issue-closed", 16)}Closed <span class="n">0</span></a></div>
         <div class="filters">${dds}</div>
       </div>
       ${rows.length === 0 ? blankslate("No results matched your search.", html`Plan issues start open, so <code>is:closed</code> is empty. Try removing a filter.`) : html`<ul class="rows" id="list">${join(rows.map((i) => issueRow(ctx, i, { words })))}</ul>`}
     </div>
-    <p class="list-foot muted">${hits.length === 0 ? "" : `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + rows.length} of ${hits.length.toLocaleString("en-US")}`}</p>
+    <p class="list-foot muted">${hits.length === 0 ? "" : `${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + rows.length} of ${num(hits.length)}`}</p>
     ${pager(page, pages, (p) => withParams(s.base, { page: p === 1 ? null : String(p) }, s.params))}`;
 }
 
@@ -114,4 +114,3 @@ export function milestonesView(ctx: Ctx, repo: Repo): View {
   };
 }
 
-export { counter };

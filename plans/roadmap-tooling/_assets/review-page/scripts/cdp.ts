@@ -1,0 +1,136 @@
+// A small Chrome DevTools Protocol client for the browser scripts (shots, perf, journeys). Headless Chrome, one tab.
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export interface Browser {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  evaluate(expression: string): Promise<unknown>;
+  waitFor(expression: string, what?: string, tries?: number): Promise<void>;
+  /** Console errors, browser log errors (CSP violations, failed loads) and page exceptions seen so far. */
+  readonly problems: string[];
+  /** Run `fn` for every DevTools event of this method (after it is enabled by the caller). */
+  on(method: string, fn: (params: Record<string, unknown>) => void): void;
+  /** Run `source` before any script of every later document. */
+  addInitScript(source: string): Promise<void>;
+  /** A real key press (not a synthetic DOM event): `key` as in KeyboardEvent.key, e.g. "Tab". */
+  press(key: string, shift?: boolean): Promise<void>;
+  /** A PNG of the viewport, written to `path`. */
+  screenshot(path: string): Promise<void>;
+  label: string;
+  close(): Promise<void>;
+}
+
+const CHROME_DEFAULTS = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+];
+
+/** The Chrome to drive: CHROME_PATH (or CHROME), else the first macOS or Linux default that exists; null when there is none. */
+export function chromePath(): string | null {
+  const set = process.env["CHROME_PATH"] ?? process.env["CHROME"];
+  if (set) return existsSync(set) ? set : null;
+  return CHROME_DEFAULTS.find((p) => existsSync(p)) ?? null;
+}
+
+export async function launch(): Promise<Browser> {
+  const chrome = chromePath();
+  if (!chrome) throw new Error("Chrome not found: set CHROME_PATH");
+  const profile = mkdtempSync(join(tmpdir(), "taskrock-cdp-"));
+  const port = 9400 + Math.floor(Math.random() * 500);
+  const proc = Bun.spawn([chrome, "--headless=new", `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profile}`, "about:blank"], { stdout: "ignore", stderr: "ignore" });
+  let url = "";
+  for (let i = 0; i < 60 && !url; i++) {
+    try {
+      const list: unknown = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      if (Array.isArray(list)) for (const t of list) if (typeof t === "object" && t !== null && "type" in t && t.type === "page" && "webSocketDebuggerUrl" in t && typeof t.webSocketDebuggerUrl === "string") url = t.webSocketDebuggerUrl;
+    } catch {
+      /* Chrome is still starting */
+    }
+    if (!url) await Bun.sleep(200);
+  }
+  if (!url) throw new Error("Chrome did not start");
+  const ws = new WebSocket(url);
+  await new Promise((ok) => ws.addEventListener("open", ok, { once: true }));
+  let seq = 0;
+  const pending = new Map<number, (v: unknown) => void>();
+  const handlers = new Map<string, ((params: Record<string, unknown>) => void)[]>();
+  const KEYS: Record<string, { code: string; vk: number }> = { Tab: { code: "Tab", vk: 9 }, Escape: { code: "Escape", vk: 27 }, Enter: { code: "Enter", vk: 13 }, ArrowLeft: { code: "ArrowLeft", vk: 37 }, ArrowRight: { code: "ArrowRight", vk: 39 }, ArrowDown: { code: "ArrowDown", vk: 40 }, ArrowUp: { code: "ArrowUp", vk: 38 } };
+  const b: Browser = {
+    problems: [],
+    label: "",
+    on(method, fn) {
+      handlers.set(method, [...(handlers.get(method) ?? []), fn]);
+    },
+    async addInitScript(source) {
+      await b.send("Page.addScriptToEvaluateOnNewDocument", { source });
+    },
+    async press(key, shift = false) {
+      const k = KEYS[key];
+      if (!k) throw new Error(`press: unknown key ${key}`);
+      const base = { key, code: k.code, windowsVirtualKeyCode: k.vk, modifiers: shift ? 8 : 0 };
+      await b.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+      await b.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    },
+    async screenshot(path) {
+      const r = await b.send("Page.captureScreenshot", { format: "png" });
+      if (typeof r === "object" && r !== null && "data" in r && typeof r.data === "string") await Bun.write(path, Buffer.from(r.data, "base64"));
+      else throw new Error("screenshot failed");
+    },
+    send(method, params = {}) {
+      const id = ++seq;
+      ws.send(JSON.stringify({ id, method, params }));
+      return new Promise((ok) => pending.set(id, ok));
+    },
+    async evaluate(expression) {
+      const r = await b.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      if (typeof r === "object" && r !== null && "exceptionDetails" in r) b.problems.push(`${b.label}: evaluate threw ${JSON.stringify(r.exceptionDetails).slice(0, 300)}`);
+      return typeof r === "object" && r !== null && "result" in r && typeof r.result === "object" && r.result !== null && "value" in r.result ? r.result.value : undefined;
+    },
+    async waitFor(expression, what = expression, tries = 100) {
+      for (let i = 0; i < tries; i++) {
+        if ((await b.evaluate(expression)) === true) return;
+        await Bun.sleep(50);
+      }
+      b.problems.push(`${b.label}: timed out waiting for ${what}`);
+    },
+    async close() {
+      ws.close();
+      proc.kill();
+      await proc.exited;
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+  ws.addEventListener("message", (ev) => {
+    const msg: unknown = JSON.parse(String(ev.data));
+    if (typeof msg !== "object" || msg === null) return;
+    if ("id" in msg && typeof msg.id === "number") {
+      pending.get(msg.id)?.("result" in msg ? msg.result : msg);
+      pending.delete(msg.id);
+    } else if ("method" in msg) {
+      const params = "params" in msg ? JSON.stringify(msg.params).slice(0, 400) : "";
+      if ("params" in msg && typeof msg.params === "object" && msg.params !== null && typeof msg.method === "string") {
+        const raw = Object.fromEntries(Object.entries(msg.params));
+        for (const fn of handlers.get(msg.method) ?? []) fn(raw);
+      }
+      // A browser intervention (a beforeunload prompt without a user gesture) is Chrome's note about the test driver, not a page error.
+      if (msg.method === "Log.entryAdded" && params.includes('"level":"error"') && !params.includes('"source":"intervention"')) b.problems.push(`${b.label}: log ${params}`);
+      if (msg.method === "Runtime.exceptionThrown") b.problems.push(`${b.label}: exception ${params}`);
+      if (msg.method === "Runtime.consoleAPICalled" && params.includes('"type":"error"')) b.problems.push(`${b.label}: console.error ${params}`);
+    }
+  });
+  await b.send("Runtime.enable");
+  await b.send("Page.enable");
+  await b.send("Log.enable");
+  return b;
+}
+
+/** Width, theme and reduced motion, as a viewer's device would set them. */
+export async function viewport(b: Browser, width: number, theme: "light" | "dark", height = 900): Promise<void> {
+  await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+  await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+}

@@ -4,6 +4,9 @@ import type { Issue, Milestone, Project, Repo } from "./model";
 export type MapAt = { readonly level: 0 } | { readonly level: 1; readonly wave: string } | { readonly level: 2; readonly wave: string; readonly epic: string };
 
 export type Route =
+  | { readonly kind: "overview"; readonly params: URLSearchParams }
+  | { readonly kind: "outcome"; readonly part: string }
+  | { readonly kind: "plan"; readonly params: URLSearchParams }
   | { readonly kind: "map"; readonly at: MapAt; readonly params: URLSearchParams }
   | { readonly kind: "proposal"; readonly params: URLSearchParams }
   | { readonly kind: "browse" }
@@ -33,13 +36,16 @@ export function parseHash(hash: string): Route {
   }
   const [a, b, c, d, e] = parts;
   const num = (s: string | undefined): number | null => (s !== undefined && /^\d+$/.test(s) ? Number(s) : null);
-  if (parts.length === 0 || (a === "map" && parts.length === 1)) return { kind: "map", at: { level: 0 }, params };
+  if (parts.length === 0) return { kind: "overview", params };
+  if (a === "outcome" && b && parts.length === 2) return { kind: "outcome", part: b };
+  if (a === "plan" && parts.length === 1) return { kind: "plan", params };
+  if (a === "map" && parts.length === 1) return { kind: "map", at: { level: 0 }, params };
   if (a === "map" && b && parts.length === 2) return { kind: "map", at: { level: 1, wave: b }, params };
   if (a === "map" && b && c && d && parts.length === 4) return { kind: "map", at: { level: 2, wave: b, epic: `${c}/${d}` }, params };
   if (a === "proposal" && parts.length === 1) return { kind: "proposal", params };
   if (a === "browse" && parts.length === 1) return { kind: "browse" };
-  // The old home page is gone; its address leads to the map.
-  if (a === "home" && parts.length === 1) return { kind: "map", at: { level: 0 }, params };
+  // The old home page is gone; its address leads to the overview.
+  if (a === "home" && parts.length === 1) return { kind: "overview", params };
   if (a === "review" && parts.length === 1) return { kind: "review", params };
   if (a === "search" && parts.length === 1) return { kind: "search", params };
   if (a === "orgs" && b && c === "projects") {
@@ -70,7 +76,7 @@ export function withParams(base: string, params: Readonly<Record<string, string 
   return s ? `${base}?${s}` : base;
 }
 
-export function mapPath(at: MapAt): string {
+function mapPath(at: MapAt): string {
   switch (at.level) {
     case 0:
       return "#/map";
@@ -82,6 +88,9 @@ export function mapPath(at: MapAt): string {
 }
 
 export const hrefs = {
+  overview: (params?: Readonly<Record<string, string | null>>): string => withParams("#/", params ?? {}),
+  outcome: (part: string): string => `#/outcome/${seg(part)}`,
+  plan: (params?: Readonly<Record<string, string | null>>): string => withParams("#/plan", params ?? {}),
   browse: "#/browse",
   map: (at: MapAt, params?: Readonly<Record<string, string | null>>): string => withParams(mapPath(at), params ?? {}),
   /** The plan overview; `at` is the id of the step, epic or task to scroll to. */

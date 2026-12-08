@@ -1,14 +1,14 @@
 import type { Ctx, View } from "./ctx";
 import { html, join, plural, type Raw } from "./html";
 import { icon } from "./icons";
-import { issueBody } from "./issue";
 import { renderMarkdown } from "./md";
 import type { Issue } from "./model";
 import { hrefs } from "./router";
 import type { Proposal, ProposalStepT } from "./schema";
 
 type ProposalCut = Proposal["cuts"][number];
-import { hueOf, WAVE_TEXT } from "./map-content";
+import { hueOf, stepWords } from "./map-content";
+import { issueText } from "./sections";
 import { openDrawer } from "./review-ui";
 import { titleHtml, typeBadge } from "./ui";
 
@@ -26,14 +26,14 @@ interface Sec {
 const sectionsOf = (ctx: Ctx): readonly Sec[] => [
   { id: "what", label: "What we are building" },
   { id: "glance", label: "The plan at a glance" },
-  { id: "steps", label: isWaves(ctx) ? "Wave by wave" : "Step by step" },
+  { id: "steps", label: `${stepWords(ctx.proposal.mode).Noun} by ${unit(ctx)}` },
   ...(ctx.proposal.cuts.length > 0 ? [{ id: "cuts", label: "Deferred, merged or dropped" }] : []),
   ...(ctx.proposal.relaxed.groups.length > 0 ? [{ id: "relaxed", label: "Dependencies we loosened to ship sooner" }] : []),
   { id: "owner", label: "Things only you can do" },
   { id: "risks", label: "Open risks and assumptions" },
 ];
 const isWaves = (ctx: Ctx): boolean => ctx.proposal.mode === "waves";
-const unit = (ctx: Ctx): string => (isWaves(ctx) ? "wave" : "step");
+const unit = (ctx: Ctx): string => stepWords(ctx.proposal.mode).noun;
 /** "3" for step 3, "W1" for wave 1. */
 const tag = (ctx: Ctx, n: number): string => (isWaves(ctx) ? `W${n}` : String(n));
 
@@ -97,16 +97,16 @@ export function shortTitle(i: Issue): string {
   const bare = (t: string): string => t.replace(/^In `[^`]+`:?\s*/, "");
   const title = bare(i.title.replace(/^\d+ [A-Za-z]+\d*\.\d+: /, "")).replace(/\.\.\.$/, "…");
   if (title.split(/\s+/).length >= 4) return title;
-  const outcome = bare((i.sections.find((s) => s.heading === "Outcome")?.body ?? "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
+  const outcome = bare(i.summary);
   return outcome.length > title.length ? clip(outcome, 100) : title;
 }
 
 /** The colour of a step: a wave's own colour from the map, else the plan phase's hue. Both set `--hue`, which app.css reads. */
 const hueAttr = (ctx: Ctx, s: ProposalStepT): Raw => (isWaves(ctx) ? html`data-w="${hueOf(s.n)}"` : html`style="--hue:hsl(${ctx.proposal.phases.find((p) => p.id === s.phase)?.hue ?? 210} 65% 48%)"`);
 /** A step's name: from the one wave table, else as the plan wrote it. */
-const nameOf = (s: ProposalStepT): string => WAVE_TEXT[s.phase]?.label ?? s.name;
+const nameOf = (ctx: Ctx, s: ProposalStepT): string => ctx.content.waves[s.phase]?.label ?? s.name;
 const phaseLabel = (ctx: Ctx, s: ProposalStepT): string => ctx.proposal.phases.find((p) => p.id === s.phase)?.label ?? "";
-const stepName = (ctx: Ctx, n: number): string => { const s = ctx.proposal.steps.find((x) => x.n === n); return s ? nameOf(s) : `#${n}`; };
+const stepName = (ctx: Ctx, n: number): string => { const s = ctx.proposal.steps.find((x) => x.n === n); return s ? nameOf(ctx, s) : `#${n}`; };
 const stepLabel = (ctx: Ctx, n: number): string => (isWaves(ctx) ? tag(ctx, n) : (ctx.proposal.steps.find((s) => s.n === n)?.label ?? `#${n}`));
 const atLink = (id: string, label: Raw | string, cls = ""): Raw => html`<a class="${cls}" href="${hrefs.proposal(id)}" data-at="${id}">${label}</a>`;
 const stepLink = (ctx: Ctx, n: number): Raw => atLink(A.step(n), html`${stepLabel(ctx, n)}: ${stepName(ctx, n)}`);
@@ -165,7 +165,7 @@ function stepSection(ctx: Ctx, s: ProposalStepT): Raw {
   return html`<section class="step" id="${A.step(s.n)}" data-spy aria-labelledby="${A.step(s.n)}-h" ${hueAttr(ctx, s)}>
     <header class="step-head">
       <span class="step-n" aria-hidden="true">${tag(ctx, s.n)}</span>
-      <div class="step-title">${isWaves(ctx) ? "" : html`<p class="phase-tag">${phaseLabel(ctx, s)}</p>`}<h3 id="${A.step(s.n)}-h">${nameOf(s)}</h3>
+      <div class="step-title">${isWaves(ctx) ? "" : html`<p class="phase-tag">${phaseLabel(ctx, s)}</p>`}<h3 id="${A.step(s.n)}-h">${nameOf(ctx, s)}</h3>
         <p class="step-counts">${plural(s.counts.epics, "task group")} · ${plural(s.counts.tasks, "task")}${s.counts.owner > 0 ? html` · <span class="owner-text">${s.counts.owner} only you</span>` : ""}</p></div>
     </header>
     <div class="prose">
@@ -205,26 +205,28 @@ function glance(ctx: Ctx): Raw {
   const total = P.steps.length;
   const phases = P.phases.map((p) => ({ ...p, steps: P.steps.filter((s) => s.phase === p.id) })).filter((p) => p.steps.length > 0);
   if (isWaves(ctx)) {
-    return html`<ol class="phases waves">${join(P.steps.map((s) => html`<li class="phase" ${hueAttr(ctx, s)}><ol class="gl-list"><li>${atLink(A.step(s.n), html`<span class="gl-n">${tag(ctx, s.n)}</span><span class="gl-body"><strong>${nameOf(s)}</strong><span class="gl-short">${s.short}</span><span class="gl-counts">${plural(s.counts.epics, "task group")} · ${plural(s.counts.tasks, "task")}${s.counts.owner > 0 ? html` · <span class="owner-text">${s.counts.owner} yours</span>` : ""}</span></span>`, "gl")}</li></ol></li>`))}</ol>
+    return html`<ol class="phases waves">${join(P.steps.map((s) => html`<li class="phase" ${hueAttr(ctx, s)}><ol class="gl-list"><li>${atLink(A.step(s.n), html`<span class="gl-n">${tag(ctx, s.n)}</span><span class="gl-body"><strong>${nameOf(ctx, s)}</strong><span class="gl-short">${s.short}</span><span class="gl-counts">${plural(s.counts.epics, "task group")} · ${plural(s.counts.tasks, "task")}${s.counts.owner > 0 ? html` · <span class="owner-text">${s.counts.owner} yours</span>` : ""}</span></span>`, "gl")}</li></ol></li>`))}</ol>
       <p class="muted sm">${total} waves, in priority order. Wave 0 is what you must decide or set up now.</p>`;
   }
-  return html`<ol class="phasebar" aria-label="The six phases, in build order">${join(phases.map((p) => html`<li style="--hue:hsl(${p.hue} 65% 48%);flex-grow:${p.steps.length}"><span>${p.label}</span></li>`))}</ol>
+  return html`<ol class="phasebar" aria-label="The phases, in build order">${join(phases.map((p) => html`<li style="--hue:hsl(${p.hue} 65% 48%);flex-grow:${p.steps.length}"><span>${p.label}</span></li>`))}</ol>
     <ol class="phases">${join(phases.map((p) => html`<li class="phase" style="--hue:hsl(${p.hue} 65% 48%)"><h3 class="phase-h">${p.label}</h3>
-      <ol class="gl-list">${join(p.steps.map((s) => html`<li>${atLink(A.step(s.n), html`<span class="gl-n">${tag(ctx, s.n)}</span><span class="gl-body"><strong>${nameOf(s)}</strong><span class="gl-short">${s.short}</span><span class="gl-counts">${plural(s.counts.epics, "task group")} · ${plural(s.counts.tasks, "task")}${s.counts.owner > 0 ? html` · <span class="owner-text">${s.counts.owner} yours</span>` : ""}</span></span>`, "gl")}</li>`))}</ol></li>`))}</ol>
-    <p class="muted sm">${total} steps, in dependency order. Several can run side by side. Each step says what it waits for.</p>`;
+      <ol class="gl-list">${join(p.steps.map((s) => html`<li>${atLink(A.step(s.n), html`<span class="gl-n">${tag(ctx, s.n)}</span><span class="gl-body"><strong>${nameOf(ctx, s)}</strong><span class="gl-short">${s.short}</span><span class="gl-counts">${plural(s.counts.epics, "task group")} · ${plural(s.counts.tasks, "task")}${s.counts.owner > 0 ? html` · <span class="owner-text">${s.counts.owner} yours</span>` : ""}</span></span>`, "gl")}</li>`))}</ol></li>`))}</ol>
+    <p class="muted sm">${plural(total, unit(ctx))}, in dependency order. Several can run side by side. Each step says what it waits for.</p>`;
 }
 
 function whatSection(ctx: Ctx): Raw {
   const { intro } = ctx.proposal;
   const cards = (list: readonly { name: string; text: string }[]): Raw => html`<ul class="cards">${join(list.map((c) => html`<li><strong>${c.name}</strong><span>${c.text}</span></li>`))}</ul>`;
-  return html`<p>${intro.paragraph}</p>
+  // A plan with no products, foundation or rules written down gets no empty stack.
+  const stacked = intro.products.length + intro.foundation.length + intro.rules.length > 0;
+  return html`<p>${intro.paragraph}</p>${stacked ? html`
     <figure class="stack" aria-label="The products, the shared foundation and the rules">
       <div class="stack-row"><h3>Products</h3>${cards(intro.products)}</div>
       <div class="stack-arrow" aria-hidden="true">${icon("chevron-down", 16)} built on ${icon("chevron-down", 16)}</div>
       <div class="stack-row found"><h3>Shared foundation</h3>${cards(intro.foundation)}</div>
       <div class="stack-arrow" aria-hidden="true">${icon("chevron-down", 16)} guided by ${icon("chevron-down", 16)}</div>
       <div class="stack-row rules"><h3>Rules</h3>${cards(intro.rules)}</div>
-    </figure>`;
+    </figure>` : ""}`;
 }
 
 function ownerSection(ctx: Ctx): Raw {
@@ -279,7 +281,7 @@ function risksSection(ctx: Ctx): Raw {
 function toc(ctx: Ctx): Raw {
   const P = ctx.proposal;
   return html`<nav class="prop-toc" aria-label="On this page"><ol>
-    ${join(sectionsOf(ctx).map((s, n) => html`<li>${atLink(s.id, html`<span class="toc-n">${n + 1}</span>${s.label}`)}${s.id === "steps" ? html`<ol class="toc-steps">${join(P.steps.map((st) => html`<li ${hueAttr(ctx, st)}>${atLink(A.step(st.n), html`<span class="toc-dot"></span><span class="toc-sn">${tag(ctx, st.n)}</span>${nameOf(st)}`)}</li>`))}</ol>` : ""}</li>`))}
+    ${join(sectionsOf(ctx).map((s, n) => html`<li>${atLink(s.id, html`<span class="toc-n">${n + 1}</span>${s.label}`)}${s.id === "steps" ? html`<ol class="toc-steps">${join(P.steps.map((st) => html`<li ${hueAttr(ctx, st)}>${atLink(A.step(st.n), html`<span class="toc-dot"></span><span class="toc-sn">${tag(ctx, st.n)}</span>${nameOf(ctx, st)}`)}</li>`))}</ol>` : ""}</li>`))}
   </ol></nav>`;
 }
 
@@ -287,7 +289,7 @@ function jumpSelect(ctx: Ctx): Raw {
   return html`<div class="prop-jump"><label class="visually-hidden" for="prop-select">Jump to a section or step</label>
     <select id="prop-select" class="prop-select">
       <optgroup label="Sections">${join(sectionsOf(ctx).map((s, n) => html`<option value="${s.id}">${n + 1}. ${s.label}</option>`))}</optgroup>
-      <optgroup label="${isWaves(ctx) ? "Waves" : "Steps"}">${join(ctx.proposal.steps.map((s) => html`<option value="${A.step(s.n)}">${stepLabel(ctx, s.n)}: ${nameOf(s)}</option>`))}</optgroup>
+      <optgroup label="${stepWords(ctx.proposal.mode).Noun}s">${join(ctx.proposal.steps.map((s) => html`<option value="${A.step(s.n)}">${stepLabel(ctx, s.n)}: ${nameOf(ctx, s)}</option>`))}</optgroup>
     </select></div>`;
 }
 
@@ -307,7 +309,7 @@ function taskDrawer(ctx: Ctx, i: Issue): Raw {
     ${epic && step ? html`<p class="sm muted">In task group ${atLink(A.epic(step.n, epic.id), refOf(epic))} of ${stepLink(ctx, step.n)}</p>` : ""}
     ${owner ? html`<p class="pd-note">${titleHtml(owner.note)}</p>` : ""}
     ${waitList(ctx, i)}
-    <div class="markdown pd-md">${issueBody(i)}</div>
+    <div class="markdown pd-md" data-text-for="${i.id}">${issueText(i.id)}</div>
     <p class="pd-foot"><a class="btn btn-primary" href="${hrefs.issue(i)}">${icon("issue-open", 14)}Open the issue page</a></p>`;
 }
 
@@ -407,7 +409,7 @@ export function proposalView(ctx: Ctx, params: URLSearchParams): View {
           <ul class="stat-row"><li><strong>${P.totals.steps}</strong> ${u}s</li><li><strong>${P.totals.epics}</strong> task groups</li><li><strong>${P.totals.tasks}</strong> tasks</li><li class="owner-text"><strong>${P.totals.owner}</strong> only you can do</li><li><strong>${P.totals.decisions}</strong> decisions</li></ul>
           <p class="muted sm">Nothing here exists on GitHub yet. ${atLink("steps", `Jump to the ${u}s`)} or <a href="${hrefs.browse}">browse the planned issues</a>.</p></header>
         ${sections}
-        <p class="muted sm src">Written from the plans in <code>redesign/plans</code> (README, plans 00 to 12, REVIEW.md) and the owner decisions of steps 6 and 8. Counts and task lists come from the issue data file. Regenerate with <code>bun scripts/gen-proposal.ts</code>.</p>
+        <p class="muted sm src">Counts and task lists come from the issue data file. Regenerate with <code>bun scripts/gen-proposal.ts</code>.</p>
       </article></div>
       `,
     after: (root) => {

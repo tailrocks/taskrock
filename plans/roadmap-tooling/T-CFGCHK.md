@@ -3,7 +3,7 @@ key = "T-CFGCHK"
 title = "`check`: a `project` for each issue and a config for each organization"
 type = "Task"
 parent = "E-DRAFT"
-blocked_by = ["T-NEST"]
+blocked_by = ["T-JSON"]
 milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "codex"
@@ -36,6 +36,8 @@ An issue file may set `project`, and `taskrock check <draft> --config ChainArgos
   - unit tests of `ConfigArg::from_str` and `ConfigSet::read` in `crates/taskrock/src/config/set/tests.rs`: `a=f.toml` is owner `a`; `f.toml` and `./a=b/f.toml` are bare; `a/b=f` is bare; mixed forms, two bare forms and a repeated owner (`A=x`, `a=y`) are errors.
   - binary tests in `crates/taskrock/tests/check_config_set.rs`: `each_issue_is_checked_by_its_owners_config` (`check fixtures/draft-orgs --config tailrocks=fixtures/config-good.toml --config ChainArgos=fixtures/config-chainargos.toml` exits 1 and prints exactly one line, `T2.md: the section ## Rollback is missing`); `an_owner_without_a_config_is_a_finding` (only `--config tailrocks=...` exits 1 with the line `T2.md: no config for owner ChainArgos: pass --config <owner>=<file>`); `a_bare_config_applies_to_every_issue` (`--config fixtures/config-good.toml` prints `OK 4 issues`); `the_json_has_the_project_of_each_issue` (`--json`, T2's `project` is the ChainArgos project URL, T1's is the plan's).
 - Docs: `README.md` row `check`: `--config [<owner>=]<file>` may be repeated. `docs/structure.md`: the `config` row names `set`, "A draft" names the `project` key (add `project` to the list of issue keys) and the fixtures. `CHANGELOG.md`, heading `## 0.6.0`: bullets for `project` and for `--config <owner>=<file>`.
+- Findings: every finding of this task is built with a variant of `Rule` (`crates/taskrock/src/draft/check/rule.rs`, added by the task `check --json`) through the helper `at(issue, rule, message)`: the finding "no config for owner" is `Rule::NoConfig` (`no-config`). Severity error unless the text says warning. The message texts below do not change.
+- `project` (the resolved value: the issue's own, else the plan's) is a field of the private struct `IssueIdentity` of `draft/json.rs` (the hashed struct of the task `check --json`), so an edit of it changes the hash of that issue. Add a test in `draft/json/hash_tests.rs` that proves it.
 
 ## Steps
 

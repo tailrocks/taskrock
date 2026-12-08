@@ -2,10 +2,9 @@
 key = "T-PV10"
 title = "The ER diagram of a database"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
-blocked_by = ["T-PV9"]
-milestone = "v0.7.0"
+blocked_by = ["T-PV7"]
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - Dependency: `bun add elkjs`. The layout is computed once with ELK's layered algorithm and ports for columns; the drawing is hand-made SVG. No graph framework.
 - Routes: `Route` gets `{ kind: "db"; db: string; table: string | null; params: { hops: 1 | 2; tab: "diagram" | "anomalies" } }`. Defaults `hops=1`, `tab=diagram`. Parsed with zod. An unknown database or table renders not-found with the names of the closest matches.
 - `src/app/db/layout.ts`: `export async function layoutTables(tables: readonly TableArtefact[]): Promise<Layout>` returns for each table a box (x, y, w, h), for each column a port on the right and on the left side of its row, and for each foreign key a polyline from the port of its column to the port of the referenced column. A test must be able to read the port positions.
@@ -45,7 +45,7 @@ review_effort = "high"
 
 - [ ] `mise exec -- bun run check` exits 0
 - [ ] `bun test test/db-layout.test.ts test/mermaid.test.ts test/db-view.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4201 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4201/api/preview | jq -e '.state.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4201/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
+- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4201 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4201/api/snapshot | jq -e '.preview.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4201/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
 
 ## Out of scope
 

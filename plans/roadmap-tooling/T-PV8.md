@@ -2,9 +2,8 @@
 key = "T-PV8"
 title = "`schedule()`: a deterministic list schedule from sizes, lanes and waits"
 type = "Task"
-repo = "tailrocks/taskrock-review"
-parent = "E-PREVIEW"
-blocked_by = ["T-PV7"]
+parent = "E-TIME"
+blocked_by = ["T-TM1"]
 milestone = "v0.7.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
@@ -21,8 +20,9 @@ A pure function computes, for the scenarios `fast`, `plan` and `slow`, when ever
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - Owner decisions of 2026-12-08: a computed schedule is accepted when it comes only from stored `size`, lanes and waits; the calibration is 0.5 day for an `M` task in one lane (8 agent hours at 16 agent hours a day), to be recalibrated after the first wave (tripwire: a measured throughput that differs by more than 30%).
-- `src/adapters/lineage.ts` (the `estimate.toml` schema): add `lanes.fixed` (an array of `owner/repo`, default empty). A repository in `fixed` never gets an extra lane.
+- The `estimate.toml` schema is `src/adapters/estimate.ts` of the task `Sizes and estimate.toml reach the snapshot`; it already has `lanes.fixed`, `scenarios` and the waits keyed by draft key.
 - `src/model/schedule.ts`:
   ```ts
   export type Scenario = "fast" | "plan" | "slow";
@@ -47,6 +47,7 @@ A pure function computes, for the scenarios `fast`, `plan` and `slow`, when ever
   - `releaseFinish[wave]` is the largest finish of the tasks with a wave at or below that wave.
 - `verdictFor(finishDay, targetDay, unsized)`: `unsized > 0` is `unavailable`. Otherwise `slack = targetDay - finishDay`: `slack > 2` is `fits`, `0 <= slack <= 2` is `edge`, `slack < 0` is `misses` with `lateDays = -slack`. `targetDay` is the target date minus the start date in days.
 - Tests, in `test/schedule.test.ts`, with hand-written inputs: a chain of three `M` tasks in one lane finishes at 1.5 days; a fan-out of four `M` tasks takes 2 days in one lane and 1 day in two lanes; `extraLanes` adds a lane and `lanes.fixed` ignores it; a wait of 21 days on a critical task moves its successors; an owner task that ends on a no-work day moves to the next working day; a cycle returns `cycle` with the path; a missing size with `flatSize: null` returns `unsized`; with `flatSize: "M"` it schedules; `verdictFor` at slack 3 is `fits`, at 2 and at 0 is `edge`, at -1 is `misses`, and with one unsized task is `unavailable`; `scenarios` multiply the hours (`slow` is 1.6 times `plan`); the order is the same for the same input (run it twice).
+- Two paces, equal weight (owner decision of 2026-12-08, round 1): the scenarios are labelled inputs. `plan` is the accepted pace (0.5 day for an `M` task in one lane) and `fast` is the capacity-model pace read from `estimate.toml`; the function returns both, and no function or view picks one as "the" answer. A line such as `between 600-658 and 862 of 870 by 31 Dec` is built from the two results. Neither pace has been measured on the platform, so the first wave recalibrates both and a day-2 tripwire compares real merges with both lines; a measured rate differing by more than 30 percent from the line it falls under raises the finding `pace-tripwire`.
 
 ## Steps
 

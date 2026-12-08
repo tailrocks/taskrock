@@ -1,14 +1,9 @@
-import type { Kind, RawIssueT } from "./schema";
+import type { Kind, ProjectDef, SlimIssueT } from "./schema";
 
 export interface Label {
   readonly name: string;
   readonly kind: "plan" | "owner" | "stage";
   readonly hue: number;
-}
-
-export interface Section {
-  readonly heading: string;
-  readonly body: string;
 }
 
 export interface Issue {
@@ -27,7 +22,8 @@ export interface Issue {
   readonly reviewAgent: string | null;
   readonly reviewModel: string | null;
   readonly reviewEffort: string | null;
-  readonly sections: readonly Section[];
+  /** The first paragraph of the Outcome, plain text (the server cuts it from the sections, which load per issue). */
+  readonly summary: string;
   readonly labels: readonly Label[];
   readonly searchText: string;
   readonly crossIds: ReadonlySet<string>;
@@ -37,8 +33,6 @@ export interface Issue {
   children: Issue[];
   blockedBy: Issue[];
   blocking: Issue[];
-  waveMin: number;
-  waveMax: number;
   taskCount: number;
 }
 
@@ -83,14 +77,12 @@ export interface Model {
   readonly projects: readonly Project[];
   readonly milestoneOf: (i: Issue) => Milestone;
   readonly projectsOf: (i: Issue) => readonly Project[];
-  readonly maxWave: number;
-  readonly cycles: number;
 }
 
 export const PROJECT_STATUSES = ["Todo", "In Progress", "In Review", "Done"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
-// The plan data carries no progress: every planned issue starts in Todo.
-export const statusOf = (_: Issue): ProjectStatus => "Todo";
+/** The plan data carries no progress: every planned issue starts in Todo. */
+export const STATUS: ProjectStatus = "Todo";
 
 const RANK: Readonly<Record<Kind, number>> = { Initiative: 0, Epic: 1, Task: 2 };
 const planHue = (plan: string): number => (parseInt(plan, 10) * 47 + 200) % 360;
@@ -110,15 +102,7 @@ function natural(a: string, b: string): number {
   return 0;
 }
 
-export const PROJECT_DEFS: readonly (Omit<Project, "issues"> & { readonly match: (i: Issue) => boolean })[] = [
-  { org: "ChainArgos", number: 8, title: "ChainArgos Platform", description: "Delivery: every planned ChainArgos issue, from initiative to task.", kind: "delivery", match: (i) => i.org === "ChainArgos" },
-  { org: "ChainArgos", number: 12, title: "Roadmap", description: "Portfolio: the plan initiatives with their epic and sub-issue progress.", kind: "portfolio", match: (i) => i.org === "ChainArgos" && i.kind === "Initiative" },
-  { org: "tailrocks", number: 22, title: "trailrock", description: "Delivery for tailrocks/trailrock.", kind: "delivery", match: (i) => i.repoFull === "tailrocks/trailrock" },
-  { org: "tailrocks", number: 23, title: "weavelane", description: "Delivery for tailrocks/weavelane.", kind: "delivery", match: (i) => i.repoFull === "tailrocks/weavelane" },
-  { org: "tailrocks", number: 19, title: "schemalane", description: "Delivery for tailrocks/schemalane.", kind: "delivery", match: (i) => i.repoFull === "tailrocks/schemalane" },
-  { org: "tailrocks", number: 17, title: "ruxel", description: "Delivery for tailrocks/ruxel.", kind: "delivery", match: (i) => i.repoFull === "tailrocks/ruxel" },
-  { org: "tailrocks", number: 14, title: "velnor", description: "Delivery for tailrocks/velnor-new.", kind: "delivery", match: (i) => i.repoFull === "tailrocks/velnor-new" },
-];
+const matches = (m: ProjectDef["match"], i: Issue): boolean => (m.org === undefined || m.org === i.org) && (m.repo === undefined || m.repo === i.repoFull) && (m.kind === undefined || m.kind === i.kind);
 
 function describeRepo(r: Repo): string {
   const tasks = r.issues.filter((i) => i.kind === "Task" && i.agent !== "Owner");
@@ -137,13 +121,12 @@ function describeRepo(r: Repo): string {
   return `Planned work: ${top.join("; ").replace(/`/g, "")}${more > 0 ? `; and ${more} more ${more === 1 ? "epic" : "epics"}` : ""}.`;
 }
 
-export function buildModel(rawIssues: readonly RawIssueT[]): Model {
+export function buildModel(rawIssues: readonly SlimIssueT[], projectDefs: readonly ProjectDef[]): Model {
   const issues: Issue[] = rawIssues.map((r) => {
     const [org = "", repoName = ""] = r.repo.split("/");
-    const text = r.sections.map((s) => s.body).join("\n");
     const labels: Label[] = [{ name: `plan:${r.plan}`, kind: "plan", hue: planHue(r.plan) }];
     if (r.agent === "Owner") labels.push({ name: "owner", kind: "owner", hue: 40 });
-    if (/server stage 2/i.test(text)) labels.push({ name: "stage 2", kind: "stage", hue: 285 });
+    if (r.stage2) labels.push({ name: "stage 2", kind: "stage", hue: 285 });
     return {
       id: `${r.plan}/${r.key}`,
       plan: r.plan,
@@ -160,7 +143,7 @@ export function buildModel(rawIssues: readonly RawIssueT[]): Model {
       reviewAgent: r.review_agent,
       reviewModel: r.review_model,
       reviewEffort: r.review_effort,
-      sections: r.sections,
+      summary: r.summary,
       labels,
       searchText: `${r.title} ${r.key} ${r.plan} ${r.repo} ${r.milestone}`.toLowerCase(),
       crossIds: new Set(r.cross_blocked_by),
@@ -170,8 +153,6 @@ export function buildModel(rawIssues: readonly RawIssueT[]): Model {
       children: [],
       blockedBy: [],
       blocking: [],
-      waveMin: 1,
-      waveMax: 1,
       taskCount: 0,
     };
   });
@@ -196,44 +177,9 @@ export function buildModel(rawIssues: readonly RawIssueT[]): Model {
     for (const b of issue.blockedBy) b.blocking.push(issue);
   });
 
-  // waves: depth in the blocking graph; wave 1 = no blockers.
-  // A parent finishes with its last child, so blocking on a parent means blocking on its latest descendant.
-  const wave = new Map<string, number>();
-  const visiting = new Set<string>();
-  let cycles = 0;
-  const waveOf = (i: Issue): number => {
-    const known = wave.get(i.id);
-    if (known !== undefined) return known;
-    if (visiting.has(i.id)) {
-      cycles++;
-      return 0;
-    }
-    visiting.add(i.id);
-    let w = 1;
-    if (i.children.length > 0) for (const c of i.children) w = Math.max(w, waveOf(c));
-    else for (const b of i.blockedBy) w = Math.max(w, waveOf(b) + 1);
-    visiting.delete(i.id);
-    wave.set(i.id, w);
-    return w;
-  };
-  let maxWave = 1;
-  const span = (i: Issue): void => {
-    if (i.children.length === 0) {
-      i.waveMin = i.waveMax = waveOf(i);
-      i.taskCount = 1;
-    } else {
-      i.waveMin = Infinity;
-      i.waveMax = 0;
-      for (const c of i.children) {
-        if (c.taskCount === 0) span(c);
-        i.waveMin = Math.min(i.waveMin, c.waveMin);
-        i.waveMax = Math.max(i.waveMax, c.waveMax);
-        i.taskCount += c.taskCount;
-      }
-    }
-    maxWave = Math.max(maxWave, i.waveMax);
-  };
-  for (const i of issues) if (i.taskCount === 0) span(i);
+  // Leaf tasks under each issue. Dependency steps live in mapdata.ts, the one place that computes them.
+  const count = (i: Issue): number => (i.taskCount ||= i.children.length === 0 ? 1 : i.children.reduce((a, c) => a + count(c), 0));
+  for (const i of issues) count(i);
 
   [...issues].sort((a, b) => natural(a.plan, b.plan) || RANK[a.kind] - RANK[b.kind] || natural(a.key, b.key)).forEach((i, n) => {
     i.order = n;
@@ -275,7 +221,7 @@ export function buildModel(rawIssues: readonly RawIssueT[]): Model {
     o.repos.push(r);
     o.issues.push(...r.issues);
   }
-  const projects: Project[] = PROJECT_DEFS.map(({ match, ...p }) => ({ ...p, issues: issues.filter(match) }));
+  const projects: Project[] = projectDefs.map(({ match, ...p }) => ({ ...p, issues: issues.filter((i) => matches(match, i)) }));
   for (const p of projects) orgs.get(p.org)?.projects.push(p);
 
   const projectIndex = new Map<string, Project[]>();
@@ -293,7 +239,5 @@ export function buildModel(rawIssues: readonly RawIssueT[]): Model {
       return m;
     },
     projectsOf: (i) => projectIndex.get(i.id) ?? [],
-    maxWave,
-    cycles,
   };
 }

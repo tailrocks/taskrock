@@ -2,10 +2,9 @@
 key = "T-PV5"
 title = "`taskrock-review check`: the SQL, proto and GraphQL results and the first three rules"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
 blocked_by = ["T-PV4"]
-milestone = "v0.7.0"
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - CLI, `src/cli.ts` gets subcommands: `taskrock-review <draft>` (serve, as before), `taskrock-review check <draft> [--json]` and `taskrock-review --version`. Wrong arguments print the usage line and exit 2.
 - `src/preview/load.ts`: `export async function loadPreview(folder: string, options: { run: Runner; signal: AbortSignal }): Promise<Preview>` reads `taskrock check --json` through the runner, reads every file of `<folder>/_shared`, runs `parsePostgres` for each directory under `sql/` (the database name is the directory name), `readClickhouse`, `buildProto` (with `against` from `review.toml`), `composeGraphql`, the lineage parsers and `buildPreview`, and returns the `Preview` with every finding of the adapters and of the rules. The adapters do all the I/O; the rules are pure.
 - `src/rules/index.ts`: `export type Rule = (preview: Preview, report: Report, config: ReviewConfig) => readonly Finding[]` and `export const RULES: readonly { id: string; rule: Rule }[]`. `runRules` concatenates their findings sorted by file, then rule, then message.

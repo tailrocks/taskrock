@@ -1,10 +1,9 @@
 +++
 key = "T-RV6"
-title = "The map data and the big picture (level 0)"
+title = "The review client: one source of truth for marks, and the verdict controls"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-REVIEW"
-blocked_by = ["T-RV5"]
+blocked_by = ["T-RV4", "T-RV5"]
 milestone = "v0.7.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
@@ -17,41 +16,38 @@ review_effort = "high"
 +++
 ## Outcome
 
-`#/map` (and `#/`) shows the journey of the plan: one stop for each wave in order, with a bar for its tasks, its owner tasks, a "Start here" badge and a review progress line. Hovering or focusing a stop draws the links to the waves it needs and unlocks. The data comes only from the draft: no text of a product or wave is written in the code.
+The browser keeps review state in exactly two places: what the server last said, and what is still on its way to the server. It never invents a mark, never loses the words the owner typed, sends the hash it showed and the version it started from with every write, shows a 409 as what the server holds now, and names the scope of every bulk approve. The verdict controls (Approve, Ask for change, Ask a question, comment box, Undo banner, drawer) are built on it and used by every page.
 
 ## Decisions already made
 
-- Design source: `VISUAL-DESIGN.md` of the repository (sections 3 and 4, level 0). The old `map.ts` is in the first commit and may be read for the drawing code; the data layer is new.
-- `src/app/map/data.ts` (pure, no DOM): `export interface Stop { readonly id: string; readonly title: string; readonly description: string | null; readonly wave: number | null; readonly tasks: readonly Issue[]; readonly owners: number; readonly epics: number }`, `export interface MapData { readonly stops: readonly Stop[]; readonly links: ReadonlyMap<string, number>; readonly longestChain: (stop: Stop) => number }` and `export function mapData(model: Model): MapData`.
-  - A task is an issue with no children. A stop is a milestone of the plan; it is sorted by wave, a missing wave last, ties in the order of `plan.milestones`. A stop with no task is left out. An issue with no milestone goes to a stop with the id `none` and the title `No milestone`, last.
-  - `links` holds `"<blocker stop id>><waiting stop id>"` with the number of task-level `blocked_by` links between two different stops.
-  - `owners` counts the tasks with `isOwner`. `epics` counts the issues of type Epic that hold a task of the stop. `longestChain(stop)` is the number of tasks in the longest `blocked_by` path inside the stop.
-- Route: `Route` gets `{ kind: "map"; at: { level: 0 }; params: MapParams }`. `parseHash("")`, `"#/"` and `"#/map"` give it. `MapParams` is parsed with zod at the boundary: `mine` (`"1"` or absent). `hrefs.map(at, params)` builds the hash. The old `home` route and its summary page are removed; the counts move to the map toolbar.
-- `src/app/map/level0.ts`: `export function level0(ctx: Ctx, marks: MarksFile | null, params: MapParams): View`. A stop is a link to `#/map/<stop id>` (the next task builds that page; until then the link opens the not-found page). Each stop shows: its title, its description when it has one, the task count as a bar whose length is proportional to the count (never an area), the owner count with the word `you` and an icon, and its wave number. The first stop that has an owner task gets the badge `Start here`. Under the stops, one progress line `<a> of <t> issues approved, <s> stale`, from the marks. Arrows show the order. At 400 px wide the stops stack top to bottom.
-- Focus: on `mouseenter` or `focus` of a stop, links to the stops it needs and unlocks are drawn as arcs with their counts, and the other stops are dimmed. Motion runs only under `@media (prefers-reduced-motion: no-preference)`.
-- Colour: a stop's hue comes from its index in a table of 8 hues in `public/app.css` (custom properties `--wave-0` to `--wave-7`), repeated after 8; every stop also has an icon from `icons.ts` chosen by its index, and its title as text.
-- Fixture: `fixtures/draft-roadmap/`, a hand-written draft for the map and the later views, checked by `taskrock check fixtures/draft-roadmap --json` of the pinned version: `plan.toml` with 3 milestones (`W0 Decisions` wave 0, `W1 First` wave 1, `W2 Second` wave 2); 2 Initiatives, 4 Epics, 14 Tasks of which 3 are Owner tasks in `W0 Decisions`; blockers inside a wave and across waves; sections as in `draft-good`. Also `fixtures/draft-roadmap.check.json` (its output). The CI job `contract` diffs this file too.
-- `scripts/shoot-map.ts`: change it to take `<base url> [out dir]`, open `#/map` in headless Chrome (`CHROME` environment variable or the macOS default path) at 400, 700 and 1280 px, in light and in dark, save `map-l0-<width>-<scheme>.png`, and fail on a console error, a page exception or a horizontal overflow. Keep its shape; drop the shots of levels that do not exist.
-- Tests, in `test/map-data.test.ts` and `test/level0.test.ts`: stops in wave order and in plan order when no milestone has a wave; a stop with no task is dropped; the issues with no milestone form the last stop; `links` counts across stops; `longestChain` on the fixture; the bar length is proportional (3 tasks and 6 tasks give a 1 to 2 ratio); `Start here` is on the first stop with an owner task and only there; the progress line counts stale marks; `parseHash("#/map?mine=2")` gives the default params.
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
+- The prototype is the commit with the subject `chore(review): import the review page prototype` (find it with `git log --grep '^chore(review): import the review page prototype' --format=%H main`). It holds the review page of the roadmap session in the layout of its snapshot: flat `src/`, `server/`, `test/` and `scripts/`. Read a file with `git show <that commit>:packages/taskrock-review/<path>`. A task ports from it: copy a file, adapt it to the types of this package and split it when it is over 400 lines. A behavior that a test of the prototype checks must still be checked by a test of this package; the task names those tests.
+- Port `src/reviews.ts` (the `ReviewStore`, 385 lines) and `src/review-ui.ts` (307 lines) of the prototype, and the tests of `test/store.test.ts` and `test/journeys/core.test.ts` that cover them, adapting them to the model of `T-RV5` and the API of `T-RV4` (keys instead of `plan/key` ids, `hash` instead of `contentHash`, `updated` instead of `updatedAt`). Split into files of at most 400 lines: `src/app/review/store.ts`, `src/app/review/outbox.ts`, `src/app/review/bulk.ts`, `src/app/review/controls.ts`, `src/app/review/drawer.ts`.
+- State, exactly two sources: `server: ReadonlyMap<IssueKey, ServerMark>` (the last answer, with `hash` and `updated`) and `pending: ReadonlyMap<IssueKey, Pending>` where `Pending` is a distinct type (`{ status, comment, seen, base, state: "queued" | "saving" | "failed" | "rejected" | "conflict", error?: string }`). A `get(key)` returns `{ kind: "server", mark } | { kind: "pending", pending } | { kind: "none" }`; it never fabricates an `updated` or an `outdated: false`. The prototype's third store (`drafts`) is deleted.
+- Every write sends `seen` (the issue hash of the snapshot the page rendered) and `base` (the `updated` of the mark the page last saw, null for none). A 409 shows what the server holds now (`current`), keeps the owner's words in the box, offers `Use the current version` and `Save mine on top of it` (which resends with the new `seen` and `base`), and never retries by itself. A 4xx other than 409 is shown as a human sentence and has no Retry (it cannot work); a 5xx or a lost connection says `may not have been saved`, reloads the marks, and offers Retry.
+- Typing a comment with no verdict saves it as a question ("Ask a question"), with a visible chip `Saved as a question`; this direction blocks the gate and so can never approve by accident. The `typing` draft state is deleted. The comment box has `maxlength` 10,000 and a counter.
+- Bulk approve names its scope on the button: `Approve <part title>: <n> issues` for a part, `Approve everything: <n> issues` for the plan; the click sends one `POST /api/marks` with `seen` for exactly those keys and a fresh `opId`; the answer carries an Undo token; the banner says `Approved <n> issues. Undo` (and `Nothing changed` when every key was already approved at that hash); a lost response says `may not have been saved`, reloads the marks, and keeps the token when a repeat of the same `opId` returns it. Undo says how many it restored and which it `skipped` because they were written after the bulk. A failed pending entry that holds typed words is never settled away by a bulk.
+- Remove review (the trash action), and the keyboard shortcuts `a`, `r` and `q` (Advanced; they stay switchable in Help) all go through the same Undo banner. Closing the drawer on every route change; focus returns to the opener through `restoreFocus`. The marks reload on `visibilitychange` and on window focus, and open pages learn a mark went out of date. After `pagehide` with `persisted: true` the saving state is cleared and `pageshow` re-initialises; `beforeunload` warns only while something is unsaved; flushed entries are marked sent.
+- Parts and asks: a part-level `Ask for change` or `Ask a question` calls `PUT /api/asks/<key>` and is shown on the part with its comment (two lines and Edit); the verdict buttons have equal weight once a verdict exists.
+- Port the tests with their titles: from `test/store.test.ts`: "A: a verdict chosen while a comment waits keeps the new verdict and the text"; "B: removing a review while a comment waits never brings it back"; "B': removing while an earlier save is still in flight ends removed"; "C: typing on one item, then another, saves both"; "a failed save is not counted, says why, and Retry saves it"; "Approve all supersedes a failed save, and a save queued before it lands before it"; "a load failure is never 'no marks': the store says it failed and keeps trying"; and "a comment typed before any verdict stays a draft, then saves with the verdict" changed to "a comment typed before any verdict saves as a question with a visible chip". From `test/journeys/core.test.ts`: "races A, B, C: the later verdict wins, a removed review stays removed, two comments both save"; "Simple part: Approve, Ask for change and Ask a question sit side by side; Ask for change opens the comment box". New tests: a 409 shows the current version and keeps the words; a bulk names its scope; Undo skips a newer mark; a failed entry with words survives a bulk; a lost bulk response reloads and reports `may not have been saved`; a reload of the marks on `visibilitychange` marks an open page's item out of date; over-limit comment: `maxlength`, no Retry for a 4xx, one message once.
 
 ## Steps
 
-1. Write the fixture and the tests.
-2. Write `map/data.ts`.
-3. Add the route and the params.
-4. Write `level0.ts`, the styles and the focus behaviour.
-5. Update `scripts/shoot-map.ts`.
-6. Run the Done when commands.
-7. List in the pull request each mutation and the test it turned red: count the parents as tasks; sort by title; badge every stop.
+1. Port the tests and write the new ones; they fail.
+2. Port and split `reviews.ts` and `review-ui.ts` into the files above.
+3. Wire `main.ts` (the store lives in `Ctx`).
+4. Run the Done when commands.
+5. List in the pull request each mutation and the test it turned red: send no `seen`; ignore `base`; settle away a failed entry with words; fabricate an `outdated` flag; skip the Undo banner on keyboard approve.
 
 ## Done when
 
 - [ ] `bun run check` exits 0
-- [ ] `taskrock check fixtures/draft-roadmap --json | diff - fixtures/draft-roadmap.check.json` exits 0 with no output
-- [ ] `( bun src/cli.ts fixtures/draft-roadmap --port 4195 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4195/api/draft > /dev/null && break; sleep 0.2; done; bun scripts/shoot-map.ts http://127.0.0.1:4195/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0 (six pictures, no console error, no overflow)
-- [ ] `grep -rn "W1a\|Atlas\|Panoptes" src public` exits 1 with no output
+- [ ] `bun test test/review-store.test.ts test/review-bulk.test.ts` exits 0 and its summary has no `fail`
+- [ ] `bun test test/journeys/review-controls.test.ts` exits 0 with Chrome installed
+- [ ] `wc -l src/app/review/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0`
+- [ ] `mise run check` exits 0
 
 ## Out of scope
 
-- Level 1, level 2 and the task card (the next task).
-- Any text that belongs to one plan.
+- Pages: the controls are mounted by the issue page, the part pages and the review page (their tasks).
+- The receipt.

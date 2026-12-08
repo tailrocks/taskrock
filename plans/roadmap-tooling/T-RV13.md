@@ -1,0 +1,46 @@
++++
+key = "T-RV13"
+title = "The agent's reply under an owner's question"
+type = "Task"
+parent = "E-REVIEW"
+blocked_by = ["T-RV7"]
+milestone = "v0.7.0"
+agent = "tailrocks-frontend-engineer"
+runtime = "claude"
+model = "claude-sonnet-5-5"
+effort = "high"
+review_agent = "tailrocks-code-reviewer"
+review_runtime = "codex"
+review_model = "gpt-6.2-sol"
+review_effort = "high"
++++
+## Outcome
+
+When the owner asks a question or asks for a change, the agent that edits the draft can answer in one field, and the answer shows under the question on the issue page and on the review page. The owner sees at once which questions are answered and which are still open.
+
+## Decisions already made
+
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
+- The agent writes replies in `<draft>/.review/replies.json`, a file the app only reads (the marks file keeps one writer, the server, and the agent never writes it): `{"schema": 1, "replies": {"<key>": {"to": <updated of the mark or ask the reply answers>, "text": "<Markdown, at most 5,000 characters>", "at": "<UTC ISO 8601>"}}}`. The skill's step for an edit after a question writes it. The server watches the file with the same watcher as the draft, parses it with zod (`src/shared/replies-schema.ts`), and a file that does not parse is shown as one banner line `replies.json is invalid: <first issue>` and ignored.
+- `GET /api/replies` answers the replies. A reply belongs to a question when its `to` equals the `updated` of that mark or ask; a reply to an older version of the question is shown as `Answered an earlier question` below the current one, never as its answer. A reply is display only: it never changes a mark, a count or the gate.
+- The reply renders with `renderMarkdown` (sanitised). The state chip of a question becomes `Question asked` or `Answered` (a word and an icon); `Answered` does not close it: only the owner's new verdict does. The review page has the filter `?status=question` and a count `<n> questions, <m> answered`; the readiness panel still counts every open ask.
+- Tests: `test/replies.test.ts` (parse; a bad file is a banner and no crash; a reply with the right `to` answers; a stale `to` is shown as an earlier answer; a reply never changes `facts`); `test/reply-view.test.ts` (`happy-dom`: the reply renders sanitised with no script; the chip says `Answered`); journey `test/journeys/reply.test.ts` (write the file in a copy of the fixture, the page shows it without a reload; axe smoke check).
+
+## Steps
+
+1. Write the tests.
+2. Write the schema, the watcher read, the route and the views.
+3. Run the Done when commands.
+4. List in the pull request each mutation and the test it turned red: count an answered question as closed; render the reply unsanitised; apply a reply to a newer question.
+
+## Done when
+
+- [ ] `bun run check` exits 0
+- [ ] `bun test test/replies.test.ts test/reply-view.test.ts` exits 0 and its summary has no `fail`
+- [ ] `bun test test/journeys/reply.test.ts` exits 0 with Chrome installed
+- [ ] `mise run check` exits 0
+
+## Out of scope
+
+- The skill text that tells an agent to write replies (the skill task).
+- A conversation thread: one reply for each question.

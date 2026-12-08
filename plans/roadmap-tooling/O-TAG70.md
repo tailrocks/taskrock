@@ -25,7 +25,7 @@ Do not edit release assets by hand and do not push a second tag for the same ver
 
 ## Why it matters
 
-The review package, the skill and every user of `taskrock` install the released binary. The skill `taskrock-plan` checks the version of the tool, and the plugin repository raises its required version only after this release exists.
+The review app, the skill and every user of `taskrock` install the released binary. The skill `taskrock-plan` checks the version of the tool, and the plugin repository raises its required version only after this release exists.
 
 ## Recommended answer
 

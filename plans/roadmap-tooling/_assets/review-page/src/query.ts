@@ -1,5 +1,5 @@
 import type { Issue } from "./model";
-import { statusOf } from "./model";
+import { STATUS } from "./model";
 
 // GitHub-style search syntax: is:open label:x milestone:"Plan 01 Atlas" -assignee:Owner sort:depth free text
 export interface Term {
@@ -46,9 +46,9 @@ export function parseQuery(q: string): Parsed {
   };
 }
 
-export const quote = (v: string): string => (/[\s"]/.test(v) ? `"${v.replace(/"/g, "")}"` : v);
+const quote = (v: string): string => (/[\s"]/.test(v) ? `"${v.replace(/"/g, "")}"` : v);
 
-export function termValue(q: string, key: string): string | null {
+function termValue(q: string, key: string): string | null {
   return parseQuery(q).terms.find((t) => t.key === key && !t.neg)?.value ?? null;
 }
 export function hasTerm(q: string, key: string, value: string): boolean {
@@ -79,6 +79,8 @@ export function clearTerm(q: string, key: string): string {
 export type ReviewKey = "approved" | "change" | "question" | "stale" | "none";
 export interface MatchCtx {
   readonly review: (id: string) => ReviewKey;
+  /** The first plan-chart step of an issue (mapdata.ts); 0 for an issue with no planned task. */
+  readonly step: (i: Issue) => number;
 }
 
 function valuesOf(i: Issue, key: string, ctx: MatchCtx): string[] {
@@ -106,7 +108,7 @@ function valuesOf(i: Issue, key: string, ctx: MatchCtx): string[] {
     case "plan":
       return lc(i.plan);
     case "status":
-      return lc(statusOf(i));
+      return lc(STATUS);
     case "model":
       return lc(i.model);
     case "effort":
@@ -116,7 +118,7 @@ function valuesOf(i: Issue, key: string, ctx: MatchCtx): string[] {
     case "parent":
       return i.parent ? [i.parent.key.toLowerCase(), i.parent.title.toLowerCase()] : [];
     case "depth":
-      return [String(i.waveMin)];
+      return [String(ctx.step(i))];
     case "no":
     case "has": {
       const have: string[] = [];
@@ -152,7 +154,7 @@ export const SORTS = [
   { id: "newest", label: "Newest number" },
   { id: "title", label: "Alphabetical" },
   { id: "subissues", label: "Most sub-issues" },
-  { id: "depth", label: "Dependency depth" },
+  { id: "depth", label: "Plan step" },
 ] as const;
 export type SortId = (typeof SORTS)[number]["id"];
 const isSort = (v: string | null): v is SortId => SORTS.some((s) => s.id === v);
@@ -162,7 +164,7 @@ export function sortOf(q: string): SortId {
   return isSort(v) ? v : "plan";
 }
 
-export function sortIssues(list: Issue[], sort: SortId): Issue[] {
+export function sortIssues(list: Issue[], sort: SortId, step: (i: Issue) => number): Issue[] {
   const by = (cmp: (a: Issue, b: Issue) => number) => list.sort((a, b) => cmp(a, b) || a.order - b.order);
   switch (sort) {
     case "plan":
@@ -174,6 +176,6 @@ export function sortIssues(list: Issue[], sort: SortId): Issue[] {
     case "subissues":
       return by((a, b) => b.children.length - a.children.length);
     case "depth":
-      return by((a, b) => a.waveMin - b.waveMin);
+      return by((a, b) => step(a) - step(b));
   }
 }

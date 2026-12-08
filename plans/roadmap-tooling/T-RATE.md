@@ -3,7 +3,6 @@ key = "T-RATE"
 title = "A GitHub rate limit ends a command with `Error::RateLimited` and exit code 10"
 type = "Task"
 parent = "E-STOP"
-blocked_by = ["T-SIZE"]
 milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"

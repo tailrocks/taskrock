@@ -2,10 +2,9 @@
 key = "T-PV13"
 title = "The GraphQL explorer"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
-blocked_by = ["T-PV12"]
-milestone = "v0.7.0"
+blocked_by = ["T-PV7"]
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - It uses `columns()` of `src/app/explorer/columns.ts` from the gRPC explorer.
 - Routes: `Route` gets `{ kind: "graphql"; path: readonly string[]; params: { neighbours: "1" | null } }`, with `path` = `[]`, `[Root]` (`Query`, `Mutation` or `Subscription`), `[Type, field]` or `[Type]` (`gqlt:` page). Parsed with zod; unknown names are not-found with the closest match; the URL round-trips.
 - Columns: the three roots, the fields of a root, then the detail of a field or the fields of a type. A field's detail shows: the description; the arguments (name, type, default, each type a link); the return type (a link); `resolves via` chips (links to the gRPC explorer from `via`); `gateway-local` as a word when the lineage says so; `queried by` chips from the UI routes (`ui:` ids); `built by` task chips. A type page shows its fields and the interfaces it implements, with `implements Node` as a chip.
@@ -41,7 +41,7 @@ review_effort = "high"
 
 - [ ] `mise exec -- bun run check` exits 0
 - [ ] `bun test test/graphql-view.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4204 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4204/api/preview | jq -e '.state.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4204/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
+- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4204 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4204/api/snapshot | jq -e '.preview.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4204/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
 
 ## Out of scope
 

@@ -3,7 +3,7 @@ key = "T-EMBED"
 title = "One embed notation: a `taskrock-embed` block pulls a shared section into a body"
 type = "Task"
 parent = "E-RULES"
-blocked_by = ["T-WAVE"]
+blocked_by = ["T-NEST"]
 milestone = "v0.7.0"
 agent = "tailrocks-systems-engineer"
 runtime = "codex"
@@ -41,6 +41,8 @@ A fenced block with the info string `taskrock-embed` in an issue body is replace
   - unit tests in `crates/taskrock/src/draft/embed/tests.rs` (at most 150 lines, else siblings listed in `docs/structure.md`): one match expands and `## Methods` becomes `### Methods`; zero matches; two matches; an unclosed block; two lines in the block; the path `../plan.toml#x`; an absolute path; a missing file; a file that holds an embed block; an embed example inside a longer fence is not expanded; a level-5 matching heading with a level-6 sub-heading is moved to level 3.
   - binary tests in `crates/taskrock/tests/check_embed.rs`: `an_embed_is_expanded_in_the_json` (`check fixtures/draft-embed --json`: the `Decisions already made` section of `T1` holds `### Methods` and no `taskrock-embed`); `an_unresolved_embed_is_a_finding` (a copy in `Scratch` with the heading changed to `Nope`: exit 1, the line `T1.md: embed file proto.md has no heading Nope`); `an_edit_of_the_shared_file_changes_the_hash` (edit `_shared/proto.md`: the `hash` of `T1` changes, the hash of `E1` does not); `a_whole_file_is_fenced_with_its_language` (the `Steps` section of `T1` in the JSON holds a fence ```` ```sql ```` and the line `CREATE TABLE tenant`; a file that contains a line of three backticks gets a four-backtick fence; `notes.txt` gets the extension message); `an_expanded_body_over_the_limit_is_refused` (a shared section of 61,000 characters gives the line that `bodies` prints, `the body has ... characters. The limit is 60000`).
 - Docs: `docs/structure.md`, section "A draft": the notation, the folder `_shared`, the module `draft::embed::expand` and the fixture. `CHANGELOG.md`, heading `## 0.7.0`: a bullet.
+- Findings: every finding of this task is built with a variant of `Rule` (`crates/taskrock/src/draft/check/rule.rs`, added by the task `check --json`) through the helper `at(issue, rule, message)`: `Rule::Embed` (`embed`). Severity error unless the text says warning. The message texts below do not change.
+- Parallel work: other tasks of the initiative run at the same time and edit `draft/check.rs`, `docs/structure.md` and the `CHANGELOG.md` heading. The pull request that merges second rebases and keeps both sides; the layout test must stay green.
 
 ## Steps
 

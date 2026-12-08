@@ -33,6 +33,9 @@ A Task or Bug file may carry `builds = ["sql/identity/V003__session.sql", "proto
 - New fixture `crates/taskrock/fixtures/draft-builds/`: a copy of `draft-good` with `_shared/sql/identity/V001__tenant.sql` (`CREATE TABLE tenant (id uuid PRIMARY KEY);`), and `T01.md` with `builds = ["sql/identity/V001__tenant.sql"]`.
 - Tests, binary, in `crates/taskrock/tests/check_builds.rs`: `an_existing_file_passes_and_is_in_the_json`; `a_missing_file_is_a_finding` (a copy in `Scratch` with the file deleted: the line `T01.md: builds: _shared/sql/identity/V001__tenant.sql not found`); `a_path_that_escapes_is_refused` (`../plan.toml`); `an_unknown_extension_is_refused` (`notes.txt`); `builds_on_an_epic_is_refused`; `a_symbol_is_not_read` (`sql/identity/V001__tenant.sql#nothing` passes).
 - Docs: `docs/structure.md`, section "A draft": the key `builds`, the folder `_shared`, the fixture. `CHANGELOG.md`, heading `## 0.7.0`: a bullet.
+- Findings: every finding of this task is built with a variant of `Rule` (`crates/taskrock/src/draft/check/rule.rs`, added by the task `check --json`) through the helper `at(issue, rule, message)`: `Rule::Builds` (`builds`). Severity error unless the text says warning. The message texts below do not change.
+- `builds` is a field of the private struct `IssueIdentity` of `draft/json.rs` (the hashed struct of the task `check --json`), so an edit of it changes the hash of that issue. Add a test in `draft/json/hash_tests.rs` that proves it.
+- Parallel work: other tasks of the initiative run at the same time and edit `draft/check.rs`, `docs/structure.md` and the `CHANGELOG.md` heading. The pull request that merges second rebases and keeps both sides; the layout test must stay green.
 
 ## Steps
 

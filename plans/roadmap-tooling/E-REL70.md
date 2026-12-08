@@ -12,8 +12,9 @@ milestone = "v0.7.0"
 
 ## Decisions already made
 
-- The release ships the epic "Large-plan rules: `check` rules and the marks gate". It adds no code.
-- The review package and the skill are released after it, because both pin this version.
+- The release ships the epics "Large-plan rules", "The review app" and "The computed timeline and the cut simulator". It adds no code.
+- The skill is released after it, because it pins this version.
+- A release joins the trains: it waits only for the tasks it ships.
 
 ## Not yet specified
 

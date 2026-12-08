@@ -1,10 +1,9 @@
 +++
 key = "T-RV9"
-title = "Document the package and prove it against the released tool end to end"
+title = "The plan chart: parallel work, blockers and what each task unlocks"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-REVIEW"
-blocked_by = ["T-RV8"]
+blocked_by = ["T-RV5"]
 milestone = "v0.7.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
@@ -17,30 +16,37 @@ review_effort = "high"
 +++
 ## Outcome
 
-`README.md` explains how to run and use the package, and a test proves the whole loop with the real `taskrock`: approve every issue through the API, `apply --marks` lets the draft through its gate, then an edit of one issue makes its mark stale and the gate refuses.
+`#/plan` draws the dependency chart of the draft: rows for the parts (Simple) or the milestones and epics (Advanced), an x axis of dependency steps computed from the real `blocked_by` edges, bars that overlap where work can run in parallel, and a panel that names what a selected bar waits for and what it unlocks. It works on the 1,019-issue ChainArgos shape without a slow page, and it draws no date.
 
 ## Decisions already made
 
-- `README.md` sections: what it is; install and run (`bunx github:tailrocks/taskrock-review <draft folder>`, which needs Bun and `taskrock` 0.7.0 or newer on `PATH`; the page is `http://127.0.0.1:4173/`); the views (map, issue page, review list); the marks (`<draft>/.review/marks.json`, tied to the hash of each issue, a stale mark after an edit); the loop with `taskrock-plan` (write the draft, review, read the marks, edit, apply with `--marks`); safety (binds `127.0.0.1`, checks `Host` and `Origin`, calls no GitHub API); development (`bun run check`, `scripts/shoot-map.ts`).
-- Test `test/e2e.test.ts`: it needs `taskrock` on `PATH` (CI has it from the `contract` job; locally the test fails with `taskrock is not on PATH` and does not skip). Steps: copy `fixtures/draft-good` to a temp folder; start `startServer` on port 0 with a real `DraftSource`; `PUT` an `approved` mark for every key; run `taskrock apply <folder> --dry-run --marks <folder>/.review/marks.json` and assert that the output has no line that starts with `unmarked`, `stale` or `not approved` (the dry run then stops at GitHub access or prints would-create lines; either way not at the gate); edit the body of `T01.md` in the folder; wait until `GET /api/draft` has a new `version`; assert the mark of `T01` is `stale` by `markState`, and that the same `taskrock apply` command now exits 3 and prints `stale T01 T01.md`.
-- `package.json` gets `"files": ["src", "public", "README.md", "LICENSE"]`.
-- Tag: none. The package is run from the default branch.
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
+- The prototype is the commit with the subject `chore(review): import the review page prototype` (find it with `git log --grep '^chore(review): import the review page prototype' --format=%H main`). It holds the review page of the roadmap session in the layout of its snapshot: flat `src/`, `server/`, `test/` and `scripts/`. Read a file with `git show <that commit>:packages/taskrock-review/<path>`. A task ports from it: copy a file, adapt it to the types of this package and split it when it is over 400 lines. A behavior that a test of the prototype checks must still be checked by a test of this package; the task names those tests.
+- Port `src/gantt.ts` (754 lines), its row windowing, its panel and the plan tests of `test/plan.test.ts`, onto the model of `T-RV5`. Split into `src/app/plan/{chart,rows,panel,state,steps}.ts`, each at most 400 lines; the chart's behavior stays: only the rows in view are drawn (a window of about 40), a selection, a toggle, the zoom and the longest path are patched in place, no row carries an address in a data attribute, the page of a fully open chart stays under 70 KB of HTML.
+- The step of a task is one plus the longest chain of its blockers (leaves only; a container takes its leaves' range). The prototype removed 57 "relaxed" edges before computing steps; this package has no side file: the draft's `blocked_by` values are the only graph, and a blocker that is not real is deleted in the draft.
+- URL state (`Route` gets `{ kind: "plan"; params }`; parsed with zod at the boundary): `by` (`part`, `milestone`, `repo`), `shut` and `open` (lists of keys), `sel` (a key), `z` (`fit` or `wide`), `path` (`1` shows the longest path; default off), `mine` (`1` shows only owner tasks). Expanding or collapsing a row and changing the selection use `replaceState`; only choosing another bar's page pushes history.
+- One title line and one sentence above the chart, then the chart; the controls Dates (added by the timeline task), Steps, Zoom, Expand and Needs you sit in one `View` menu; the word `estimate` is printed once, not in every bar; the legend lists only marks that are visible; the keyboard hint lives in the help dialog. A selected bar opens a panel that is sticky and capped at about 40 percent of the height (or sits beside the chart on wide screens) and does not push the chart below the fold.
+- Accessibility: roving tabindex on the rows (not one tab stop per chevron); `Esc` clears the selection and focuses the part row; Enter on a bar moves focus to the panel heading; `aria-rowcount` on the windowed region; `scroll-padding-top` so the sticky header never hides focus; the legend text is visible at every width (wrap it, do not hide it); at 400 px the page shows a list with the finish of each part and the chart behind a button. A view transition that fails is caught.
+- The facts this page shows come from `facts` and the model only. The step count, the number of tasks that can start now and the longest path are computed by `src/model/steps.ts` (pure) and tested.
+- Port these tests with their titles intact where they apply to any data: from `test/plan.test.ts` the cases that check step math, every link going backwards, and the row counts, rewritten on `fixtures/draft-roadmap` and on a generated draft of 1,019 issues; from `test/journeys/core.test.ts`: "a mode switch keeps your place; Plan keeps its selection"; "focus stays on the control after Collapse all and Wide; following a name in the panel focuses its row"; "plan rows carry no addresses". New: steps on a chain of three, on a diamond, on a leaf with a blocker that is a container; the panel lists `waits for` and `unlocks` with the blocking task's own steps; Back leaves the page instead of undoing an expand; the page of 1,019 issues renders its first screen in under 1 second on the test machine and its HTML stays under the limit; axe smoke check; no sideways scroll at 400 px.
 
 ## Steps
 
-1. Write `test/e2e.test.ts`.
-2. Write `README.md`.
-3. Add `files` to `package.json`.
-4. Run the Done when commands.
+1. Write the tests; port the plan tests.
+2. Write `steps.ts`, then port and split the chart, rows, panel and state.
+3. Run the Done when commands.
+4. List in the pull request each mutation and the test it turned red: use relaxed edges; draw every row; push history on expand; hide the legend text at 400 px.
 
 ## Done when
 
-- [ ] `bun test test/e2e.test.ts` exits 0 with `taskrock` 0.7.0 on `PATH`
 - [ ] `bun run check` exits 0
-- [ ] `grep -c 'bunx github:tailrocks/taskrock-review' README.md` prints `1` or more
-- [ ] `cd "$(mktemp -d)" && bunx github:tailrocks/taskrock-review#feat/issue-<number of this issue> 2>&1 | head -3` prints a line that starts with `usage: taskrock-review` (it proves the `bunx` path from a folder with nothing installed)
+- [ ] `bun test test/steps.test.ts test/plan-chart.test.ts` exits 0 and its summary has no `fail`
+- [ ] `bun test test/journeys/plan.test.ts` exits 0 with Chrome installed
+- [ ] `wc -l src/app/plan/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0`
+- [ ] `grep -rn "relaxed" src` exits 1 with no output
+- [ ] `mise run check` exits 0
 
 ## Out of scope
 
-- Publishing to npm.
-- New views.
+- Dates, the schedule and the verdict (the timeline tasks).
+- The dependency map (its own task).

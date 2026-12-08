@@ -1,34 +1,34 @@
 +++
 key = "O-CONFIG"
-title = "Add taskrock-review to the project config and its releases to every repository"
+title = "Add the milestones and the Risks section to the organization configs"
 type = "Task"
 parent = "E-REVIEW"
-blocked_by = ["O-REPO"]
+blocked_by = ["T-RISKS"]
 milestone = "v0.7.0"
 agent = "Owner"
 +++
 ## Outcome
 
-The config `tailrocks/.github/taskrock.toml` lists `taskrock-review` among the repositories of the project `taskrock` and has the shared milestones `v0.5.3`, `v0.6.0` and `v0.7.0`, and `taskrock setup tailrocks` made GitHub match it.
+The config `tailrocks/.github/taskrock.toml` has the shared milestones `v0.5.3`, `v0.6.0`, `v0.7.0` and `v0.8.0` for the project `taskrock`, and its Initiative format lists `Risks`. The config of the ChainArgos organization lists `Risks` too. `taskrock setup tailrocks` made GitHub match.
 
 ## Question
 
-Please edit the config and run setup. Only you can change `tailrocks/.github`.
+Please approve the config pull requests and run setup. Only you can change the organization configs, and an agent prepares everything else: it opens one pull request in `tailrocks/.github` and one in the ChainArgos `.github` repository with the exact diff below, runs `taskrock check` on the changed file and `taskrock setup tailrocks --dry-run`, and pastes the output. Read the diff, merge both, then run the last step.
 
-1. In a clone of `tailrocks/.github`, in `taskrock.toml`, change the block of the project `key = "taskrock"` to `repos = ["taskrock", "taskrock-plugins", "taskrock-sandbox", "taskrock-review"]`.
-2. Under that project, after its `[project.workflows]` table, add three tables: `[[project.milestone]]` with `title = "v0.5.3"` and `due = "2026-12-10"`, one with `title = "v0.6.0"` and `due = "2026-12-18"`, and one with `title = "v0.7.0"` and `due = "2026-12-31"`.
-3. Run `taskrock check taskrock.toml`, then `taskrock setup tailrocks --file taskrock.toml --dry-run`, read its lines, then commit and push the file to `main`, then run `taskrock setup tailrocks`.
+1. In `tailrocks/.github`, `taskrock.toml`: under the project `key = "taskrock"`, after its `[project.workflows]` table, add four tables: `[[project.milestone]]` with `title = "v0.5.3"` and `due = "2026-12-10"`, one with `title = "v0.6.0"` and `due = "2026-12-18"`, one with `title = "v0.7.0"` and `due = "2026-12-31"`, and one with `title = "v0.8.0"` and `due = "2027-01-15"`.
+2. In the `[[issue_type]]` block of `Initiative` of each organization config, in both `file` and `build`, put `"Risks"` after `"Why"`.
+3. Run `taskrock setup tailrocks`.
 
 ## Why it matters
 
-The initiative checks that each repository of the project has the milestones, and the project views list the repository only when it is linked. Without the milestones in `taskrock-sandbox` that check can never pass.
+The initiative checks that each repository of the project has the milestones, and the project views list a repository only when it is linked. The review app reads the risks of an Initiative from its `Risks` section, so the organization format must require it, as the built-in format of 0.7.0 does.
 
 ## Recommended answer
 
-Use the three due dates above. They are the dates of the preview design: the 0.5.3 release now, 0.6.0 for the draft and apply work, and 0.7.0 as the end-of-year stretch. Change a date if you want a different promise.
+Use the four due dates above: the 0.5.3 release now, 0.6.0 for the draft, gate and apply work, 0.7.0 as the end-of-year stretch with the review app, and 0.8.0 for the schema explorers after the year end. Change a date if you want a different promise.
 
 ## Done when
 
-- [ ] `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/.github/contents/taskrock.toml | grep -c '"taskrock-review"'` prints `1`
-- [ ] `for r in taskrock taskrock-plugins taskrock-sandbox taskrock-review; do gh api "repos/tailrocks/$r/milestones?state=all" --paginate --jq '[.[].title] | (index("v0.5.3") != null and index("v0.6.0") != null and index("v0.7.0") != null)'; done` prints `true` four times
+- [ ] `for r in taskrock taskrock-plugins taskrock-sandbox; do gh api "repos/tailrocks/$r/milestones?state=all" --paginate --jq '[.[].title] | (index("v0.5.3") != null and index("v0.6.0") != null and index("v0.7.0") != null and index("v0.8.0") != null)'; done` prints `true` three times
+- [ ] `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/.github/contents/taskrock.toml | grep -c '"Risks"'` prints `2`
 - [ ] `taskrock setup tailrocks --dry-run | grep -c '^create'` prints `0`

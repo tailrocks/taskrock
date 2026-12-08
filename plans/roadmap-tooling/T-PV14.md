@@ -2,10 +2,9 @@
 key = "T-PV14"
 title = "Data lineage and the links between tasks and artefacts"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
-blocked_by = ["T-PV13"]
-milestone = "v0.7.0"
+blocked_by = ["T-PV10", "T-PV11", "T-PV12", "T-PV13"]
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - Route: `Route` gets `{ kind: "lineage"; id: string; params: { hops: 1 | 2; asOf: string | null; rel: readonly Relation[] } }`. The id is an artefact id of the grammar `pg:`, `ch:`, `rpc:`, `msg:`, `gql:`, `gqlt:`, `src:`, `svc:`, `ui:` and is parsed with `parseArtefactId`; a bad or unknown id is not-found with the closest match. `rel` is a comma-separated filter of relation kinds.
 - `src/app/lineage/model.ts` (pure): `lineage(preview: Preview, id: ArtefactId, hops: 1 | 2, rel: ReadonlySet<Relation>): LineageGraph` returns the nodes, each placed in one of the five columns by kind, and the labelled edges within `hops` of the centre (undirected walk over `reads`, `writes`, `calls`, `resolves`, `queries`, `feeds`, `fk`). `badEdges(preview): readonly Edge[]` returns the edges whose producer has a `firstWave` greater than the consumer's `firstWave`: it is the same condition that the rule `lineage-order` uses, written once in `src/model/order.ts` and used by both.
 - The view: columns left to right, each box has a ring in the hue of the wave in which it first exists (and the wave number as text); each edge is labelled with its verb; a bad edge is red with a word `built later` and an icon; with `asOf` set to a milestone, boxes and edges whose `firstWave` is later than that wave are dashed. Controls are links: `1 hop` / `2 hops`, a relation filter, and an `As of` select of the milestones with waves.
@@ -43,7 +43,7 @@ review_effort = "high"
 
 - [ ] `mise exec -- bun run check` exits 0
 - [ ] `bun test test/lineage-model.test.ts test/lineage-view.test.ts test/links.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4205 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4205/api/preview | jq -e '.state.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4205/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
+- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4205 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4205/api/snapshot | jq -e '.preview.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4205/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
 - [ ] `grep -rn "badEdges\|firstWave" src/rules src/app/lineage | grep -c "order"` prints `2` or more (both use the shared condition)
 
 ## Out of scope

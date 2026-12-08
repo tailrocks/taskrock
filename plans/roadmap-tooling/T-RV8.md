@@ -1,10 +1,9 @@
 +++
 key = "T-RV8"
-title = "The review list, the progress and the apply command"
+title = "The executive view, generated from the draft"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-REVIEW"
-blocked_by = ["T-RV7"]
+blocked_by = ["T-RV7", "T-RISKS", "T-NEST"]
 milestone = "v0.7.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
@@ -17,32 +16,45 @@ review_effort = "high"
 +++
 ## Outcome
 
-`#/review` lists the issues of the draft with their mark state, filtered by `?status=`. When every issue is approved at its current hash and the draft has no findings, the page shows the exact `taskrock apply` command to run.
+`#/` is an executive overview that a senior reader can use in five minutes, and `#/part/<key>` is one page for each part, and every word on them comes from the draft: the headline from the Initiative's Outcome, the problem from its Why, the risks from its Risks, what changes from the Epics' Outcomes, and what is needed from the owner, ordered by what each answer unblocks. An optional file `_shared/story.md` adds words and is hashed with the plan. No hand-written content file and no generator script exists any more.
 
 ## Decisions already made
 
-- Route: `Route` gets `{ kind: "review"; params: { status: "unmarked" | "approved" | "change" | "question" | "stale" | null } }`, parsed with zod; an unknown `status` value is `notfound` with the message `status must be one of ...`. `hrefs.review(status?)`.
-- `src/app/review-page.ts`: `export function reviewPage(ctx: Ctx, marks: MarksFile | null, params): View`. Content: five count chips that link to the filters (with `all`); a list of rows, one for each issue in file order, with the key, the title, the wave chip, the state chip of `markState` (word and icon), and the first 120 characters of the comment; each row links to `#/issue/<key>`; a button `Next to review` that links to the first `unmarked` or `stale` issue (none: the button is replaced by `Nothing left to review`).
-- The gate box, at the top: when `state.kind === "ok"` and every issue is `approved`, it shows `Ready to apply` and the command `taskrock apply <folder> --marks <folder>/.review/marks.json --max-create 450` (the folder from `/api/info`), with a `Copy` button. Otherwise it shows `Not ready` and the reasons as counts: `<n> findings`, `<n> not reviewed`, `<n> stale`, `<n> with a change asked`, `<n> with a question`. A word and an icon, never colour alone.
-- The map toolbar and the summary of `#/map` link to `#/review`; the progress line of the map shows the same counts.
-- Tests, in `test/review-page.test.ts`: the filter keeps only the matching rows; counts sum to the issue count; `Next to review` links to the first unmarked or stale issue; the gate shows the command only when all are approved and there are no findings; one stale mark makes it `Not ready` with `1 stale`; the folder is quoted with single quotes in the command when it holds a space; `parseHash("#/review?status=nope")` is `notfound`.
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
+- The prototype is the commit with the subject `chore(review): import the review page prototype` (find it with `git log --grep '^chore(review): import the review page prototype' --format=%H main`). It holds the review page of the roadmap session in the layout of its snapshot: flat `src/`, `server/`, `test/` and `scripts/`. Read a file with `git show <that commit>:packages/taskrock-review/<path>`. A task ports from it: copy a file, adapt it to the types of this package and split it when it is over 400 lines. A behavior that a test of the prototype checks must still be checked by a test of this package; the task names those tests.
+- Owner decision of 2026-12-08: the executive view is in version 1 and is drawn from the draft. Port the layout and the Simple and Advanced modes of `src/story.ts`, `src/mode.ts` and the executive part of `src/main.ts`. The five-minute test is the one below: a senior reader can state what is proposed, the order, what is needed from them and the risks from the Overview alone. Simple mode is the default; Advanced only adds detail (the same counts and names, plus keys, repositories and links into the dependency map). Re-decide after the first real review pass.
+- Not ported, deleted from the working tree if still there: `content/*.json`, `scripts/gen-proposal.ts`, `scripts/proposal-content.ts`, `src/proposal.ts`, the `Proposal` and `Content` types, and any plan-specific text. The hand-written words of the ChainArgos prototype are not in this repository (it is public); they become a `_shared/story.md` of the ChainArgos draft, written in the ChainArgos repository by the task that converts that roadmap, not here.
+- Source of each block (`src/model/story.ts`, pure: `storyOf(model: Model, gates: readonly Gate[], story: PlanStory | null): Story`):
+  - headline: the first bullet (or first paragraph) of the `Outcome` section of the root Initiative; with several root Initiatives, the Overview lists one block for each and the headline of the page is the `Headline` of `story.md` when it has one, else the plan id;
+  - problem (`The problem today`): the `Why` section;
+  - what changes (`What you get`): one card for each part, titled with the part's title, with the first three bullets of its `Outcome` (and `<n> more`) and its issue count; Advanced adds its milestone and a link to the part page;
+  - risks: the bullets of the `Risks` section of the Initiative, each as written; a `None.` section shows `No risks were named`;
+  - what we need from you: the decision queue (`decisionQueue` of `T-RV5`): each owner task by title and link, with `unblocks <n> tasks`, in that order; the heading counts them (`16 answers unblock 262 tasks`);
+  - the order and why: one numbered line for each milestone in order with its description, a note that the order is the owner's priority and not a queue when the plan says so in `story.md`;
+  - the Overview ends with the progress sentence of `facts` and a single primary button `Start review` that opens `#/review`.
+- `_shared/story.md`: optional. The core prints it in `check --json` as `plan.story` (`{ path, hash, text }`) and covers it with `plan.hash` (the task that reads subfolders adds this). The app reads these headings: `## Headline` (replaces the headline), `## Problem` (replaces the problem), `## Order and why` (added after the order), `## Year end` (shown by the timeline task when there is a schedule). Other headings are ignored with a finding-style note on the findings page. Because the text is part of `plan.hash`, a change of it makes the plan approval stale and the owner re-approves it on the review page.
+- Part page (`#/part/<key>`): the part's Outcome, its Decisions or Why where it has them, its issue counts, its owner tasks, its blockers and what it unblocks (other parts), its asks and the verdict controls of `T-RV6` with the scope named (`Approve <part title>: <n> issues`). A part with no prose lists its children (title, one line, task count, owner tasks) and the conditional promise copy is not shown. Not-found, pending and error states as everywhere.
+- The tour (`src/tour.ts`) is ported opt-in only: it never starts by itself; a `Walk me through it` link on the Overview starts it; each step names an element that exists; Esc returns focus to the opener through `restoreFocus`. Its steps are written for this generated view.
+- Simple mode shows no key, repository name or wave tag. A pattern test over the rendered Simple pages of `fixtures/draft-roadmap` finds none of: a key of the draft, `owner/name`, the word `wave`.
+- Tests: `test/story.test.ts` (each block from the fixture; the headline is the first Outcome bullet; `story.md` replaces headline and problem; several roots give several blocks; the gates are in the order of `decisionQueue`; the heading count equals the queue's totals; a `None.` Risks section); `test/overview.test.ts` (`happy-dom`; the five-minute test as assertions: the first sentence is the headline; the problem, the cards, the gates and the risks are present in that order; one primary button); `test/part-page.test.ts`; `test/pattern.test.ts` (Simple mode patterns); journeys `test/journeys/overview.test.ts` (no console error, no sideways scroll at 400, 700 and 1280 px in light and dark, axe smoke check on `#/` and a part page, the tour does not auto-start, Esc closes it and focus returns) and `test/journeys/mode.test.ts` (a mode switch keeps your place).
 
 ## Steps
 
-1. Write the tests.
-2. Add the route and `review-page.ts`.
-3. Link it from the map and the issue page.
-4. Style it.
-5. Run the Done when commands.
-6. List in the pull request each mutation and the test it turned red: show the command with findings; count a stale mark as approved.
+1. Write the tests and the fixtures `story.md` (a copy of `fixtures/draft-roadmap` with a `_shared/story.md`).
+2. Write `src/model/story.ts`, then port the views into `src/app/overview.ts`, `src/app/part.ts`, `src/app/tour.ts` (each at most 400 lines).
+3. Delete every file of the prototype's content path that is still in the tree.
+4. Run the Done when commands.
+5. List in the pull request each mutation and the test it turned red: put the Why in the headline; ignore the queue order; show a key in Simple mode; start the tour by itself.
 
 ## Done when
 
 - [ ] `bun run check` exits 0
-- [ ] `bun test test/review-page.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( bun src/cli.ts fixtures/draft-roadmap --port 4197 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4197/api/draft > /dev/null && break; sleep 0.2; done; bun scripts/shoot-map.ts http://127.0.0.1:4197/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
+- [ ] `bun test test/story.test.ts test/overview.test.ts test/part-page.test.ts test/pattern.test.ts` exits 0 and its summary has no `fail`
+- [ ] `bun test test/journeys/overview.test.ts test/journeys/mode.test.ts` exits 0 with Chrome installed
+- [ ] `git ls-files . ':!docs' | grep -E '(^|/)(content/.*\.json|gen-proposal\.ts|proposal-content\.ts|proposal\.ts)$'` exits 1 with no output
+- [ ] `mise run check` exits 0
 
 ## Out of scope
 
-- Running `taskrock apply` from the app. The app only shows the command.
-- Keyboard shortcuts other than the tab order.
+- Dates and the year-end block: the timeline task adds them when there is a schedule.
+- Writing the ChainArgos `story.md`.

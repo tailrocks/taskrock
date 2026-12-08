@@ -1,11 +1,13 @@
 import type { Ctx } from "./ctx";
 import type { IconName } from "./icons";
-import { EPIC_LABEL, hueOf, PLAN_SHORT, RELEASE_TEXT, WAVE_TEXT, type WaveText } from "./map-content";
-import type { Issue } from "./model";
+import { hueOf, stepWords, type StepWords } from "./map-content";
+import type { Issue, Model } from "./model";
 import type { Tally } from "./reviews";
-import type { ProposalStepT } from "./schema";
+import type { Content, Proposal, ProposalStepT, WaveText } from "./schema";
+import { sliceId, sliceTasks } from "./targets";
 
-// The map's graph, derived once from review.next.json (the model) and proposal.json (waves, releases, relaxed edges).
+// The plan's graph, derived once per plan from the issues, the proposal (waves, releases, relaxed edges) and the plan's
+// words. It is the one owner of dependency steps: the chart, the issue pages, the project tables and search read them here.
 
 export interface Release {
   readonly label: string;
@@ -16,9 +18,10 @@ export interface Release {
   readonly ownerIds: readonly string[];
 }
 
-/** The tasks of one epic that belong to one wave. */
+/** A task group: the tasks of one epic that belong to one wave, reviewed under its own id (see targets.ts). */
 export interface Slice {
   readonly id: string;
+  readonly reviewId: string;
   readonly epic: Issue;
   readonly label: string;
   readonly line: string;
@@ -29,7 +32,7 @@ export interface Wave {
   readonly n: number;
   /** Which of the seven colours (`data-w`). */
   readonly hue: number;
-  /** Everything "Approve all in this wave" marks: the wave, its epics and its tasks. */
+  /** Everything "Approve all" marks: the wave, its task groups and its tasks. Nothing outside this wave. */
   readonly reviewIds: readonly string[];
   readonly id: string;
   readonly reviewId: string;
@@ -41,7 +44,20 @@ export interface Wave {
   readonly releases: readonly Release[];
 }
 
+/** Dependency steps: a task's step is one more than the longest chain of blockers before it, relaxed edges removed. */
+export interface Steps {
+  readonly of: ReadonlyMap<string, number>;
+  readonly count: number;
+  /** Tasks in each step, index 0 = step 1. */
+  readonly width: readonly number[];
+  /** The longest chain, first task first. */
+  readonly chain: readonly Issue[];
+  readonly tasks: readonly Issue[];
+}
+
 export interface MapData {
+  /** What the steps are called in this plan: "wave" or "milestone". */
+  readonly words: StepWords;
   readonly waves: readonly Wave[];
   readonly waveOf: ReadonlyMap<string, Wave>;
   readonly sliceOf: ReadonlyMap<string, Slice>;
@@ -55,11 +71,18 @@ export interface MapData {
   /** Waves a wave waits for, and waves that wait for it, in wave order. */
   readonly waveNeeds: (w: Wave) => readonly Wave[];
   readonly waveUnlocks: (w: Wave) => readonly Wave[];
-  /** The longest chain of waves, with W1's releases in order: the critical-path strip. */
+  /** The longest chain of waves, with releases in order: the critical-path strip. */
   readonly path: readonly PathStop[];
-  /** Every epic on the map once, even when it sits in several waves. */
-  readonly epicIds: readonly string[];
+  /** Every task group of every wave: what Advanced mode counts. */
+  readonly sliceIds: readonly string[];
+  /** Distinct epics, for "N epics" in technical summaries. */
   readonly epicCount: number;
+  readonly steps: Steps;
+  /** First and last step of an issue's tasks (a task's own step twice); null for an issue with no planned task. */
+  readonly span: (i: Issue) => readonly [number, number] | null;
+  readonly productOf: (plan: string) => { readonly name: string; readonly icon: IconName };
+  /** A short name for a task: the written label or the owner note, else its title. */
+  readonly ownerLabel: (id: string) => string | undefined;
 }
 
 export interface PathStop {
@@ -68,14 +91,18 @@ export interface PathStop {
 }
 
 export const isOwner = (t: Issue): boolean => t.agent === "Owner";
-export const productOf = (plan: string): { readonly name: string; readonly icon: IconName } => PLAN_SHORT[plan] ?? { name: plan, icon: "box" };
 
-const cache = new WeakMap<Ctx["proposal"], MapData>();
+const cache = new WeakMap<Proposal, MapData>();
 
-export function mapData(ctx: Ctx): MapData {
+export function mapData(ctx: Pick<Ctx, "model" | "proposal" | "content">): MapData {
   const hit = cache.get(ctx.proposal);
   if (hit) return hit;
-  const { model, proposal } = ctx;
+  const made = build(ctx.model, ctx.proposal, ctx.content);
+  cache.set(ctx.proposal, made);
+  return made;
+}
+
+function build(model: Model, proposal: Proposal, content: Content): MapData {
   const need = (id: string): Issue => {
     const i = model.byId.get(id);
     if (!i) throw new Error(`proposal.json names ${id}, which is not in the issue data. Run: bun scripts/gen-proposal.ts`);
@@ -95,25 +122,26 @@ export function mapData(ctx: Ctx): MapData {
     if (kept.length < all.length) relaxedOut.set(t.id, all.length - kept.length);
     for (const b of kept) unlocks.set(b.id, [...(unlocks.get(b.id) ?? []), t]);
   }
+  const needsOf = (t: Issue): readonly Issue[] => needs.get(t.id) ?? [];
 
   const waveOf = new Map<string, Wave>();
   const sliceOf = new Map<string, Slice>();
   const waves = proposal.steps.map((step): Wave => {
-    const text = WAVE_TEXT[step.phase] ?? { label: step.name, goal: step.short, icon: "flag", gets: step.delivers || step.short };
+    const text = content.waves[step.phase] ?? { label: step.name, goal: step.short, icon: "flag", gets: step.delivers || step.short };
     const slices = step.epics.map((e): Slice => {
       const epic = need(e.id);
-      const tasks = (e.taskIds ?? epic.children.map((c) => c.id)).map(need);
-      return { id: e.id, epic, label: EPIC_LABEL[e.id] ?? e.title.replace(/`/g, ""), line: e.line, tasks };
+      const tasks = sliceTasks(e, (id) => need(id).children.map((c) => c.id)).map(need);
+      return { id: e.id, reviewId: sliceId(step.phase, e.id), epic, label: content.epicLabels[e.id] ?? e.title.replace(/`/g, ""), line: e.line, tasks };
     });
     const tasks = slices.flatMap((s) => s.tasks);
     const releases = step.releases.map((r): Release => ({
       label: r.label,
-      name: RELEASE_TEXT[r.label]?.label ?? r.title,
-      goal: RELEASE_TEXT[r.label]?.goal ?? "",
+      name: content.releases[r.label]?.label ?? r.title,
+      goal: content.releases[r.label]?.goal ?? "",
       taskIds: new Set(r.taskIds),
       ownerIds: r.ownerIds,
     }));
-    const reviewIds = [...new Set([step.reviewId, ...slices.map((x) => x.id), ...tasks.map((t) => t.id)])];
+    const reviewIds = [...new Set([step.reviewId, ...slices.map((x) => x.reviewId), ...tasks.map((t) => t.id)])];
     const wave: Wave = { n: step.n, hue: hueOf(step.n), reviewIds, id: step.phase, reviewId: step.reviewId, text, step, slices, tasks, owner: tasks.filter(isOwner).length, releases };
     for (const s of slices) {
       for (const t of s.tasks) {
@@ -165,24 +193,49 @@ export function mapData(ctx: Ctx): MapData {
   for (let cur = last; cur; cur = via.get(cur.id)) chain.unshift(cur);
   const path = chain.flatMap((w): PathStop[] => (w.releases.length > 0 ? w.releases.map((release) => ({ wave: w, release })) : [{ wave: w, release: null }]));
 
-  const epicIds = [...new Set(waves.flatMap((w) => w.slices.map((x) => x.id)))];
-  const made: MapData = {
+  // Steps over every planned task: the one dependency depth on every page.
+  const allTasks = model.issues.filter((i) => i.kind === "Task");
+  const d = depths(allTasks, needsOf);
+  const of = new Map([...d].map(([id, n]) => [id, n + 1]));
+  const count = Math.max(1, ...of.values());
+  const width = new Array<number>(count).fill(0);
+  for (const s of of.values()) width[s - 1] = (width[s - 1] ?? 0) + 1;
+  const steps: Steps = { of, count, width, chain: longestChain(allTasks, needsOf), tasks: waves.flatMap((w) => w.tasks) };
+  const spans = new Map<string, readonly [number, number] | null>();
+  const span = (i: Issue): readonly [number, number] | null => {
+    const known = spans.get(i.id);
+    if (known !== undefined) return known;
+    const own = of.get(i.id);
+    let out: readonly [number, number] | null = own !== undefined ? [own, own] : null;
+    for (const c of i.children) {
+      const s = span(c);
+      if (s) out = out ? [Math.min(out[0], s[0]), Math.max(out[1], s[1])] : s;
+    }
+    spans.set(i.id, out);
+    return out;
+  };
+
+  const ownerNote = new Map(proposal.steps.flatMap((s) => s.ownerTasks.map((o) => [o.id, o.note] as const)));
+  return {
+    words: stepWords(proposal.mode),
     waves,
     waveOf,
     sliceOf,
-    needs: (t) => needs.get(t.id) ?? [],
+    needs: needsOf,
     unlocks: (t) => unlocks.get(t.id) ?? [],
     relaxedOut: (t) => relaxedOut.get(t.id) ?? 0,
-    ownerNote: new Map(proposal.steps.flatMap((s) => s.ownerTasks.map((o) => [o.id, o.note] as const))),
+    ownerNote,
     waveLinks,
     waveNeeds: (w) => needsW.get(w.id) ?? [],
     waveUnlocks: (w) => unlocksW.get(w.id) ?? [],
     path,
-    epicIds,
-    epicCount: epicIds.length,
+    sliceIds: waves.flatMap((w) => w.slices.map((s) => s.reviewId)),
+    epicCount: new Set(waves.flatMap((w) => w.slices.map((s) => s.id))).size,
+    steps,
+    span,
+    productOf: (plan) => content.products[plan] ?? { name: plan, icon: "box" },
+    ownerLabel: (id) => content.ownerLabels[id],
   };
-  cache.set(ctx.proposal, made);
-  return made;
 }
 
 /** Longest-path depth of each task inside `tasks`, counting only links between them. 0 = can start first. */
@@ -220,6 +273,53 @@ export function longestChain(tasks: readonly Issue[], needs: (t: Issue) => reado
   return chain;
 }
 
-/** The one progress count: task groups (epics) reviewed, out of every task group on the map. Waves are not counted apart. */
-export const overallTally = (ctx: Ctx): Tally => ctx.reviews.tally(mapData(ctx).epicIds);
-export const waveTally = (ctx: Ctx, w: Wave): Tally => ctx.reviews.tally(w.slices.map((s) => s.id));
+/**
+ * A part the owner allows only after other parts (content `waitsFor`): how many of its tasks are early preparation
+ * (they reach no task of those parts), and the step where the rest starts. Null when the rule splits nothing.
+ */
+export interface Prep {
+  readonly prep: number;
+  /** The preparation tasks themselves. */
+  readonly prepIds: ReadonlySet<string>;
+  readonly start: number;
+  readonly after: readonly Wave[];
+}
+const prepCache = new WeakMap<MapData, Map<string, Prep | null>>();
+export function prepOf(D: MapData, w: Wave, waitsFor: readonly string[]): Prep | null {
+  const m = prepCache.get(D) ?? new Map<string, Prep | null>();
+  prepCache.set(D, m);
+  const known = m.get(w.id);
+  if (known !== undefined) return known;
+  const after = D.waves.filter((x) => waitsFor.includes(x.id));
+  const gate = new Set(after.flatMap((x) => x.tasks.map((t) => t.id)));
+  const reaches = (t: Issue, seen = new Set<string>()): boolean =>
+    D.needs(t).some((b) => {
+      if (gate.has(b.id)) return true;
+      if (seen.has(b.id)) return false;
+      seen.add(b.id);
+      return reaches(b, seen);
+    });
+  const rest = gate.size > 0 ? w.tasks.filter((t) => reaches(t)) : [];
+  const out = rest.length > 0 && rest.length < w.tasks.length ? { prep: w.tasks.length - rest.length, prepIds: new Set(w.tasks.filter((t) => !rest.includes(t)).map((t) => t.id)), start: Math.min(...rest.map((t) => D.steps.of.get(t.id) ?? 1)), after } : null;
+  m.set(w.id, out);
+  return out;
+}
+
+/** "W1 Atlas on 3 chains"; a plan whose wave label is its code ("v0.5.3") says it once. */
+export const waveText = (w: Pick<Wave, "id" | "text">): string => (w.text.label === w.id ? w.id : `${w.id} ${w.text.label}`);
+
+/** "Step 3" or "Steps 2 to 9": how every page names a place on the plan chart. */
+export const stepText = (s: readonly [number, number]): string => (s[0] === s[1] ? `Step ${s[0]}` : `Steps ${s[0]} to ${s[1]}`);
+
+/** Task groups reviewed, out of every task group (an epic in one wave). Advanced mode's count. */
+export const overallTally = (ctx: Ctx): Tally => ctx.reviews.tally(mapData(ctx).sliceIds);
+export const waveTally = (ctx: Ctx, w: Wave): Tally => ctx.reviews.tally(w.slices.map((s) => s.reviewId));
+
+/**
+ * The one review count for the header, the overview and the Review page. Simple mode counts parts of the plan
+ * (a part is reviewed once it has its own verdict); Advanced mode counts task groups.
+ */
+export function reviewTally(ctx: Ctx, advancedMode: boolean): { readonly tally: Tally; readonly one: string; readonly many: string } {
+  if (advancedMode) return { tally: overallTally(ctx), one: "task group", many: "task groups" };
+  return { tally: ctx.reviews.tally(mapData(ctx).waves.map((w) => w.reviewId)), one: "part", many: "parts" };
+}

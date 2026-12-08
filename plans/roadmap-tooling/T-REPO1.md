@@ -3,7 +3,6 @@ key = "T-REPO1"
 title = "Add the case-insensitive `RepoName` type"
 type = "Task"
 parent = "E-CASE"
-blocked_by = ["T-DOC"]
 milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"
@@ -23,19 +22,19 @@ review_effort = "high"
 - New file `crates/taskrock/src/link/repo.rs`. `crates/taskrock/src/link.rs` declares it with `mod repo;` and re-exports it with `pub use repo::RepoName;`. Module files are named after the module and there is no `mod.rs`.
 - The type:
   - `#[derive(Debug, Clone)] pub struct RepoName { owner: String, name: String }`, both fields private.
-  - `pub fn new(owner: &str, name: &str) -> Self`.
+  - `pub(crate) fn new(owner: &str, name: &str) -> Self`, which is called only with parts that `valid_owner` and `valid_name` accepted (from `FromStr` and from `IssueLink`); a test proves that no public function builds a `RepoName` from unchecked text.
   - `pub fn owner(&self) -> &str` and `pub fn name(&self) -> &str`, in the spelling that was given.
   - `pub fn api_path(&self) -> String` returns `repos/{owner}/{name}`.
-  - `impl std::str::FromStr for RepoName` with `type Err = Error`. It accepts exactly `owner/name`: one `/`, both parts non-empty, no whitespace, no `?` and no `#`. It returns `Error::Link(text.to_owned())` otherwise. It reuses the private function `parse_name` of `link.rs`; change it to `pub(super) fn parse_name`.
+  - `impl std::str::FromStr for RepoName` with `type Err = Error`. It accepts exactly `owner/name` with the characters GitHub allows: the owner is 1 to 39 characters from `A-Z`, `a-z`, `0-9` and `-`, and starts and ends with a letter or a digit; the name is 1 to 100 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, and is not `.` or `..`. Anything else (a `..` segment, `%`, `?`, `#`, whitespace, a second `/`, an empty part) returns `Error::Link(text.to_owned())`. The two checks are two private functions of `repo.rs`, `valid_owner` and `valid_name`, and `parse_name` of `link.rs` (change it to `pub(super) fn parse_name`) calls them, so every `IssueLink` has a valid repository too and a name cannot reach `repos/<name>/...` as another path.
   - `impl std::fmt::Display` prints `owner/name` in the spelling that was given.
   - `PartialEq`, `Eq`, `PartialOrd`, `Ord` and `Hash` are written by hand and ignore ASCII case in both parts. `Hash` hashes the lower-cased owner and name, as `IssueLink` does.
 - `IssueLink` gets `pub fn repo_name(&self) -> RepoName` and `pub fn of(repo: &RepoName, number: u64) -> Self` (it copies the owner and the name as given). Its own `PartialEq`, `Ord` and `Hash` stay as they are.
-- `link.rs` must stay at most 400 lines. The new code is in `repo.rs`.
+- `link.rs` must stay at most 400 lines. A finding of the review that this task closes: a repository name was accepted by `RepoName` as a path (`repos/../rate_limit` returned the rate-limit document from a read-only call). The new code is in `repo.rs`.
 - Tests are in the new file `crates/taskrock/src/link/repo_tests.rs`, declared in `link.rs` with `#[cfg(test)] mod repo_tests;` and listed in the sibling list of `docs/structure.md` after `src/link/pull_tests.rs`. Every test function name starts with `repo_name_`. The tests are:
   - `Taskrock/Holla` equals `tailrocks/holla`, and a `HashSet` and a `BTreeMap` hold one entry for both spellings.
   - Two names that differ in more than case are not equal, and `a/b` orders before `a/c` whatever the case.
   - `Display` keeps the given spelling.
-  - `FromStr` rejects `a`, `a/b/c`, `/b`, `a/`, `a b/c` and `a/b#1` with `Error::Link`, and accepts `a/b`.
+  - `FromStr` rejects `a`, `a/b/c`, `/b`, `a/`, `a b/c`, `a/b#1`, `a/..`, `../b`, `a/.`, `a/%2e`, `a/b?x`, `-a/b`, `a-/b` and a 40-character owner with `Error::Link`, and accepts `a/b`, `A-1/b.c_d` and `a/.github`. `IssueLink` parsing rejects the same text.
   - `IssueLink::of(&repo, 7).repo_name() == repo`.
 - Doc and changelog: `docs/structure.md` gets the row text for `link` ("...and `RepoName`, a repository name that ignores ASCII case") and the new test file in the list. `CHANGELOG.md` gets the heading `## 0.6.0` at the top when it is missing, and one bullet: "`RepoName` is a repository name that compares ignoring ASCII case. It becomes the type of every repository comparison, which fixes https://github.com/tailrocks/taskrock/issues/274 and https://github.com/tailrocks/taskrock/issues/280." The two issues are fixed by the later tasks of this epic.
 

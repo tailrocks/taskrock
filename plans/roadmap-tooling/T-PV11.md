@@ -2,10 +2,9 @@
 key = "T-PV11"
 title = "The system view: context, containers and messages"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
-blocked_by = ["T-PV10"]
-milestone = "v0.7.0"
+blocked_by = ["T-PV7"]
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - Routes: `Route` gets `{ kind: "system"; params: { level: "context" | "containers" | "messages"; asOf: string | null } }` and `{ kind: "service"; name: string; params: { level: "containers" | "messages"; asOf: string | null } }`. `asOf` is a milestone title; with it, every artefact whose `firstWave` is later than that milestone's wave is dashed. Parsed with zod; an unknown service is not-found.
 - `src/app/system/model.ts` (pure): `systemModel(preview: Preview): SystemModel`. Nodes: services (`svc:`), databases, sources and UI. Edges: `reads`, `writes`, `calls`, `resolves`, `feeds` between nodes, derived from the RPC and job lineage; the labels are the verbs `reads`, `writes`, `calls`, `resolves via`, `feeds`. A service node carries its counts (`12 tables · 9 RPCs`) and the wave in which it first exists (a ring in that wave's hue and the wave number as text).
 - Layout with the same ELK helper as the ER view (`layoutGraph`, shared in `src/app/layout/elk.ts`; move it there from `db/layout.ts` in this task and update the ER view). At most 12 nodes open first, then `Show <n> more`. A search box filters nodes by name. A legend panel lists the node and edge types with counts.
@@ -43,7 +43,7 @@ review_effort = "high"
 
 - [ ] `mise exec -- bun run check` exits 0
 - [ ] `bun test test/system-model.test.ts test/system-view.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4202 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4202/api/preview | jq -e '.state.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4202/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
+- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4202 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4202/api/snapshot | jq -e '.preview.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4202/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
 - [ ] `git ls-files src/app/db | grep -c elk` prints `0`
 
 ## Out of scope

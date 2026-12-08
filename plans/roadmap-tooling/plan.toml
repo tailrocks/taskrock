@@ -8,8 +8,12 @@ description = "Release the fixes merged after 0.5.2."
 
 [[milestones]]
 title = "v0.6.0"
-description = "One draft holds a whole roadmap, and apply stops cleanly on a limit and resumes."
+description = "One draft holds a whole roadmap, apply stops cleanly and resumes safely, and the approval gate refuses unapproved work."
 
 [[milestones]]
 title = "v0.7.0"
-description = "Rules for large plans, the marks gate and the local review package."
+description = "Rules for large plans, the review app with its signed receipt, and the computed timeline."
+
+[[milestones]]
+title = "v0.8.0"
+description = "The schema explorers of the plan preview and the ChainArgos roadmap as one draft."

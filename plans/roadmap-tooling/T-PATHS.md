@@ -3,7 +3,7 @@ key = "T-PATHS"
 title = "`check` refuses a body that names a file of the draft"
 type = "Task"
 parent = "E-RULES"
-blocked_by = ["T-DEAD"]
+blocked_by = ["T-BUILDS"]
 milestone = "v0.7.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"
@@ -27,6 +27,8 @@ review_effort = "high"
 - The messages, in the file of the issue, one for each distinct path: `the body names <path>, a file of the draft folder. A builder cannot read it: write what it says into the body`, and for a forbidden path `the body names <path>, which plan.toml lists in forbid_paths. Write what it says into the body`.
 - Tests, binary, in `crates/taskrock/tests/check_paths.rs`, with drafts in a `Scratch` folder (copy `fixtures/draft-good` bodies and routing): `a_body_that_names_an_issue_file_is_refused` (the body of `T01.md` has `see 01-a/T02.md`, with that file present: the line with `01-a/T02.md`); `a_body_that_names_a_shared_file_is_refused` (`_shared/x.md` exists and the body names it); `a_forbidden_path_is_refused` (`forbid_paths = ["redesign/plans/"]` and a body that names `redesign/plans/07.md`); `a_longer_name_is_not_a_match` (the body names `CHANGELOG.md` and the draft has `G.md`: `OK`); `the_draft_folder_is_refused` (the body names the folder path that the test passes to `check`).
 - Docs: `docs/structure.md`: the `plan.toml` description gets `forbid_paths`, and the `draft` row names `draft::check::paths::paths`. `CHANGELOG.md`, heading `## 0.7.0`: a bullet.
+- Findings: every finding of this task is built with a variant of `Rule` (`crates/taskrock/src/draft/check/rule.rs`, added by the task `check --json`) through the helper `at(issue, rule, message)`: `Rule::DraftPath` (`draft-path`) and `Rule::ForbiddenPath` (`forbidden-path`). Severity error unless the text says warning. The message texts below do not change.
+- Parallel work: other tasks of the initiative run at the same time and edit `draft/check.rs`, `docs/structure.md` and the `CHANGELOG.md` heading. The pull request that merges second rebases and keeps both sides; the layout test must stay green.
 
 ## Steps
 

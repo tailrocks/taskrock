@@ -14,6 +14,7 @@ milestone = "v0.5.3"
 
 - The release has no feature. It ships the fixes that are merged after 0.5.2, among them the Roadmap view fix for the issue https://github.com/tailrocks/taskrock/issues/260 and the case-insensitive link comparison for the issue https://github.com/tailrocks/taskrock/issues/261.
 - Only the owner creates a `v*` tag (the ruleset `release-tags`). The task `Release taskrock 0.5.3` opens the version pull request and the owner task `Push the tag v0.5.3 and verify the release` pushes the tag.
+- A release joins the trains: it waits only for the tasks it ships.
 
 ## Not yet specified
 

@@ -1,31 +1,35 @@
 import type { Ctx, View } from "./ctx";
-import { html, join, plural, type Raw } from "./html";
+import { planAction, planHrefFor, planView } from "./gantt";
+import { html, join, plural, raw, type Raw } from "./html";
 import { icon, logo } from "./icons";
-import { issueView, patchReview } from "./issue";
+import { issueView } from "./issue";
 import { issuesView, milestonesView, milestoneView } from "./issues";
-import { buildModel, type Model } from "./model";
+import { glossaryOf, SIMPLE_GLOSSARY } from "./map-content";
+import { mapAction, mapView, mapZoom } from "./map";
+import { mapData, reviewTally } from "./mapdata";
+import { buildModel } from "./model";
+import { advanced, mode, setMode as setDetail, setShortcuts, shortcutsOn, type Mode } from "./mode";
 import { browseView, orgView, projectsView } from "./org";
 import { projectAction, projectView } from "./project";
-import { GLOSSARY } from "./map-content";
-import { mapAction, mapView, mapZoom, waveScope } from "./map";
-import { overallTally } from "./mapdata";
 import { jumpTo, proposalAction, proposalView } from "./proposal";
 import type { ReviewKey } from "./query";
 import { reviewView } from "./review";
-import { DRAWER, hideBanner, patchDrawer, reviewAction, wireDrawer } from "./review-ui";
+import { DRAWER, markTouched, onCommentInput, openReview, patchReview, reviewAction, wireDrawer } from "./review-ui";
 import { ReviewStore } from "./reviews";
-import { parseHash, type Route } from "./router";
-import { DatasetList, ProposalFile, ReviewFile, STATUSES, type DatasetInfo, type Proposal, type ReviewStatus } from "./schema";
+import { hrefs, parseHash, type Route } from "./router";
+import { DatasetList, PlanPayload, type DatasetInfo } from "./schema";
 import { searchView } from "./search";
+import { useDataset } from "./sections";
+import { outcomeView, overviewView } from "./story";
 import { autoStartTour, syncTour, tourOpen, TOUR } from "./tour";
 import { markPill, queryHref, ring, tallyWords } from "./ui";
-import { renderMarkdown } from "./md";
 
-function find<T extends Element>(ctor: abstract new (...a: never[]) => T, sel: string, root: ParentNode = document): T | null {
-  const e = root.querySelector(sel);
-  return e instanceof ctor ? e : null;
-}
 const byId = (id: string): HTMLElement | null => document.getElementById(id);
+const dialogById = (id: string): HTMLDialogElement | null => {
+  const d = byId(id);
+  return d instanceof HTMLDialogElement ? d : null;
+};
+const smooth = (): ScrollBehavior => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 // ---- theme
 const THEME_KEY = "review-theme";
@@ -39,8 +43,7 @@ function storedTheme(): "light" | "dark" | null {
 }
 function applyTheme(t: "light" | "dark"): void {
   document.documentElement.dataset["theme"] = t;
-  const b = byId("theme-btn");
-  if (b) b.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  byId("theme-btn")?.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
 }
 const systemTheme = (): "light" | "dark" => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 function toggleTheme(): void {
@@ -54,13 +57,20 @@ function toggleTheme(): void {
 }
 
 // ---- views
-function notFound(path: string): View {
-  return { title: "Not found", body: html`<div class="container page-body"><div class="blankslate big">${icon("search", 40)}<h1>Not found</h1><p>Nothing at <code>${path || "/"}</code>. It may be a repository, issue number or project that is not in this plan.</p><p><a class="btn btn-primary" href="#/map">Go to the map</a></p></div></div>` };
+function notFound(path: string, simple = false): View {
+  const text = simple ? html`This part is not in this plan.` : html`Nothing at <code>${path || "/"}</code>. It may be a repository, issue number or project that is not in this plan.`;
+  return { title: "Not found", body: html`<div class="container page-body"><div class="blankslate big">${icon("search", 40)}<h1>Not found</h1><p>${text}</p><p><a class="btn btn-primary" href="#/">Go to the overview</a></p></div></div>` };
 }
 
 function routeView(ctx: Ctx, r: Route): View {
   const { model } = ctx;
   switch (r.kind) {
+    case "overview":
+      return overviewView(ctx);
+    case "outcome":
+      return outcomeView(ctx, r.part) ?? notFound(`outcome/${r.part}`, !advanced());
+    case "plan":
+      return planView(ctx, r.params);
     case "map":
       return mapView(ctx, r.at, r.params);
     case "proposal":
@@ -104,29 +114,53 @@ function routeView(ctx: Ctx, r: Route): View {
   }
 }
 
+/** Pages that only Advanced mode links to. Opened in Simple mode (a shared link, Back), they say so in one line. */
+const TECHNICAL: ReadonlySet<Route["kind"]> = new Set(["map", "proposal", "browse", "org", "projects", "project", "issues", "issue", "milestones", "milestone", "search"]);
+
+/** Where to go when the detail level changes, so you keep your place; null stays on this address. */
+function placeFor(route: Route, from: Mode, to: Mode): string | null {
+  if (route.kind === "plan") return planHrefFor(ctx, route.params, from, to);
+  if (to === "simple" && route.kind === "map" && route.at.level !== 0) return hrefs.outcome(route.at.wave);
+  return null;
+}
+
 // ---- boot
-const withDs = (path: string, ds: string): string => `${path}?ds=${encodeURIComponent(ds)}`;
-
-async function loadDatasets(): Promise<readonly DatasetInfo[]> {
-  const res = await fetch("/api/datasets", { cache: "no-store" });
-  if (!res.ok) throw new Error(`datasets: HTTP ${res.status}`);
-  return DatasetList.parse(await res.json());
-}
-
-async function loadModel(ds: string): Promise<Model> {
-  const res = await fetch(withDs("/data/review.json", ds), { cache: "no-store" });
-  if (!res.ok) throw new Error(`plan data: HTTP ${res.status}`);
-  return buildModel(ReviewFile.parse(await res.json()).issues);
-}
-
-async function loadProposal(ds: string): Promise<Proposal> {
-  const res = await fetch(withDs("/data/proposal.json", ds), { cache: "no-store" });
-  if (!res.ok) throw new Error(`proposal data: HTTP ${res.status}`);
-  return ProposalFile.parse(await res.json());
+async function getJson(url: string, what: string): Promise<unknown> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch((e: unknown) => {
+    throw new Error(`${what}: ${e instanceof DOMException && e.name === "TimeoutError" ? "the server took too long to answer" : "the server did not answer"}`);
+  });
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => null);
+    throw new Error(`${what}: ${typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" ? body.error : `HTTP ${res.status}`}`);
+  }
+  return res.json();
 }
 
 const glossary = (): Raw => html`<dialog id="glossary" aria-labelledby="gl-h"><form method="dialog"><h2 id="gl-h">Words used here</h2>
-  <dl class="keys gloss">${join(GLOSSARY.map((g) => html`<dt>${g.term}</dt><dd>${g.plain}</dd>`))}</dl><button class="btn" value="close">Close</button></form></dialog>`;
+  <dl class="keys gloss" id="gl-terms"></dl><button class="btn" value="close">Close</button></form></dialog>`;
+
+/** The words depend on the plan and the mode, so the dialog is filled when it opens. */
+function openGlossary(): void {
+  const D = mapData(ctx);
+  const terms = advanced() ? glossaryOf(D.words, D.waves[0]?.id ?? "", D.waves.at(-1)?.id ?? "", D.waves.some((w) => w.releases.length > 0)) : SIMPLE_GLOSSARY;
+  const dl = byId("gl-terms");
+  if (dl) dl.innerHTML = join(terms.map((g) => html`<dt>${g.term}</dt><dd>${g.plain}</dd>`)).value;
+  dialogById("glossary")?.showModal();
+}
+
+/** Help lists only what works in the current mode. */
+function openHelp(): void {
+  const k = (keys: Raw, what: string): Raw => html`<dt>${keys}</dt><dd>${what}</dd>`;
+  const kb = (s: string): Raw => html`<kbd>${s}</kbd>`;
+  const list = advanced()
+    ? html`${k(kb("/"), "Search")}${k(html`${kb("j")} ${kb("k")}`, "Next and previous row in a list; next and previous issue on an issue page")}${k(html`${kb("o")} ${kb("Enter")}`, "Open the selected row")}${k(kb("a"), "Approve")}${k(kb("r"), "Ask for a change (then type what should change)")}${k(kb("q"), "Ask a question (then type it)")}${k(html`${kb("←")} ${kb("→")}`, "Map: move between boxes")}${k(kb("y"), "Map: show only your tasks")}${k(kb("Esc"), "Close a panel, clear a selection on the Plan, go up one level on the map, or skip the tour")}${k(kb("?"), "This help")}`
+    : html`${k(kb("Esc"), "Close a panel, clear a selection on the Plan, or skip the tour")}${k(html`${kb("↑")} ${kb("↓")}`, "Plan: move between rows")}${k(kb("?"), "This help")}`;
+  const d = byId("help-keys");
+  if (d) d.innerHTML = list.value;
+  const opt = byId("help-opt");
+  if (opt) opt.innerHTML = advanced() ? html`<label class="check"><input type="checkbox" id="keys-on" ${shortcutsOn() ? "checked" : ""}> Single-key shortcuts (a, r, q, j, k, o, y)</label>`.value : "";
+  dialogById("help")?.showModal();
+}
 
 function shell(datasets: readonly DatasetInfo[], current: DatasetInfo): void {
   const app = byId("root");
@@ -136,78 +170,111 @@ function shell(datasets: readonly DatasetInfo[], current: DatasetInfo): void {
     : html`<span class="hdr-ds-name">${current.name}</span>`;
   app.innerHTML = html`<a class="skip" href="#main">Skip to content</a>
     <header class="gh-header"><div class="hdr-inner">
-      <a class="hdr-logo" href="#/map" aria-label="Roadmap review: the map">${logo()}</a>
-      <span class="hdr-title">Roadmap review</span>${planName}<span class="preview-pill" title="Nothing here exists on GitHub yet">Planned, not created</span>
-      <form class="hdr-search" role="search" data-act="global-search"><label class="visually-hidden" for="gsearch">Search issues, repositories and projects</label>${icon("search", 16)}<input id="gsearch" type="search" placeholder="Search titles and keys" autocomplete="off" spellcheck="false"><kbd class="slash">/</kbd></form>
-      <nav class="hdr-nav" aria-label="Main"><a href="#/map" data-nav="map">${icon("map", 14)}Map</a><a href="#/review" data-nav="review" class="hdr-review"><span id="rv-ring"></span>Review <span id="rv-count">…</span></a><a href="#/browse" data-nav="browse">${icon("repo", 14)}Browse</a></nav>
+      <a class="hdr-logo" href="#/" aria-label="taskrock: overview">${logo()}<span class="hdr-word">taskrock</span></a>
+      ${planName}<span class="preview-pill" title="Nothing here is built, and nothing exists on GitHub yet">Proposal, not built</span>
+      <form class="hdr-search" role="search" data-act="global-search"><label class="visually-hidden" for="gsearch">Search issues, repositories and projects</label>${icon("search", 16)}<input id="gsearch" type="search" placeholder="Search" autocomplete="off" spellcheck="false"><kbd class="slash">/</kbd></form>
+      <nav class="hdr-nav" id="hdr-nav" aria-label="Main"></nav>
+      <div class="hdr-tools"><div class="mode-switch seg-btns" role="group" aria-label="How much detail">${modeButton("simple", "Simple")}${modeButton("advanced", "Advanced")}</div>
       <button type="button" class="icon-btn" id="help-btn" data-act="help" aria-label="Keyboard shortcuts">${icon("keyboard", 16)}</button>
-      <button type="button" class="icon-btn" id="theme-btn" data-act="theme" aria-label="Switch theme">${icon("sun", 16, "sun")}${icon("moon", 16, "moon")}</button>
+      <button type="button" class="icon-btn" id="theme-btn" data-act="theme" aria-label="Switch theme">${icon("sun", 16, "sun")}${icon("moon", 16, "moon")}</button></div>
     </div></header>
     <main id="main" tabindex="-1"></main>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     <div id="undo" class="toast ok undo" role="status" aria-live="polite" hidden></div>
     ${DRAWER}${TOUR}${glossary()}
     <dialog id="help" aria-labelledby="help-h"><form method="dialog"><h2 id="help-h">Keyboard shortcuts</h2>
-      <dl class="keys"><dt><kbd>/</kbd></dt><dd>Search</dd><dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next and previous row in a list; next and previous issue on an issue page</dd><dt><kbd>o</kbd> <kbd>Enter</kbd></dt><dd>Open the selected row</dd><dt><kbd>a</kbd></dt><dd>Approve</dd><dt><kbd>r</kbd></dt><dd>Ask for a change (then type what should change)</dd><dt><kbd>q</kbd></dt><dd>Ask a question (then type it)</dd><dt><kbd>Esc</kbd></dt><dd>Map: close the task card, or go up one level. Also skips the tour</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Map: move between boxes</dd><dt><kbd>y</kbd></dt><dd>Map: show only your tasks</dd><dt><kbd>?</kbd></dt><dd>This help</dd></dl>
+      <dl class="keys" id="help-keys"></dl><div id="help-opt"></div>
       <button class="btn" value="close">Close</button></form></dialog>`.value;
+}
+
+/** The Simple or Advanced switch: one visible control on every page. */
+const modeButton = (m: Mode, label: string): Raw => html`<button type="button" class="btn-seg" data-act="mode-set" data-mode="${m}" data-key="mode-${m}" aria-pressed="${m === mode() ? "true" : "false"}" title="${m === "simple" ? "The proposal in plain words" : "Everything: the map, epics, tasks, repositories and issues"}">${label}</button>`;
+
+/** The main navigation. Simple mode keeps three places; Advanced adds the map and the GitHub-style pages. */
+function renderNav(): void {
+  const nav = byId("hdr-nav");
+  if (!nav) return;
+  const link = (href: string, key: string, body: Raw): Raw => html`<a href="${href}" data-nav="${key}"><span class="nav-in">${body}</span></a>`;
+  nav.innerHTML = join([
+    link("#/", "overview", html`${icon("flag", 14)}Overview`),
+    link("#/plan", "plan", html`${icon("roadmap", 14)}Plan`),
+    advanced() ? link("#/map", "map", html`${icon("map", 14)}Map`) : html``,
+    html`<a href="#/review" data-nav="review" class="hdr-review"><span class="nav-in"><span id="rv-ring"></span><span class="rv-word">Review ·</span> <span id="rv-count">…</span></span></a>`,
+    advanced() ? link("#/browse", "browse", html`${icon("repo", 14)}Browse`) : html``,
+  ]).value;
 }
 
 let ctx: Ctx;
 let view: View | null = null;
+let viewMode: Mode = "simple";
 let kbdIndex = -1;
+let toastDismissed = "";
 
 function rows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>("#main [data-issue]")].filter((e) => e.closest(".issue-page") === null);
 }
 
-/** The header's one count: task groups reviewed. The same number as the map and the Review page. */
+/** The header's one count and the save status. Failed saves are not counted, and a load failure never reads as zero. */
 function updateChrome(): void {
-  const tally = overallTally(ctx);
+  const r = ctx.reviews;
+  const { tally, many } = reviewTally(ctx, advanced());
   const c = byId("rv-count");
-  if (c) c.textContent = `${tally.approved + tally.change + tally.question}/${tally.total}`;
-  const r = byId("rv-ring");
-  if (r) r.innerHTML = ring(tally, 16, "").value;
   const link = document.querySelector<HTMLElement>(".hdr-review");
-  if (link) link.title = tallyWords(tally, "task groups");
+  const ringEl = byId("rv-ring");
+  if (r.load.kind === "ready") {
+    if (c) c.textContent = `${tally.approved + tally.change + tally.question} of ${tally.total}`;
+    if (ringEl) ringEl.innerHTML = ring(tally, 16, "").value;
+    if (link) link.title = tallyWords(tally, many);
+  } else {
+    if (c) c.textContent = r.load.kind === "loading" ? "…" : `? of ${tally.total}`;
+    if (ringEl) ringEl.innerHTML = "";
+    if (link) link.title = r.load.kind === "loading" ? "Loading your reviews" : "Your reviews could not be loaded";
+  }
+  const failed = r.failedCount();
+  const busy = r.busyCount();
+  const kind = r.load.kind === "failed" ? "load" : failed > 0 ? "failed" : busy > 0 ? "busy" : "";
+  const text = kind === "load" ? "Your reviews could not be loaded, so nothing can be saved right now." : kind === "failed" ? `${plural(failed, "review")} not saved. The review server did not answer.` : kind === "busy" ? "Saving your review…" : "";
+  const act = kind === "load" ? html` <button type="button" class="btn-link" data-act="reload-reviews">Try again</button>` : kind === "failed" ? html` <button type="button" class="btn-link" data-act="retry-all">Retry</button>` : raw("");
+  const sig = `${kind}|${failed}`;
+  // A modal drawer makes the rest of the page inert, so its save status shows inside it.
+  const drawer = dialogById("pdrawer");
+  const inDrawer = drawer?.open === true;
+  const pd = byId("pd-toast");
+  if (pd) pd.innerHTML = inDrawer && kind && kind !== "busy" ? html`<span class="sv bad">${text}</span>${act}`.value : "";
   const t = byId("toast");
   if (!t) return;
-  const failed = ctx.reviews.failedCount();
-  const busy = ctx.reviews.busyCount();
-  t.hidden = !(failed || busy || !ctx.reviews.online);
-  t.classList.toggle("bad", failed > 0 || !ctx.reviews.online);
-  if (!ctx.reviews.online) t.textContent = `Review server unreachable (${ctx.reviews.loadError}). Reviews cannot be saved.`;
-  else if (failed) {
-    t.textContent = `${plural(failed, "review")} not saved. `;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn-link";
-    b.dataset["act"] = "retry-all";
-    b.textContent = "Retry all";
-    t.append(b);
-  } else t.textContent = `Saving ${busy}…`;
+  t.hidden = kind === "" || inDrawer || (kind !== "busy" && toastDismissed === sig);
+  t.className = `toast${kind === "load" || kind === "failed" ? " bad" : ""}`;
+  t.innerHTML = html`<span>${text}</span>${act}${kind !== "busy" ? html`<button type="button" class="icon-btn sm toast-x" data-act="toast-close" data-sig="${sig}" aria-label="Dismiss">${icon("x", 14)}</button>` : ""}`.value;
 }
 
-/** In-place re-renders (group toggles, show more) keep scroll positions and keyboard focus. */
-function rerender(): void {
+/** In-place re-renders (group toggles, mode switch) keep scroll positions and keyboard focus. */
+function rerender(keepInner = true): void {
   const y = window.scrollY;
-  const inner = [".rm-scroll", ".table-wrap"].flatMap((sel) => {
+  // After a mode switch the rows differ, so an old position inside a scroller means nothing: keep only the page's.
+  const inner = (keepInner ? [".rm-scroll", ".table-wrap", ".gt-scroll"] : []).flatMap((sel) => {
     const e = document.querySelector(sel);
     return e instanceof HTMLElement ? [{ sel, top: e.scrollTop, left: e.scrollLeft }] : [];
   });
   const a = document.activeElement;
   const key = a instanceof HTMLElement ? { act: a.dataset["act"], key: a.dataset["key"] } : null;
-  render(false);
-  window.scrollTo(0, y);
+  render(false, y);
   for (const s of inner) {
     const e = document.querySelector(s.sel);
     if (e instanceof HTMLElement) e.scrollTo(s.left, s.top);
   }
-  if (key?.act && key.key) {
-    for (const el of document.querySelectorAll<HTMLElement>("[data-act][data-key]")) if (el.dataset["act"] === key.act && el.dataset["key"] === key.key) el.focus({ preventScroll: true });
+  if (key?.key) {
+    for (const el of document.querySelectorAll<HTMLElement>("[data-key]")) {
+      if (el.dataset["key"] === key.key && el.dataset["act"] === key.act) {
+        el.focus({ preventScroll: true });
+        break;
+      }
+    }
   }
 }
 
-function render(fromHash: boolean): void {
+/** Draw the page for the current address. `y` keeps the scroll position; it is restored before anything that scrolls itself. */
+function render(fromHash: boolean, y = 0): void {
   const route = parseHash(location.hash);
   let v: View;
   try {
@@ -216,37 +283,44 @@ function render(fromHash: boolean): void {
     v = { title: "Error", body: html`<div class="container page-body"><div class="blankslate big"><h1>Something broke</h1><pre class="err">${e instanceof Error ? (e.stack ?? e.message) : String(e)}</pre></div></div>` };
   }
   view = v;
+  viewMode = mode();
   const main = byId("main");
   if (!main) return;
-  main.innerHTML = v.body.value;
-  document.title = `${v.title} · Roadmap review`;
+  const note = !advanced() && TECHNICAL.has(route.kind) ? html`<div class="container"><p class="tech-note">${icon("graph", 14)}<span>This page shows technical detail. <button type="button" class="btn-link" data-act="mode-set" data-mode="advanced">Switch to Advanced</button> or <a href="#/">go to the overview</a>.</span></p></div>` : raw("");
+  main.innerHTML = note.value + v.body.value;
+  document.title = `${v.title} · taskrock`;
   kbdIndex = -1;
-  if (fromHash) {
-    window.scrollTo(0, 0);
-    main.focus({ preventScroll: true });
-  }
+  window.scrollTo(0, fromHash ? 0 : y);
+  if (fromHash) main.focus({ preventScroll: true });
   const gs = byId("gsearch");
   if (gs instanceof HTMLInputElement && route.kind === "search") gs.value = route.params.get("q") ?? "";
-  v.after?.(main);
-  updateChrome();
-  setNav(route);
-  syncTour(ctx, route);
+  try {
+    v.after?.(main);
+    updateChrome();
+    setNav(route);
+    syncTour(ctx, route);
+  } catch (e) {
+    main.insertAdjacentHTML("afterbegin", html`<div class="container"><p class="sv bad">Part of this page failed: ${e instanceof Error ? e.message : String(e)}</p></div>`.value);
+  }
 }
 
-/** Mark where you are in the main navigation. Every GitHub-style page counts as Browse; the plan itself is reference only. */
+/** Mark where you are in the main navigation. Every GitHub-style page counts as Browse; the written proposal is reference only. */
 function setNav(route: Route): void {
-  const here = route.kind === "map" ? "map" : route.kind === "review" ? "review" : route.kind === "proposal" || route.kind === "notfound" ? null : "browse";
+  const here = route.kind === "overview" || route.kind === "outcome" ? "overview" : route.kind === "plan" ? "plan" : route.kind === "map" ? "map" : route.kind === "review" ? "review" : route.kind === "proposal" || route.kind === "notfound" ? null : "browse";
   for (const a of document.querySelectorAll<HTMLAnchorElement>(".hdr-nav a[data-nav]")) {
     if (a.dataset["nav"] === here) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
 }
 
-/** A new hash: re-render in place when only a selection changed, zoom when the map goes one level in or out. */
+/** A new hash: patch a selection in place, re-render when only the view's state changed, zoom when the map moves a level. */
 function navigate(oldUrl: string): void {
+  const prev = parseHash(new URL(oldUrl).hash);
   const next = parseHash(location.hash);
+  if (viewMode !== mode()) return prev.kind === next.kind ? rerender(false) : render(true);
+  if (view?.update?.(next)) return;
   if (view?.keep?.(next)) return rerender();
-  const zoom = mapZoom(parseHash(new URL(oldUrl).hash), next);
+  const zoom = mapZoom(prev, next);
   if (!zoom || matchMedia("(prefers-reduced-motion: reduce)").matches || !("startViewTransition" in document)) return render(true);
   const tag = (sel: string): void => document.querySelector<HTMLElement>(sel)?.style.setProperty("view-transition-name", "mp-zoom");
   tag(zoom.from);
@@ -257,55 +331,12 @@ function navigate(oldUrl: string): void {
 }
 
 function patchSlots(id: string | null): void {
-  for (const slot of document.querySelectorAll<HTMLElement>("#main .rv-slot[data-for]")) {
-    const sid = slot.dataset["for"];
-    if (!sid || (id !== null && sid !== id)) continue;
-    slot.innerHTML = markPill(ctx.reviews, sid).value;
-  }
+  const sel = id === null ? "#main .rv-slot[data-for]" : `#main .rv-slot[data-for="${CSS.escape(id)}"]`;
+  for (const slot of document.querySelectorAll<HTMLElement>(sel)) slot.innerHTML = markPill(ctx.reviews, slot.dataset["for"] ?? "").value;
 }
 
-// ---- review actions
-const isStatus = (v: string | undefined): v is ReviewStatus => STATUSES.some((s) => s === v);
-const commentBox = (): HTMLTextAreaElement | null => find(HTMLTextAreaElement, "#review-comment");
-
-function currentIssueId(): string | null {
-  const box = byId("main")?.querySelector("[data-review-for]");
-  return box instanceof HTMLElement ? (box.dataset["reviewFor"] ?? null) : null;
-}
-
-function setVerdict(id: string, status: ReviewStatus): void {
-  const ta = commentBox();
-  const onPage = currentIssueId() === id;
-  const text = onPage && ta ? ta.value : (ctx.reviews.draft(id) ?? ctx.reviews.get(id)?.comment ?? "");
-  ctx.reviews.setDraft(id, text);
-  ctx.reviews.save(id, status, text);
-}
-
-let commentTimer: number | undefined;
-function onComment(ta: HTMLTextAreaElement): void {
-  const id = currentIssueId();
-  if (!id) return;
-  ta.style.height = "auto";
-  ta.style.height = `${Math.min(ta.scrollHeight + 2, 420)}px`;
-  ctx.reviews.setDraft(id, ta.value);
-  window.clearTimeout(commentTimer);
-  const status = ctx.reviews.status(id);
-  if (!status) return;
-  const line = byId("save-line");
-  if (line) line.innerHTML = '<span class="sv">Saving…</span>';
-  commentTimer = window.setTimeout(() => ctx.reviews.save(id, status, ta.value), 700);
-}
-
-function setMode(mode: string): void {
-  const ta = commentBox();
-  const prev = byId("review-preview");
-  if (!ta || !prev) return;
-  const preview = mode === "preview";
-  ta.hidden = preview;
-  prev.hidden = !preview;
-  if (preview) prev.innerHTML = ta.value.trim() ? renderMarkdown(ta.value).value : '<p class="muted">Nothing to preview.</p>';
-  for (const b of document.querySelectorAll<HTMLElement>("[data-act=mode]")) b.setAttribute("aria-pressed", b.dataset["mode"] === mode ? "true" : "false");
-}
+// ---- events
+const currentIssueId = (): string | null => byId("main")?.querySelector<HTMLElement>("[data-review-for]")?.dataset["reviewFor"] ?? null;
 
 function onClick(e: MouseEvent): void {
   const t = e.target;
@@ -314,7 +345,13 @@ function onClick(e: MouseEvent): void {
   const scroll = t.closest<HTMLElement>("[data-scroll]");
   if (scroll) {
     e.preventDefault();
-    byId(scroll.dataset["scroll"] ?? "")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    byId(scroll.dataset["scroll"] ?? "")?.scrollIntoView({ behavior: smooth(), block: "start" });
+    return;
+  }
+  const focus = t.closest<HTMLElement>("[data-focus]");
+  if (focus) {
+    e.preventDefault();
+    byId(focus.dataset["focus"] ?? "")?.focus();
     return;
   }
   const at = t.closest<HTMLElement>("[data-at]");
@@ -328,47 +365,44 @@ function onClick(e: MouseEvent): void {
   const act = el.dataset["act"] ?? "";
   if (act.startsWith("p-")) return proposalAction(ctx, act, el);
   if (act.startsWith("m-")) return mapAction(act, el);
-  if (act.startsWith("r-")) return reviewAction(ctx, act, el, (wave) => waveScope(ctx, wave));
-  const id = currentIssueId();
+  if (act.startsWith("g-")) return planAction(act, el);
+  if (act.startsWith("r-")) return reviewAction(ctx, act, el, scopeOf);
   switch (act) {
     case "theme":
       return toggleTheme();
-    case "help":
-      return void find(HTMLDialogElement, "#help")?.showModal();
-    case "verdict":
-      if (id && isStatus(el.dataset["status"])) {
-        setVerdict(id, el.dataset["status"]);
-        if (el.dataset["status"] !== "approved" && ctx.reviews.online) commentBox()?.focus();
-      }
-      return;
-    case "save-review": {
-      const s = id ? ctx.reviews.get(id)?.status : undefined;
-      if (id && s) setVerdict(id, s);
+    case "mode-set": {
+      const m = el.dataset["mode"];
+      const from = mode();
+      if ((m !== "simple" && m !== "advanced") || m === from) return;
+      const next = placeFor(parseHash(location.hash), from, m);
+      setDetail(m);
+      renderNav();
+      if (next !== null && next !== location.hash) location.replace(next);
+      else rerender(false);
       return;
     }
-    case "dataset":
-      return;
-    case "g-open":
-      return void find(HTMLDialogElement, "#glossary")?.showModal();
-    case "clear-review":
-      if (id) {
-        ctx.reviews.clear(id);
-        const ta = commentBox();
-        if (ta) ta.value = "";
-      }
-      return;
-    case "retry":
-      return ctx.reviews.retry(el.dataset["id"] ?? "");
+    case "help":
+      return openHelp();
+    case "words":
+      return openGlossary();
     case "retry-all":
       return ctx.reviews.retryAll();
-    case "mode":
-      return setMode(el.dataset["mode"] ?? "write");
-    case "edit-review":
-      commentBox()?.focus();
+    case "reload-reviews":
+      return void ctx.reviews.init();
+    case "toast-close": {
+      toastDismissed = el.dataset["sig"] ?? "";
+      const tt = byId("toast");
+      if (tt) tt.hidden = true;
       return;
+    }
     default:
       if (projectAction(act, el.dataset["key"] ?? "")) rerender();
   }
+}
+
+function scopeOf(wave: string): { ids: readonly string[]; groups: number; tasks: number } | null {
+  const w = mapData(ctx).waves.find((x) => x.id === wave);
+  return w ? { ids: w.reviewIds, groups: w.slices.length, tasks: w.tasks.length } : null;
 }
 
 function onSubmit(e: SubmitEvent): void {
@@ -377,11 +411,11 @@ function onSubmit(e: SubmitEvent): void {
   const act = f.dataset["act"];
   if (act === "global-search") {
     e.preventDefault();
-    const q = find(HTMLInputElement, "input", f)?.value.trim() ?? "";
+    const q = f.querySelector<HTMLInputElement>("input")?.value.trim() ?? "";
     location.hash = `#/search?q=${encodeURIComponent(q)}`;
   } else if (act === "query-form") {
     e.preventDefault();
-    const q = find(HTMLInputElement, "input[name=q]", f)?.value ?? "";
+    const q = f.querySelector<HTMLInputElement>("input[name=q]")?.value ?? "";
     const next = queryHref(f.dataset["base"] ?? "#/", q, {}, new URLSearchParams(f.dataset["keep"] ?? ""));
     if (location.hash === next) rerender();
     else location.hash = next;
@@ -403,7 +437,8 @@ function onKey(e: KeyboardEvent): void {
   if (e.key === "Escape") {
     if (typing && t instanceof HTMLElement) t.blur();
     if (tourOpen() && !modal) {
-      location.replace("#/map");
+      // Skipping the tour stays on the overview, as "Skip the tour" does.
+      location.replace(hrefs.overview());
       return;
     }
     const menu = document.querySelector("details.dd[open]") !== null;
@@ -411,13 +446,14 @@ function onKey(e: KeyboardEvent): void {
     if (!typing && !menu && !modal) view?.onKey?.(e);
     return;
   }
-  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  const dlg = find(HTMLDialogElement, "#help");
-  if (modal) return;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || modal) return;
   if (view?.onKey?.(e)) {
     e.preventDefault();
     return;
   }
+  if (e.key === "?") return openHelp();
+  // Simple mode has no lists to walk and no search; Advanced single-key shortcuts can be turned off in Help.
+  if (!advanced() || !shortcutsOn()) return;
   const pageId = currentIssueId();
   const focusedId = pageId ?? rows()[kbdIndex]?.dataset["issue"] ?? null;
   switch (e.key) {
@@ -425,13 +461,10 @@ function onKey(e: KeyboardEvent): void {
       e.preventDefault();
       byId("gsearch")?.focus();
       return;
-    case "?":
-      dlg?.showModal();
-      return;
     case "j":
     case "k": {
       if (pageId) {
-        const link = find(HTMLAnchorElement, e.key === "j" ? 'a[aria-label="Next issue"]' : 'a[aria-label="Previous issue"]');
+        const link = document.querySelector<HTMLAnchorElement>(e.key === "j" ? 'a[aria-label="Next issue"]' : 'a[aria-label="Previous issue"]');
         if (link) location.hash = link.getAttribute("href") ?? "";
       } else moveRow(e.key === "j" ? 1 : -1);
       return;
@@ -439,7 +472,7 @@ function onKey(e: KeyboardEvent): void {
     case "o":
     case "Enter": {
       if (e.key === "Enter" && t instanceof HTMLElement && t.closest("a,button,summary")) return;
-      const link = find(HTMLAnchorElement, "a.row-link", rows()[kbdIndex] ?? document.createElement("div"));
+      const link = (rows()[kbdIndex] ?? document.createElement("div")).querySelector<HTMLAnchorElement>("a.row-link");
       if (link && !pageId) location.hash = link.getAttribute("href") ?? "";
       return;
     }
@@ -447,18 +480,23 @@ function onKey(e: KeyboardEvent): void {
     case "r":
     case "q": {
       if (!focusedId || !ctx.reviews.online) return;
-      const status: ReviewStatus = e.key === "a" ? "approved" : e.key === "r" ? "change" : "question";
+      const status = e.key === "a" ? "approved" : e.key === "r" ? "change" : "question";
       e.preventDefault();
-      setVerdict(focusedId, status);
-      if (pageId && status !== "approved") commentBox()?.focus();
+      ctx.reviews.setVerdict(focusedId, status);
+      if (status === "approved") return;
+      const box = byId(`rc-${focusedId}`);
+      if (box) box.focus();
+      else openReview(ctx, focusedId, ctx.model.byId.get(focusedId)?.title ?? focusedId);
     }
   }
 }
 
-const failed = (what: string, e: unknown): void => {
+function failed(what: string, e: unknown): void {
   const target = byId("main") ?? byId("root");
-  if (target) target.innerHTML = html`<div class="container page-body"><div class="blankslate big"><h1>${what}</h1><pre class="err">${e instanceof Error ? e.message : String(e)}</pre><p><button class="btn" type="button" onclick="location.reload()">Reload</button></p></div></div>`.value;
-};
+  if (target) target.innerHTML = html`<div class="container page-body"><div class="blankslate big"><h1>${what}</h1><p class="sv bad">${e instanceof Error ? e.message : String(e)}</p><p><button class="btn" type="button" id="reload-btn">Reload</button></p></div></div>`.value;
+  // The page's own listeners are not wired yet when a boot step fails; the button carries its own.
+  byId("reload-btn")?.addEventListener("click", () => location.reload());
+}
 
 /** The header's height changes with the width; sticky bars below it read it from here. */
 function trackHeader(): void {
@@ -470,66 +508,95 @@ function trackHeader(): void {
 }
 
 async function boot(): Promise<void> {
+  // The plan shown is part of the page address (?ds=id); the default plan has no parameter.
+  const asked = new URLSearchParams(location.search).get("ds");
+  const dsQuery = asked ? `?ds=${encodeURIComponent(asked)}` : "";
+  const datasetsP = getJson("/api/datasets", "The list of plans").then((v) => DatasetList.parse(v));
+  const planP = getJson(`/data/plan.json${dsQuery}`, "The plan").then((v) => PlanPayload.parse(v));
   let datasets: readonly DatasetInfo[];
   try {
-    datasets = await loadDatasets();
+    datasets = await datasetsP;
   } catch (e) {
     failed("The plans did not load", e);
     return;
   }
   const first = datasets[0];
-  if (!first) {
-    failed("No plan is configured", "datasets.ts lists no plans.");
-    return;
-  }
-  // The plan shown is part of the page address (?ds=id); the default plan has no parameter.
-  const dataset = datasets.find((d) => d.id === new URLSearchParams(location.search).get("ds")) ?? first;
-  const stored = storedTheme();
+  if (!first) return failed("No plan is configured", "The config file lists no plans.");
+  const dataset = datasets.find((d) => d.id === asked) ?? first;
   shell(datasets, dataset);
+  renderNav();
   trackHeader();
-  applyTheme(stored ?? systemTheme());
+  applyTheme(storedTheme() ?? systemTheme());
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (!storedTheme()) applyTheme(systemTheme());
   });
   const main = byId("main");
   if (main) main.innerHTML = '<div class="container page-body"><p class="muted loading">Loading the plan…</p></div>';
+  useDataset(dataset.id);
   const reviews = new ReviewStore(dataset.id);
-  let model: Model;
-  let proposal: Proposal;
+  const reviewsLoaded = reviews.init();
+  let plan;
   try {
-    [model, proposal] = await Promise.all([loadModel(dataset.id), loadProposal(dataset.id), reviews.init()]);
+    plan = await planP;
   } catch (e) {
     failed("The plan did not load", e);
     return;
   }
+  const model = buildModel(plan.issues, plan.content.projects);
   const review = (id: string): ReviewKey => reviews.status(id) ?? (reviews.isStale(id) ? "stale" : "none");
-  ctx = { model, proposal, dataset, reviews, match: { review } };
-  wireDrawer(ctx);
-  reviews.subscribe((id) => {
+  const proto = { model, proposal: plan.proposal, content: plan.content, dataset, schedule: plan.schedule };
+  const D = mapData(proto);
+  ctx = { ...proto, reviews, match: { review, step: (i) => D.span(i)?.[0] ?? 0 } };
+  wireDrawer();
+  let queued = false;
+  reviews.subscribe((id, verdict) => {
     updateChrome();
     patchSlots(id);
-    patchDrawer(ctx, id);
-    // One mark changed on its own: Undo for "Approve all" would no longer put things back exactly.
-    if (id !== null) hideBanner();
-    if (view?.onReview?.(id)) rerender();
-    else {
-      const cur = id ? model.byId.get(id) : undefined;
-      if (cur && currentIssueId() === cur.id) patchReview(ctx, cur);
-    }
+    patchReview(ctx, id);
+    if (id !== null && verdict) markTouched(id);
+    if (!verdict || queued || !view?.onReview?.(id)) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      rerender();
+    });
   });
   document.addEventListener("click", onClick);
   document.addEventListener("submit", onSubmit);
   document.addEventListener("keydown", onKey);
   document.addEventListener("input", (e) => {
-    if (e.target instanceof HTMLTextAreaElement && e.target.id === "review-comment") onComment(e.target);
+    if (e.target instanceof HTMLTextAreaElement && e.target.classList.contains("rv-comment")) onCommentInput(ctx, e.target);
   });
   document.addEventListener("change", (e) => {
-    const sel = e.target;
-    if (sel instanceof HTMLSelectElement && sel.dataset["act"] === "dataset") location.assign(`${location.pathname}${sel.value === first.id ? "" : `?ds=${encodeURIComponent(sel.value)}`}#/map`);
+    const el = e.target;
+    if (el instanceof HTMLInputElement && el.id === "keys-on") setShortcuts(el.checked);
+    if (!(el instanceof HTMLSelectElement) || el.dataset["act"] !== "dataset") return;
+    // Another plan keeps the kind of page you are on where that plan has it, without this plan's parameters.
+    const r = parseHash(location.hash);
+    const keep = r.kind === "plan" ? "#/plan" : r.kind === "review" ? "#/review" : r.kind === "map" ? "#/map" : r.kind === "browse" ? "#/browse" : r.kind === "proposal" ? "#/proposal" : "#/";
+    location.assign(`${location.pathname}${el.value === first.id ? "" : `?ds=${encodeURIComponent(el.value)}`}${keep}`);
   });
   window.addEventListener("hashchange", (e) => navigate(e.oldURL));
-  render(true);
+  // Leaving: send what is typed or queued, keep the scroll position for a reload, and warn about unsaved reviews.
+  window.addEventListener("pagehide", () => {
+    reviews.flushOnExit();
+    try {
+      history.replaceState({ y: window.scrollY }, "");
+    } catch {
+      /* ignore */
+    }
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (reviews.busyCount() + reviews.failedCount() > 0) e.preventDefault();
+  });
+  const state: unknown = history.state;
+  const y = typeof state === "object" && state !== null && "y" in state && typeof state.y === "number" ? state.y : 0;
+  const early = reviews.load.kind !== "loading";
+  render(false, y);
   autoStartTour(parseHash(location.hash));
+  await reviewsLoaded;
+  // Marks that arrived after the first paint (text boxes included): one pass to show them.
+  if (!early) rerender();
 }
 
 void boot();

@@ -2,10 +2,9 @@
 key = "T-PV12"
 title = "The gRPC explorer with a column navigator"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
-blocked_by = ["T-PV11"]
-milestone = "v0.7.0"
+blocked_by = ["T-PV7"]
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - The column navigator is a reusable component `src/app/explorer/columns.ts`: `export function columns(items: readonly Column[], selected: readonly string[], href: (path: readonly string[]) => string): View`, where each `Column` is a list of entries (`label`, `hint`, `href`) and the selected path decides how many columns show. The breadcrumb is the path. The GraphQL explorer of the next task uses it too.
 - Routes: `Route` gets `{ kind: "grpc"; path: readonly string[]; params: { message: string | null } }`, with `path` = `[]`, `[package]`, `[package, Service]` or `[package, Service, Method]`, and `message` the id of an open message type. Parsed with zod. An unknown package, service, method or message renders not-found with the closest match. The URL round-trips.
 - Columns: packages, the services of a package (a method that the lineage marks `internal` shows `(internal)`; an RPC is internal when its service file lists it in `internal = [...]`; add that optional key to the `services/*.toml` schema), the methods of a service, then the detail pane of a method.
@@ -44,7 +44,7 @@ review_effort = "high"
 
 - [ ] `mise exec -- bun run check` exits 0
 - [ ] `bun test test/columns.test.ts test/grpc-view.test.ts` exits 0 and its summary has no `fail`
-- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4203 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4203/api/preview | jq -e '.state.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4203/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
+- [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4203 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4203/api/snapshot | jq -e '.preview.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4203/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
 
 ## Out of scope
 

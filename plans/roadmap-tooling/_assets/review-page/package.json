@@ -1,7 +1,15 @@
 {
-  "name": "roadmap-review",
+  "name": "taskrock-review",
   "private": true,
   "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "start": "bun scripts/build.ts && bun server.ts",
+    "dev": "bun server.ts --dev",
+    "check": "bunx tsc --noEmit",
+    "test": "bun test",
+    "e2e": "bun test test/journeys"
+  },
   "dependencies": {
     "dompurify": "3.5.1",
     "marked": "18.4.0",

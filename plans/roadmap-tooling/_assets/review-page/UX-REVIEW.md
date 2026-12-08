@@ -112,3 +112,7 @@ Please confirm 1 to 3 first. Items 4 to 6 depend on how you answer: do you want 
 - Real touch input (hover versus tap on a phone); I inferred it from the code and the 400 px layout.
 - Screen readers; I checked names, the tab order and `aria-current` only in the DOM.
 - Contrast ratios were not measured; the faded opacity (0.28) is from the CSS, and the claim that it is too low follows from that.
+
+## Status after version 2 (2026-12-08)
+
+All of fix plan steps 1 to 7 are built; `bun scripts/shoot-v2.ts` re-checks them (shots in `shots/v2/`). Top 10: 1 one review model and one count (task groups reviewed) on the header, map, Review page; 2 needs and unlocks written on every card and box, longest-path strip, elbow lines only where they cross no box; 3 half sheet card, toolbar rows at 400 px; 4 one wave table, glossary, plan keys only in the card; 5 about 12 boxes, other areas folded; 6 focus keeps text at full strength, lines never cross boxes; 7 card header and footer pinned; 8 one navigation (Map, Review, Browse), proposal is reference only, `#/home` gone; 9 proposal linked from the map and Review only; 10 words on buttons, one "Approve all in Wn" with Undo.

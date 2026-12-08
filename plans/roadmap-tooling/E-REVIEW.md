@@ -1,25 +1,25 @@
 +++
 key = "E-REVIEW"
-title = "The taskrock-review package: map, issue page and marks"
+title = "The review app: executive view, marks, the loop with the owner and the signed receipt"
 type = "Epic"
 parent = "INIT"
 milestone = "v0.7.0"
 +++
 ## Outcome
 
-- The repository `tailrocks/taskrock-review` exists, is in the project, and has CI and a protected `main`.
-- The package reads `taskrock check <draft> --json`, serves a local review app, and stores marks tied to the content hash of each issue.
-- The app has the map, the issue page and the marks list, each with pending, error and not-found states.
-- The package has an end-to-end test against the released `taskrock` that proves `apply --marks` accepts the marks that the app wrote.
+- The package `packages/taskrock-review` of `tailrocks/taskrock` is a Bun workspace package with its checks in the CI of the repository, seeded from the review page prototype without losing a behavior that the prototype tests.
+- The app reads `taskrock check <draft> --json` through one `SnapshotSource`, binds `127.0.0.1` only, and stores one mark for each issue in `<draft>/.review/marks.json`, tied to the hash the browser saw.
+- It shows the executive view generated from the draft, the issue page by draft key, the milestone list, the plan chart, the dependency map of a milestone and of an epic, the review page with a readiness panel, the decision queue, the plan health strip, what changed since approval, the agent's reply under a question, the export of change requests, and apply progress.
+- Its last step, `Confirm and create`, writes a receipt signed with a 1Password key that needs the owner's biometric, and `apply --marks` verifies it.
 
 ## Decisions already made
 
-- Owner decisions of 2026-12-08: the review app is a separate local package, `tailrocks/taskrock-review`; marks are tied to a content hash; the package reads `check --json` and parses no front matter.
-- Runtime: Bun and strict TypeScript. The server binds `127.0.0.1` only and calls no GitHub API. Dependencies: `marked`, `dompurify` and `zod`, as in the page that the review session built.
-- Start: the repository gets one first commit that imports the review page of the roadmap session. The first task cuts it to the MVP; the map is rewritten for the new data.
-- Run: `bunx github:tailrocks/taskrock-review <draft folder>` (tested with Bun 1.4.5 on a public repository). An npm package is not part of this plan.
-- Marks file: `<draft>/.review/marks.json`, schema 1, as `taskrock apply --marks` reads it. One writer, atomic rename.
-- All tasks of this epic touch the same files (`package.json`, `bun.lock`, `src/app/main.ts`), so they run one after another.
+- Owner decisions of 2026-12-08: the app lives inside `tailrocks/taskrock` as a Bun workspace package (split later when a second consumer appears); it keeps only the issue page and the milestone list of the GitHub imitation; it drops the Map level 0 and the Proposal page and keeps the levels 1 and 2; it keeps Simple and Advanced (Advanced only adds detail); the executive view is generated from the draft; all review features are in version 1; the gate is advisory for dry runs and this plan, and a signed receipt guards the first ChainArgos apply.
+- Runtime: Bun and strict TypeScript. The server binds `127.0.0.1` only and calls no GitHub API. Dependencies: `marked`, `dompurify` and `zod`, as in the prototype.
+- The prototype is imported by the first task as one commit and ported by the later ones; a behavior that a test of the prototype checks is checked by a test of the package.
+- Train B (the review loop). The first task needs nothing and runs at once; the next ones need `check --json`, then the marks gate. The tasks that are independent of each other run in parallel; the rules of the package (`AGENTS.md`) say who owns each piece of state.
+- Run: `bunx taskrock-review@github:tailrocks/taskrock#<tag> <draft folder>`, or `bun packages/taskrock-review/src/cli.ts <draft folder>` from a clone. An npm package is not part of this plan.
+- Marks file: `<draft>/.review/marks.json`, schema 1, committed on the planning branch as the approval record.
 
 ## Not yet specified
 
@@ -28,9 +28,9 @@ None.
 ## Out of scope
 
 - Importing, editing or creating issues from the app.
-- The preview views (the epic "Plan preview: timelines, schema and API explorers").
+- The schema explorers and the lineage views (the epic "Plan preview: schema explorers").
 
 ## Done when
 
 - [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`
-- [ ] `D=$(mktemp -d) && git clone --quiet https://github.com/tailrocks/taskrock-review "$D/r" && (cd "$D/r" && bun install --frozen-lockfile && bun run check); S=$?; rm -rf "$D"; exit $S` exits 0
+- [ ] `cd packages/taskrock-review && bun install --frozen-lockfile && bun run check` exits 0

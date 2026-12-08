@@ -1,6 +1,6 @@
 import { orgHeader } from "./chrome";
 import type { Ctx, View } from "./ctx";
-import { html, join, plural, type Raw } from "./html";
+import { html, join, plural, type Raw, num } from "./html";
 import { icon } from "./icons";
 import type { Org, Project, Repo } from "./model";
 import { hrefs, withParams } from "./router";
@@ -50,7 +50,7 @@ export function browseView(ctx: Ctx): View {
   const all = ctx.model.issues.length;
   return {
     title: "Browse",
-    body: html`<div class="container page-body home"><div class="hero"><h1>Browse</h1><p class="muted">All ${all.toLocaleString("en-US")} planned issues of ${ctx.dataset.name}, by organization and project, laid out the way GitHub will show them. Nothing here exists on GitHub yet.</p>
+    body: html`<div class="container page-body home"><div class="hero"><h1>Browse</h1><p class="muted">All ${num(all)} planned issues of ${ctx.dataset.name}, by organization and project, laid out the way GitHub will show them. Nothing here exists on GitHub yet.</p>
       <p class="muted sm">To review, use the <a href="${hrefs.map({ level: 0 })}">map</a> and your <a href="${hrefs.review()}">review</a>.</p></div>
       <div class="home-grid">${orgs.map((o) => html`<section class="box"><div class="box-head"><h2><span class="org-avatar sm" aria-hidden="true">${o.name.charAt(0).toUpperCase()}</span><a href="${hrefs.org(o.name)}">${o.name}</a></h2><span class="muted">${plural(o.repos.length, "repository", "repositories")} · ${plural(o.issues.length, "issue")}</span></div>
         <ul class="proj-list compact">${join(o.projects.map(projectItem))}</ul>

@@ -1,5 +1,7 @@
 # Roadmap map: visual design
 
+> Since version 3 (`EXEC-DESIGN.md`) the home page is the Overview (`#/`), and this map is the Advanced view at `#/map`.
+
 The proposal page (`#/proposal`) is one long document: 7 waves, 112 epics, 888 tasks, risks and cut lists, all as text. The owner called it too complex. This note picks a visual form for a reader with ADHD. The new view is the home page (`#/` and `#/map`); the proposal page and the issue pages remain.
 
 ## 1. The data and the reader's questions

@@ -3,7 +3,7 @@ key = "T-REL70"
 title = "Release taskrock 0.7.0"
 type = "Task"
 parent = "E-REL70"
-blocked_by = ["T-MARKS"]
+blocked_by = ["O-TAG60", "T-RVE2E", "T-RVCUT", "T-RECEIPT", "T-WAVE", "T-EMBED", "T-BUILDS", "T-DEAD", "T-PATHS", "T-OWNER", "T-QUALITY", "T-RISKS"]
 milestone = "v0.7.0"
 agent = "tailrocks-mechanic"
 runtime = "claude"
@@ -28,7 +28,7 @@ A pull request of `tailrocks/taskrock` against `main` sets the version to `0.7.0
   - `.velnor/rust-metadata.json`: run `mise exec -- velnor-gen --root . generate` after the three edits above. Its diff changes only the `taskrock` version and the digest of the root `Cargo.toml`.
   - `README.md`: the mise example line `tag:v0.6.0` becomes `tag:v0.7.0`.
   - `docs/setup.md`: the third line becomes `This page describes version 0.7.0.`
-  - `CHANGELOG.md`: the heading `## 0.7.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: waves, `taskrock-embed`, the Done when deadlock rule, the draft path rule, the owner casing rule and `apply --marks`. Add a bullet for each that is missing and no other
+  - `CHANGELOG.md`: the heading `## 0.7.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: waves, `taskrock-embed`, `builds`, the Done when deadlock rule, the draft path rule, the owner casing rule, the quality rules, the `Risks` section, the signed receipt and the review app (`packages/taskrock-review`). Add a bullet for each that is missing and no other bullet
 - The pull request pushes no tag.
 - The first line of the pull request body is `Version: 0.7.0`. Its last line is `Closes #<number of this issue>`.
 - Commit with `git commit -s -m "chore(release): 0.7.0"`.

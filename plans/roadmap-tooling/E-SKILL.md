@@ -7,13 +7,13 @@ milestone = "v0.7.0"
 +++
 ## Outcome
 
-- The skill `taskrock-plan` has a path for large plans (a planning branch, one subagent for each epic, schema files and lineage, the review-marks loop and a resumable apply), and the plugin version and the required tool version are raised together to 0.7.0.
+- The skill `taskrock-plan` has a path for large plans (a planning branch, one subagent for each epic, sizes and estimate, the review loop with replies, the approval gate and receipt, a resumable apply with a journal), and the plugin version and the required tool version are raised together to 0.7.0.
 
 ## Decisions already made
 
 - Order: the tool is released first (0.7.0), then the plugin raises the tool version that its skills and CI require. The plugin repository says so in its `AGENTS.md`.
 - A change to a skill bumps `VERSION`, every manifest and `CHANGELOG.md` in the same pull request.
-- The small-plan path of the skill (under about 40 issues) does not change.
+- The small-plan path of the skill (under about 40 issues) does not change. The schema-file path comes with 0.8.0.
 
 ## Not yet specified
 

@@ -2,10 +2,9 @@
 key = "T-PV15"
 title = "The taskrock cairn mark, the footer and a static export"
 type = "Task"
-repo = "tailrocks/taskrock-review"
 parent = "E-PREVIEW"
 blocked_by = ["T-PV14"]
-milestone = "v0.7.0"
+milestone = "v0.8.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -21,6 +20,7 @@ Every page carries the taskrock mark and name, a favicon, and a footer that name
 
 ## Decisions already made
 
+- Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - The mark is a cairn of three stones, one path and one colour, drawn on a 24 px grid, with `currentColor` so it follows the scheme:
   ```
   <svg viewBox="0 0 24 24" fill="currentColor" aria-label="taskrock"><title>taskrock</title><rect x="9" y="3" width="6" height="5" rx="2.5"/><rect x="6" y="9.5" width="12" height="5" rx="2.5"/><rect x="3" y="16" width="18" height="5" rx="2.5"/></svg>

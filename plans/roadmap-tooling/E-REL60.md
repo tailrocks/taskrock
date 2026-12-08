@@ -12,8 +12,9 @@ milestone = "v0.6.0"
 
 ## Decisions already made
 
-- The release ships the epics "One draft holds a whole roadmap", "`apply` stops cleanly on a limit and resumes" and "One case-insensitive RepoName type for every repository comparison". It adds no code.
+- The release ships the epics "One draft holds a whole roadmap", "`apply` stops cleanly on a limit and resumes safely", "The approval gate: marks, plan identity and the owner allowlist" and "One case-insensitive RepoName type for every repository comparison". It adds no code.
 - Only the owner creates a `v*` tag.
+- A release joins the trains: it waits only for the tasks it ships.
 
 ## Not yet specified
 
