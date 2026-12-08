@@ -16,7 +16,7 @@ review_effort = "high"
 +++
 ## Outcome
 
-The owner can copy every change request and question as one text for the agents. After `taskrock apply` starts, the review page shows how many issues are created (`<done> of <total>` from the result file, for example `412 of 859`), whether the run stopped on its budget or a rate limit, and each approved key with the number and link of its GitHub issue.
+The owner can copy every change request and question as one text for the agents. After an apply run has written its result file (`dispatch.ts collect` downloads it from the workflow run; a local `taskrock apply --result` writes the same file), the review page shows how many issues are created (`<done> of <total>` from the result file, for example `412 of 859`), whether the run stopped on its budget or a rate limit, and each approved key with the number and link of its GitHub issue.
 
 ## Decisions already made
 
@@ -26,6 +26,8 @@ The owner can copy every change request and question as one text for the agents.
 - `Route` gets `{ kind: "applied" }`: the page `#/applied` shows the progress bar (a number, not an animation), the stop reason in words (`Stopped at the budget: run the same command again`), the rerun command, and a table of key, title, GitHub number and link for every created issue. The review page shows one line of the same progress when the file exists. Once an issue has a GitHub number, its issue page shows `Created: <repo>#<number>` as a link and no longer offers the verdict buttons.
 - A result file that names another plan id, or another `digest` than the snapshot's `plan.digest`, is shown with the line `applied.json is for another draft`, and no created issue is linked from it. The key-to-issue map is looked up by the draft key only (`keyToIssue[key]`), with no fallback from a bare key to the key of another plan: in the prototype 56 bare keys occur in more than one plan, and a fallback would link an issue of one plan to a created issue of another. A test, `a_bare_key_does_not_find_another_plans_issue`, covers it.
 - Tests: `test/requests.test.ts` (the exact text for a fixture with one change, one question, one answered question and one stale mark); `test/applied.test.ts` (the four fixtures of `fixtures/apply-result/` (`budget.json`, `rate_limit.json` with `resumeAt` null, `rate_limit_primary.json` with `resumeAt` and `failed.json` with one failure; copies of the core's) give the right counts and words, and the `rate_limit.json` page lists its two created issues and says `Try again after` one hour after `updatedAt`; a file that breaks an invariant is refused; another plan or digest is shown as another draft; a `running` file whose `updatedAt` is 31 seconds old is `interrupted` and one that is 29 seconds old is `running`); `test/applied-page.test.ts`; journey `test/journeys/applied.test.ts` (rewrite `applied.json` in a copy of the fixture while the page is open, the numbers change without a reload; axe smoke check; no sideways scroll at 400 px). The result files for the tests are fixtures; `test/applied-fixtures-sync.test.ts` fails when `fixtures/apply-result/budget.json` differs from `crates/taskrock/fixtures/apply-result/budget.json` (a dry run writes nothing, so no test runs `apply` here).
+- Times of `applied.json` are read as the contract says (`_spec/apply-result.md`): UTC ISO 8601 with `Z` and whole seconds, `2026-12-14T09:30:05Z`. `src/shared/applied-schema.ts` accepts only `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` and refuses a fraction (`...05.123Z`) and an offset (`...05+00:00`), which the prototype's reader accepted (R5-42). One test with the three vectors: `applied_time_is_whole_seconds_z`.
+- The exported change requests name every issue by its draft key and open with `Plan digest: <full digest>` (`plan.digest`), so the agent that receives them and the owner who reads them refer to one snapshot; the test is `the_export_names_keys_and_the_plan_digest`.
 
 ## Steps
 
@@ -39,6 +41,8 @@ The owner can copy every change request and question as one text for the agents.
 - [ ] `bun run check` exits 0
 - [ ] `bun test test/requests.test.ts test/applied.test.ts test/applied-page.test.ts` exits 0 and its summary has no `fail`
 - [ ] `bun test test/journeys/applied.test.ts` exits 0 with Chrome installed
+- [ ] `bun test test/applied.test.ts -t 'applied_time_is_whole_seconds_z' 2>&1 | grep -cE '^ *1 pass'` prints `1` (the one test of this task named `applied_time_is_whole_seconds_z`; it prints `0` when the test is absent)
+- [ ] `bun test test/requests.test.ts -t 'the_export_names_keys_and_the_plan_digest' 2>&1 | grep -cE '^ *1 pass'` prints `1` (the one test of this task named `the_export_names_keys_and_the_plan_digest`; it prints `0` when the test is absent)
 - [ ] `mise run check` exits 0
 
 ## Out of scope

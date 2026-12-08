@@ -42,8 +42,8 @@ review_effort = "high"
 - [ ] `bun run check` exits 0
 - [ ] `bun test test/map-lanes.test.ts test/level1.test.ts` exits 0 and its summary has no `fail`
 - [ ] `bun test test/journeys/map.test.ts` exits 0 with Chrome installed
-- [ ] `wc -l src/app/map/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0`
-- [ ] `grep -rn "level: 0\|Longest path strip\|proposal" src/app | grep -v test` exits 1 with no output
+- [ ] `test "$(ls src/app/map/*.ts | wc -l | tr -d ' ')" -ge 5 && wc -l src/app/map/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0` (the five files of the split exist, and none is over 400 lines)
+- [ ] `test -s src/app/map/level1.ts && ! { grep -rn "level: 0\|Longest path strip\|proposal" src/app | grep -v test; }` exits 0 with no output
 - [ ] `mise run check` exits 0
 
 ## Out of scope

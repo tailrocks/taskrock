@@ -44,7 +44,7 @@ review_effort = "high"
 - [ ] `mise exec -- bun run check` exits 0
 - [ ] `bun test test/system-model.test.ts test/system-view.test.ts` exits 0 and its summary has no `fail`
 - [ ] `( mise exec -- bun src/cli.ts fixtures/preview --port 4202 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4202/api/snapshot | jq -e '.preview.kind == "ready"' > /dev/null && break; sleep 0.3; done; bun scripts/shoot-map.ts http://127.0.0.1:4202/ "$(mktemp -d)"; S=$?; kill $P; exit $S )` exits 0
-- [ ] `git ls-files src/app/db | grep -c elk` prints `0`
+- [ ] `test "$(git ls-files src/app/layout/elk.ts | wc -l | tr -d ' ')" = 1 && git ls-files src/app/db | grep -c elk` prints `0` (the helper is tracked at its new path first; on an empty folder the first part fails and nothing prints)
 
 ## Out of scope
 

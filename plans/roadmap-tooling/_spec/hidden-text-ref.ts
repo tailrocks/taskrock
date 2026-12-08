@@ -13,7 +13,8 @@ export interface Row { name: string; field: string; text: string; hits: Hit[] }
 export const FIELDS = ["title", "key", "repo", "project", "milestone", "agent", "runtime", "model", "effort", "review_agent", "review_runtime", "review_model", "review_effort", "body"] as const;
 
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u;
-const NOT_INVISIBLE = new Set([0x09, 0x0a, 0x0d, 0x2800, 0xfffc]);
+/** The layout controls: the only code points of the three Unicode sets that the rule lets through. U+2800 and U+FFFC are in none of the sets, so they need no entry. */
+const NOT_INVISIBLE = new Set([0x09, 0x0a, 0x0d]);
 const MARKER = /^<!-- taskrock:[A-Za-z0-9._-]+:[A-Za-z0-9._-]+ -->/;
 const DEFINITION = /^ {0,3}(\[[^\]\n]+\]):[ \t]*\S/;
 const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -142,6 +143,8 @@ const CHARACTER_PROBES: [string, number][] = [
   ["zero-width-space", 0x200b], ["zero-width-non-joiner", 0x200c], ["zero-width-joiner", 0x200d], ["word-joiner", 0x2060], ["byte-order-mark", 0xfeff],
   ["bidi-embedding-lre", 0x202a], ["bidi-override-rlo", 0x202e], ["bidi-isolate-lri", 0x2066], ["bidi-pop-isolate", 0x2069], ["tag-latin-a", 0xe0041], ["tag-cancel", 0xe007f],
   ["nul", 0x0000], ["escape", 0x001b], ["delete", 0x007f], ["next-line", 0x0085], ["c1-control", 0x009f],
+  // General category Cf and not Default_Ignorable_Code_Point: only the Cf class of the rule catches them (hidden-text.md 2.1, R5-33).
+  ["arabic-number-sign", 0x0600], ["arabic-end-of-ayah", 0x06dd], ["syriac-abbreviation-mark", 0x070f], ["interlinear-annotation-anchor", 0xfff9], ["kaithi-number-sign", 0x110bd], ["egyptian-hieroglyph-vertical-joiner", 0x13430],
 ];
 
 const QUALITY_SENTENCE = "an HTML comment `<!-- ... -->` outside a fenced code block and outside an inline code span, other than the apply marker `<!-- taskrock:<plan id>:<key> -->`";
@@ -167,6 +170,11 @@ export const ROWS: Row[] = [
   body("clean-tab-lf-cr", "a\tb\nc\r\nd"),
   body("clean-braille-blank", u(0x2800)),
   body("clean-object-replacement", u(0xfffc)),
+  body("clean-braille-blank-between-words", `Visible${u(0x2800)}text`),
+  body("clean-object-replacement-between-words", `Visible${u(0xfffc)}text`),
+  row("title-braille-blank-is-clean", "title", `Add the${u(0x2800)}table`),
+  row("title-object-replacement-is-clean", "title", `Add the${u(0xfffc)}table`),
+  row("title-arabic-number-sign", "title", `Add the${u(0x0600)}table`, inv(0x0600)),
   body("clean-emoji", u(0x1f600)),
   body("clean-empty", ""),
   // Titles and routing strings.

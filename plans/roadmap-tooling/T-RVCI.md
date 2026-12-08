@@ -27,6 +27,7 @@ Every pull request and every push to `main` runs `bun install --frozen-lockfile`
 - `docs/structure.md`: a row for `tests/review_package.rs` in the list of integration tests, with its purpose. The layout test (`tests/layout.rs`) must stay green.
 - Proof, part of the Done when and not of the pull request text: (1) the CI run of the pull request is green and its log holds `journeys executed:` followed by a number above 0; (2) a second pull request, made from this one and not merged, that changes only a file under `packages/taskrock-review/` (the test of one journey broken on purpose) makes the job that runs the tests fail and `Required` fail, which shows that a package-only change selects `review_package`; its run id and the run id of (1) are in the Proof section of the pull request; (3) a third that breaks only a Rust test also fails. When (2) is green instead (the plan selected no test), the fix is the task `velnor-ci: a change under a folder that only [[inputs]] names ...` in `tailrocks/velnor-new`, which blocks this task, and never a workflow edit.
 - If the CI runner has no `bun`, the log of the run says so: then add the tool to the list that the generated workflow installs by the documented way of `velnor-gen` (read `velnor-gen --help` and the generator's own docs) and describe it in the pull request. Do not add a hand-written workflow file.
+- Load flake (R5-41, P5-11): two journeys of the prototype failed at machine load 11 and passed alone, and all 107 passed on an idle machine. The CI test runs the journey files one after another (never in parallel) with `--timeout 60000`; when `bun run e2e` fails, it runs the failed files once more and prints `journeys retried: <n>`; a second failure fails the test, and a pass after a retry is named in the pull request. A retry is never silent.
 
 ## Steps
 
@@ -42,7 +43,8 @@ Every pull request and every push to `main` runs `bun install --frozen-lockfile`
 - [ ] `gh run list -R tailrocks/taskrock --workflow ci.yml --branch feat/issue-<number of this issue> --limit 1 --json conclusion --jq '.[0].conclusion'` prints `success`
 - [ ] `gh run view <run id of that run> -R tailrocks/taskrock --log | grep -c 'journeys executed: [1-9]'` prints `1` or more (the journeys ran; a skip fails this box)
 - [ ] `gh run view <run id of the package-only proof> -R tailrocks/taskrock --json conclusion --jq .conclusion` prints `failure` (a change under `packages/` alone reached the test, and the proof commit broke it)
-- [ ] `git diff --name-only origin/main...HEAD | grep -c '^\.github/workflows/'` prints `0` (when `velnor-gen generate` changes a workflow, the generated change is committed and this box says the new number, never a hand edit)
+- [ ] `test "$(git diff --name-only origin/main...HEAD | grep -c '^crates/taskrock/tests/review_package\.rs$')" = 1 && git diff --name-only origin/main...HEAD | grep -c '^\.github/workflows/'` prints `0` (the test file is in the diff, so an empty diff does not pass; when `velnor-gen generate` changes a workflow, the generated change is committed and this box says the new number, never a hand edit)
+- [ ] `grep -c 'journeys retried' crates/taskrock/tests/review_package.rs` prints `1` (the retry is printed; a missing file prints nothing)
 - [ ] `mise run check` exits 0
 
 ## Out of scope

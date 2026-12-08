@@ -3,7 +3,7 @@ key = "T-REL70"
 title = "Release taskrock 0.7.0"
 type = "Task"
 parent = "E-REL70"
-blocked_by = ["T-REL60", "T-RVE2E", "T-RVCUT", "T-RECEIPT", "T-QUALITY", "T-RISKS", "O-RECEIPT", "O-CRED"]
+blocked_by = ["T-REL60", "T-RELWF", "T-RVE2E", "T-RVCUT", "T-RECEIPT", "T-RECEIPT2", "T-ADOPT", "T-QUALITY", "T-RISKS", "O-RECEIPT", "O-CRED"]
 milestone = "v0.7.0"
 agent = "tailrocks-mechanic"
 runtime = "claude"
@@ -20,7 +20,7 @@ A pull request of `tailrocks/taskrock` against `main` sets the version to `0.7.0
 
 ## Decisions already made
 
-- The version is `0.7.0`. Settle it first: `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/taskrock/contents/Cargo.toml | grep -m1 '^version'` must print `version = "0.6.0"`, and `git ls-remote --exit-code --tags origin refs/tags/v0.7.0` must exit `2` with no output. When either is different, give the task back with the values you saw.
+- The version is `0.7.0`. Settle it first: `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/taskrock/contents/Cargo.toml | grep -m1 '^version'` must print `version = "0.6.0"`, and `git ls-remote --exit-code --tags origin refs/tags/v0.7.0` must exit `2` with no output. When either is different, give the task back with the values you saw. Settle one more thing: the release must carry a build attestation, because the apply workflow of the first ChainArgos apply pins the archive by SHA-256 and the owner checks the attestation (`gh attestation verify`). `git grep -c 'attest' -- .github/workflows/release.yml` must print a number above `0`. When the file is missing or has no `attest`, give the task back and say so: no file of this pull request can fix it, and the tag task would fail its attestation box.
 - The pull request changes exactly these seven files and nothing else:
   - `Cargo.toml`: `[workspace.package] version = "0.7.0"`.
   - `Cargo.lock`: only the version line of the `taskrock` package (run `cargo update -p taskrock --offline`).
@@ -28,14 +28,14 @@ A pull request of `tailrocks/taskrock` against `main` sets the version to `0.7.0
   - `.velnor/rust-metadata.json`: run `mise exec -- velnor-gen --root . generate` after the three edits above. Its diff changes only the `taskrock` version and the digest of the root `Cargo.toml`.
   - `README.md`: the mise example line `tag:v0.6.0` becomes `tag:v0.7.0`.
   - `docs/setup.md`: the third line becomes `This page describes version 0.7.0.`
-  - `CHANGELOG.md`: the heading `## 0.7.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: the quality rules, the `Risks` section, the signed receipt, the computed timeline and the cut simulator, and the review app (`packages/taskrock-review`). Add a bullet for each that is missing and no other bullet
+  - `CHANGELOG.md`: the heading `## 0.7.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: the quality rules, the `Risks` section, the signed receipt, the adoption rule and `--only-owner`, the computed timeline and the cut simulator, and the review app (`packages/taskrock-review`). Add a bullet for each that is missing and no other bullet
 - The pull request pushes no tag.
 - The first line of the pull request body is `Version: 0.7.0`. Its last line is `Closes #<number of this issue>`.
 - Commit with `git commit -s -m "chore(release): 0.7.0"`.
 
 ## Steps
 
-1. Fetch and switch to the branch `feat/issue-<number>`, update it onto `origin/main`, and run the two preflight commands of Decisions.
+1. Fetch and switch to the branch `feat/issue-<number>`, update it onto `origin/main`, and run the three preflight commands of Decisions.
 2. Run `git grep -n '0.6.0' -- . ':!CHANGELOG.md'` to find every literal of the old version.
 3. Edit the five files of Decisions other than `.velnor/rust-metadata.json` and `CHANGELOG.md`.
 4. Edit `CHANGELOG.md` as decided.
@@ -48,6 +48,7 @@ A pull request of `tailrocks/taskrock` against `main` sets the version to `0.7.0
 - [ ] `git diff --name-only origin/main...HEAD | LC_ALL=C sort` prints exactly `.velnor/rust-metadata.json`, `CHANGELOG.md`, `Cargo.lock`, `Cargo.toml`, `README.md`, `crates/taskrock/tests/cli.rs` and `docs/setup.md`, one per line
 - [ ] `cargo run --locked --quiet -p taskrock -- --version` prints `taskrock 0.7.0`
 - [ ] `git grep -n '0.6.0' -- . ':!CHANGELOG.md'` exits 1 with no output
+- [ ] `test "$(git grep -c 'attest' -- .github/workflows/release.yml)" -ge 1` exits 0 (the release workflow attests the archives)
 - [ ] `grep -c '^## 0.7.0$' CHANGELOG.md` prints `1`
 - [ ] `git diff --numstat origin/main...HEAD -- Cargo.lock` prints `1`, `1` and `Cargo.lock`
 - [ ] `mise run check` exits 0

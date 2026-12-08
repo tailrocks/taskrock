@@ -478,6 +478,78 @@
       ]
     },
     {
+      "name": "char-arabic-number-sign-in-body",
+      "field": "body",
+      "text": "Visible\u0600text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+0600 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-arabic-end-of-ayah-in-body",
+      "field": "body",
+      "text": "Visible\u06ddtext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+06DD invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-syriac-abbreviation-mark-in-body",
+      "field": "body",
+      "text": "Visible\u070ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+070F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-interlinear-annotation-anchor-in-body",
+      "field": "body",
+      "text": "Visible\ufff9text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+FFF9 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-kaithi-number-sign-in-body",
+      "field": "body",
+      "text": "Visible\ud804\udcbdtext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+110BD invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-egyptian-hieroglyph-vertical-joiner-in-body",
+      "field": "body",
+      "text": "Visible\ud80d\udc30text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+13430 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
       "name": "char-soft-hyphen-in-title",
       "field": "title",
       "text": "Add the\u00adtable",
@@ -770,6 +842,42 @@
       "field": "body",
       "text": "\ufffc",
       "hits": []
+    },
+    {
+      "name": "clean-braille-blank-between-words",
+      "field": "body",
+      "text": "Visible\u2800text",
+      "hits": []
+    },
+    {
+      "name": "clean-object-replacement-between-words",
+      "field": "body",
+      "text": "Visible\ufffctext",
+      "hits": []
+    },
+    {
+      "name": "title-braille-blank-is-clean",
+      "field": "title",
+      "text": "Add the\u2800table",
+      "hits": []
+    },
+    {
+      "name": "title-object-replacement-is-clean",
+      "field": "title",
+      "text": "Add the\ufffctable",
+      "hits": []
+    },
+    {
+      "name": "title-arabic-number-sign",
+      "field": "title",
+      "text": "Add the\u0600table",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+0600 invisible character",
+          "line": 1
+        }
+      ]
     },
     {
       "name": "clean-emoji",

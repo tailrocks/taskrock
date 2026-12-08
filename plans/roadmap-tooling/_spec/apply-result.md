@@ -14,18 +14,18 @@ Keys are camelCase, written in this order. `null` is written for an absent optio
   "plan": "chainargos",
   "digest": "sha256:<64 hex>",
   "state": "running",
-  "total": 1019,
+  "total": 859,
   "done": 412,
   "created": 400,
   "existing": 12,
   "failed": 1,
-  "failures": [{ "key": "P03-A0-7", "message": "GitHub answered 422: the milestone does not exist", "at": "2026-12-14T09:31:40Z" }],
+  "failures": [{ "key": "A0-7", "message": "GitHub answered 422: the milestone does not exist", "at": "2026-12-14T09:31:40Z" }],
   "startedAt": "2026-12-14T09:30:05Z",
   "updatedAt": "2026-12-14T09:32:10Z",
   "finishedAt": null,
   "resumeAt": null,
   "keyToIssue": {
-    "P03-A0-1": { "repo": "ChainArgos/platform", "number": 1021, "url": "https://github.com/ChainArgos/platform/issues/1021", "outcome": "created", "at": "2026-12-14T09:30:41Z" }
+    "A0-1": { "repo": "ChainArgos/platform", "number": 1021, "url": "https://github.com/ChainArgos/platform/issues/1021", "outcome": "created", "at": "2026-12-14T09:30:41Z" }
   }
 }
 ```

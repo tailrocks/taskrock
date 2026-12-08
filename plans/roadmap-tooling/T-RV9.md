@@ -43,8 +43,8 @@ review_effort = "high"
 - [ ] `bun run check` exits 0
 - [ ] `bun test test/steps.test.ts test/plan-chart.test.ts` exits 0 and its summary has no `fail`
 - [ ] `bun test test/journeys/plan.test.ts` exits 0 with Chrome installed
-- [ ] `wc -l src/app/plan/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0`
-- [ ] `grep -rn "relaxed" src` exits 1 with no output
+- [ ] `test "$(ls src/app/plan/*.ts | wc -l | tr -d ' ')" -ge 5 && wc -l src/app/plan/*.ts | awk '$2 != "total" && $1 > 400' | wc -l` prints `0` (the five files of the split exist, and none is over 400 lines)
+- [ ] `test -s src/app/plan/chart.ts && ! grep -rn "relaxed" src` exits 0 with no output
 - [ ] `mise run check` exits 0
 
 ## Out of scope

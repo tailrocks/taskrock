@@ -3,7 +3,7 @@ key = "T-SIZE"
 title = "A `size` for each task, sent to the native `Size` field"
 type = "Task"
 parent = "E-DRAFT"
-blocked_by = ["T-PROJ"]
+blocked_by = ["T-PROJ", "T-OWNERS"]
 milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"
@@ -51,7 +51,7 @@ A Task or Bug file may carry `size = "XS" | "S" | "M" | "L" | "XL"`. `taskrock c
 - [ ] `cargo nextest run -p taskrock --locked -E 'binary(approval_vectors)'` exits 0, its output has no `pending size`, and `git grep -n '"size"' -- crates/taskrock/tests/approval_vectors.rs` exits 1 (`size` is no longer in `PENDING`)
 - [ ] `cargo run --locked --quiet -p taskrock -- check crates/taskrock/fixtures/draft-size --json | jq -e '[.issues[] | select(.size != null) | .key] == ["T01"]'` exits 0
 - [ ] `cargo run --locked --quiet -p taskrock -- check crates/taskrock/fixtures/draft-good --json | diff - crates/taskrock/fixtures/draft-json/expected.json` exits 0 with no output
-- [ ] `git diff origin/main...HEAD -- crates/taskrock/fixtures/draft-json/expected.json | grep -c '^[-+] *"\(hash\|digest\)"'` prints `0` (regenerating the file changed no hash)
+- [ ] `test "$(git diff --name-only origin/main...HEAD | grep -c '^crates/taskrock/fixtures/draft-json/expected\.json$')" = 1 && git diff origin/main...HEAD -- crates/taskrock/fixtures/draft-json/expected.json | grep -c '^[-+] *"\(hash\|digest\)"'` prints `0` (the file is regenerated, so it is in the diff, and no hash or digest line changed)
 - [ ] `cargo nextest run -p taskrock --locked -E 'binary(layout)'` exits 0
 - [ ] `mise run check` exits 0
 

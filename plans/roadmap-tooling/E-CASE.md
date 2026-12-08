@@ -28,6 +28,6 @@ None.
 
 ## Done when
 
-- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`
+- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[].state] | length > 0 and all(. == "closed")'` prints `true` (the epic has sub-issues and every one is closed; the old form printed `0` open for an epic with no sub-issue at all, and now prints `false`)
 - [ ] `git grep -nE '\.(repo|owner) *(==|!=) ' -- crates/taskrock/src ':!*tests*'` exits 1 with no output
 - [ ] `cargo nextest run -p taskrock --locked -E 'test(repo_name_)'` exits 0 and has no `failed`

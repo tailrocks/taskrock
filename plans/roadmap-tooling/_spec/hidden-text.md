@@ -14,7 +14,7 @@ One finding for each class and field. It names the first hit: the code point or 
 
 ### 2.1 `invisible-character`
 
-Any code point with the Unicode property `Default_Ignorable_Code_Point`, or the general category `Cf` or `Cc`, except tab (U+0009), LF, CR, U+2800 and U+FFFC. The rule applies in every field, inside fenced blocks and inside code spans: an invisible character in code is still invisible.
+Any code point in the union of three Unicode sets: the property `Default_Ignorable_Code_Point`, the general category `Cf` and the general category `Cc`, except tab (U+0009), LF and CR. In regular-expression form the set is `[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]` (a `u` regular expression in JavaScript, the same pattern in the Rust `regex` crate). U+2800 and U+FFFC are in none of the three sets, so they are never flagged and need no exception in code (section 3). The rule applies in every field, inside fenced blocks and inside code spans: an invisible character in code is still invisible.
 
 `what` is `U+XXXX <kind>` (hex in capitals, at least four digits). The kind is the first line that fits:
 
@@ -25,7 +25,7 @@ Any code point with the Unicode property `Default_Ignorable_Code_Point`, or the 
 | U+200B to U+200D, U+2060, U+FEFF | `zero-width character` |
 | anything else | `invisible character` |
 
-There is no emoji exception: a ZWJ (U+200D) between two emoji is a hit, and so is U+FE0F after a symbol. The two real plans (`test/data/review.next.json`, `test/data/taskrock-review.json`) hold no such character, so the rule has no false positive there. The Unicode data comes from the host's standard library; a difference of one Unicode version at an unassigned code point is not a contract difference.
+There is no emoji exception: a ZWJ (U+200D) between two emoji is a hit, and so is U+FE0F after a symbol. The two real plans (`test/data/review.next.json`, `test/data/taskrock-review.json`) hold no such character, so the rule has no false positive there. Every implementation takes the three sets from one named source and none keeps its own list: the reference scanner and the review app use the `\p{...}` classes of the JavaScript engine, and the Rust core uses the `regex` crate pinned in `T-QUALITY` (`regex-syntax` 0.8.12, Unicode 16.0.0), because Rust's `char` has `is_control` (`Cc`) and no method for the other two sets. The two sources give the same 4,271 code points today (measured against Bun 1.4.5). A code point that a later Unicode version adds to a set, and that no vector row lists, is not a contract difference; a code point that a row lists must be in the set of every implementation, and the rows of U+0600 and U+110BD (`Cf`, not default-ignorable) make a dropped `Cf` class fail.
 
 ### 2.2 `html-comment` (body only)
 
@@ -51,7 +51,7 @@ A line outside a fenced block that matches `^ {0,3}\[[^\]\n]+\]:[ \t]*\S`. It re
 
 ## 3. Not flagged on purpose
 
-U+2800 (Braille blank) and U+FFFC (object replacement) show a glyph box in common fonts. Tab, LF and CR are layout. U+0301 (combining acute) is a letter part. `Café`, `→` and `⚠` with no variation selector are clean. Raw HTML tags (2.2). A comment or a definition in a plain-text field.
+U+2800 (Braille blank) and U+FFFC (object replacement) show a glyph box in common fonts, and they belong to none of the three sets (rows `clean-braille-blank` and `clean-object-replacement`). Tab, LF and CR are layout. U+0301 (combining acute) is a letter part. `Café`, `→` and `⚠` with no variation selector are clean. Raw HTML tags (2.2). A comment or a definition in a plain-text field.
 
 ## 4. Vectors
 

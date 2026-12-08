@@ -3,7 +3,7 @@ key = "T-PROJ"
 title = "`apply`: put each issue in its own project and check it against its owner's config"
 type = "Task"
 parent = "E-DRAFT"
-blocked_by = ["T-CFGCHK", "T-OPTS"]
+blocked_by = ["T-CFGCHK", "T-OPTS", "T-REPO2"]
 milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "codex"
@@ -21,7 +21,7 @@ review_effort = "high"
 ## Decisions already made
 
 - `crates/taskrock/src/apply.rs`: `Options` gets `pub configs: Vec<ConfigArg>` and `Default` gives an empty list; no literal changes (they take `..Options::default()` since the task T-OPTS). `apply::preflight` (`crates/taskrock/src/apply/preflight.rs`, step 4 of the order documented there) builds the set with the new `ConfigSet::resolve(gh, args, draft)` and calls `draft::check::check(&draft, &set)`; add one line there and extend `preflight_reads_in_the_documented_order`.
-- A `--config` file never supplies the `[apply]` table of an owner (`require_receipt`, `signers`): the task `Confirm and create` reads it from GitHub only and refuses a file whose table differs.
+- A `--config` file never supplies the `[apply]` table of an owner (`require_receipt`, `signers`): the task `apply --marks` verifies a signed receipt reads it from GitHub only and refuses a file whose table differs.
 - `crates/taskrock/src/config/set.rs`: `pub fn resolve(gh: &dyn Gh, args: &[ConfigArg], draft: &Draft) -> Result<ConfigSet, Error>` (the task `apply writes only to allowed owners` adds a `dry_run` parameter for the default deny of an owner without a config). With a bare argument it returns `Single` of that file. Otherwise it returns `PerOwner` with one entry for each distinct owner (ignoring case) of the repos of the draft's issues and of the plan: the file of `--config <owner>=<file>` when given, else `config::load::load(gh, owner)`. The plan's owner is always in the set.
 - `crates/taskrock/src/cli.rs`, `ApplyArgs`: `config: Vec<ConfigArg>`, same attribute as in `check`; `impl From<&ApplyArgs> for Options` copies it.
 - `crates/taskrock/src/apply/project.rs`, `add_to_project`: group the draft's issues by `draft.project_of(issue)` in a `BTreeMap<ProjectLink, Vec<&DraftIssue>>` (ordered by first use is not needed). For each project run the existing algorithm on its issues, with `project_items(gh, &project)`. An issue counts as "parentless" for a project when it has no draft parent, or when the project of its draft parent is another project (GitHub adds a sub-issue only to the project of its parent). Dry run prints `would add <key> to <project url>` for each such issue (the old text was `would add <key> to project`).

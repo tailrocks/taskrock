@@ -3,7 +3,7 @@ key = "T-RV7"
 title = "The issue page by draft key and the milestone list"
 type = "Task"
 parent = "E-REVIEW"
-blocked_by = ["T-RV6"]
+blocked_by = ["T-RV6", "T-QUALITY"]
 milestone = "v0.7.0"
 agent = "tailrocks-frontend-engineer"
 runtime = "claude"
@@ -43,7 +43,7 @@ review_effort = "high"
 - [ ] `bun run check` exits 0
 - [ ] `bun test test/issue-page.test.ts test/milestones.test.ts` exits 0 and its summary has no `fail`
 - [ ] `bun test test/journeys/issue.test.ts` exits 0 with Chrome installed
-- [ ] `git ls-files src | grep -E '(org|project|query|search)\.ts$'` exits 1 with no output
+- [ ] `git ls-files --error-unmatch test/issue-page.test.ts test/milestones.test.ts > /dev/null && ! git ls-files src | grep -E '(org|project|query|search)\.ts$'` exits 0 with no output (the two test files of this task are tracked first, so an empty `src` cannot pass)
 - [ ] `mise run check` exits 0
 
 ## Out of scope

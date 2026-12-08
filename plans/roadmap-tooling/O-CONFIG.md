@@ -31,4 +31,4 @@ Use the four due dates above: the 0.5.3 release now, 0.6.0 for the draft, gate a
 
 - [ ] `for r in taskrock taskrock-plugins taskrock-sandbox; do gh api "repos/tailrocks/$r/milestones?state=all" --paginate --jq '[.[].title] | (index("v0.5.3") != null and index("v0.6.0") != null and index("v0.7.0") != null and index("v0.8.0") != null)'; done` prints `true` three times
 - [ ] `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/.github/contents/taskrock.toml | grep -c '"Risks"'` prints `2`
-- [ ] `taskrock setup tailrocks --dry-run | grep -c '^create'` prints `0`
+- [ ] `O=$(taskrock setup tailrocks --dry-run) && test -n "$O" && printf '%s\n' "$O" | grep -c '^create'` prints `0` (the dry run succeeds and prints something, so a failed or empty run does not pass)

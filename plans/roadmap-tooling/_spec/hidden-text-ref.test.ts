@@ -76,3 +76,21 @@ test("an_empty_vectors_file_fails", () => {
   expect(rows.length).toBeGreaterThan(0);
   expect(file.trim()).not.toBe("");
 });
+
+test("the_cf_only_rows_and_the_named_non_flags_are_present", () => {
+  // R5-33: a scanner without the Cf class, or with a dead exception list, must fail a row.
+  const cfOnly = ["arabic-number-sign", "arabic-end-of-ayah", "syriac-abbreviation-mark", "interlinear-annotation-anchor", "kaithi-number-sign", "egyptian-hieroglyph-vertical-joiner"];
+  const withoutCf = /[\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
+  for (const n of cfOnly) {
+    const r = byName(`char-${n}-in-body`);
+    expect(r.hits.length).toBe(1);
+    const ch = String.fromCodePoint(Number.parseInt(r.hits[0]!.what.slice(2).split(" ")[0]!, 16));
+    expect({ n, cf: /\p{Cf}/u.test(ch), di: /\p{Default_Ignorable_Code_Point}/u.test(ch) }).toEqual({ n, cf: true, di: false });
+    expect(withoutCf.test(ch)).toBe(false);
+  }
+  expect(byName("char-arabic-number-sign-in-body").hits).toEqual([{ class: "invisible-character", what: "U+0600 invisible character", line: 1 }]);
+  expect(byName("title-arabic-number-sign").hits.length).toBe(1);
+  // U+2800 and U+FFFC are in none of the three sets, so no exception list is needed for them.
+  for (const cp of [0x2800, 0xfffc]) expect(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/u.test(String.fromCodePoint(cp))).toBe(false);
+  for (const n of ["clean-braille-blank", "clean-object-replacement", "clean-braille-blank-between-words", "clean-object-replacement-between-words", "title-braille-blank-is-clean", "title-object-replacement-is-clean"]) expect(byName(n).hits).toEqual([]);
+});

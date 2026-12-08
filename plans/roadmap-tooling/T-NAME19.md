@@ -24,6 +24,7 @@ One comment on this issue lists where the 19 plan folders of the ChainArgos road
   - the first line is `Plan folders`;
   - then 19 lines of the form `<n>. <ChainArgos repository>:<folder path>` (for example `3. ChainArgos/infrastructure:plans/03-x`), in plan order, each a folder of the planning branch that holds the `plan.toml`-less plan files of that plan;
   - then one line `Executive words: <ChainArgos repository>:<file path>`, the file that holds the headline, the problem, the order, the risks and the year-end sentence;
+  - then one line `Waves: <ChainArgos repository>:<file path>`, the file `waves.json` that gives the wave (`W0` to `W6`) of every task by `<plan folder>/<key>` (the file that the roadmap schedule reads), which the conversion reads to refuse a blocker that sits in a later wave (the milestone titles stay as they are, R5-D15);
   - then one line `Branch: <name>`, the planning branch the folders are on.
 - The planner (an agent that was in the ChainArgos roadmap session, or an agent that reads the planning repository) finds the folders by listing the planning repository; it writes nothing into any ChainArgos repository and creates no issue other than this comment.
 - If fewer than 19 folders exist, or the executive words file does not exist, give the task back with the list of what was found, and do not write the comment.
@@ -38,6 +39,7 @@ One comment on this issue lists where the 19 plan folders of the ChainArgos road
 
 - [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/comments --paginate --jq '.[].body' | grep -c '^[0-9]\+\. [A-Za-z0-9._-]\+/[A-Za-z0-9._-]\+:'` prints `19`
 - [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/comments --paginate --jq '.[].body' | grep -c '^Executive words: '` prints `1`
+- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/comments --paginate --jq '.[].body' | grep -c '^Waves: '` prints `1`
 - [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/comments --paginate --jq '.[].body' | grep '^[0-9]\+\. ' | sed 's/^[0-9]*\. //' | while IFS=: read -r repo path; do gh api "repos/$repo/contents/$path" --jq 'type' | grep -qx dir || echo "missing $repo:$path"; done` prints nothing (every named folder exists on GitHub)
 
 ## Out of scope

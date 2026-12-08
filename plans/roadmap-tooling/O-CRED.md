@@ -1,6 +1,6 @@
 +++
 key = "O-CRED"
-title = "Create the apply credential: the one token that can create issues, released only by your biometric"
+title = "Create the apply credential: a GitHub App for each organization and the protected Environment"
 type = "Task"
 parent = "E-REVIEW"
 milestone = "v0.7.0"
@@ -8,28 +8,28 @@ agent = "Owner"
 +++
 ## Outcome
 
-The GitHub token that can create issues in the two organizations that ChainArgos runs (`ChainArgos` and `tailrocks`) exists only in 1Password, behind your biometric. No agent environment has it. The login that agents use (`gh auth`) can read both organizations and cannot create an issue in either. So an agent can plan, check and dry-run, and cannot apply without you.
+The only credential that can create the roadmap's issues is a GitHub App installation token for each of the two organizations (`ChainArgos` and `tailrocks`). Each App has Issues write, Projects write and Metadata read, and nothing else. The Apps' private keys are secrets of one protected GitHub Environment, `taskrock-apply`, of the planning repository `ChainArgos/platform`. A job gets them only after you approve the deployment on GitHub. No agent environment, no 1Password item and no personal token holds a write credential. The login that agents use can read both organizations, can push the planning branch and start the workflow, and cannot create an issue in any roadmap repository.
 
 ## Question
 
-Please create the two GitHub logins below and put the write token in 1Password. Only you can create the accounts, accept their organization invitations and unlock 1Password with your fingerprint or face. The agent does everything else.
+Please create the two Apps and the Environment. Only an organization owner can create an App, install it and add an Environment reviewer. The agent does everything else.
 
-1. Create (or reuse) a GitHub user `<name>-taskrock-apply`. Invite it to `ChainArgos` and `tailrocks` with the lowest role that lets it create issues and add project items, on the repositories that the roadmap writes to and nowhere else (a team with Write on those repositories, and Write on the projects). Accept the invitations.
-2. Sign in as that user once, create a classic personal access token with the scopes `repo` and `project` (a fine-grained token has one resource owner, so it cannot write to two organizations in one run), and store it in 1Password as an item named `taskrock-apply`, field `credential`, in a vault only you open. Delete the token from the clipboard and the browser.
-3. Create (or reuse) a second user `<name>-taskrock-read`, invited to the same two organizations with Read on the same repositories, and put its token (`repo` scope: the account's role makes it read-only) in the login of the agent environments with `gh auth login --with-token`. Leave `GH_TOKEN` and `GITHUB_TOKEN` unset in every agent environment.
-4. Tell the agent the vault name. The agent saves the reference `GH_TOKEN=op://<vault>/taskrock-apply/credential` (a reference, not a secret) in `~/.config/taskrock/apply.env`.
+1. In each organization (`ChainArgos`, `tailrocks`) create a GitHub App named `taskrock-apply-chainargos` and `taskrock-apply-tailrocks`, "Only on this account", with no webhook and exactly these permissions: repository `Issues`: Read and write; repository `Metadata`: Read-only; organization `Projects`: Read and write. Install each App on its organization, on selected repositories only: the repositories that the roadmap writes to (the agent prints the list with `taskrock check <draft> --json | jq -r '.plan.summary.owners[] | .owner as $o | .repos[] | "\($o)/\(.repo)"'`). Generate one private key for each App.
+2. In `ChainArgos/platform`, Settings, Environments: create `taskrock-apply`. Required reviewers: you. Turn off "Allow administrators to bypass configured protection rules". Deployment branches: "Protected branches only". Add four secrets to it: `APP_ID_CHAINARGOS`, `APP_KEY_CHAINARGOS`, `APP_ID_TAILROCKS`, `APP_KEY_TAILROCKS` (the key file's text). Delete the downloaded key files and empty the clipboard.
+3. Give the agent a login that is not an owner: a user in a team with Read on the roadmap repositories of both organizations and Write on `ChainArgos/platform` only (Write there lets it push the planning branch and start the workflow; it cannot change the workflow, which `Protect the organization config` locks). Put its token in the agent's `gh auth login --with-token`. Leave `GH_TOKEN` and `GITHUB_TOKEN` unset in every agent environment.
 
 ## Why it matters
 
-A check inside a tool that the agent runs, such as `--marks` or the signed receipt, protects against a mistake; the agent that runs `taskrock apply` can run it without the check, with another config or from another build. What the agent cannot do is use a credential it does not have. This is the control. The first apply creates hundreds of issues in two organizations and cannot be undone: only your biometric should release the token that does it.
+A check inside a tool that the agent runs, such as `--marks` or the signed receipt, protects against a mistake. An agent that holds a write credential can run `taskrock apply` without the check, with another config or from another build. What the agent cannot do is use a credential it does not have. The first apply creates hundreds of issues in two organizations and cannot be undone. Here the credential exists only inside a workflow run that waits for your approval on GitHub, after the run summary shows the commit, the plan digest and the SHA-256 of the binary. A personal token that lasts 90 days, readable by any process of the machine that runs the tool, is what this task replaces. It also stops a run that an agent starts from a branch other than `main`: the Environment releases its secrets only to protected branches.
 
 ## Recommended answer
 
-Do the four items in that order. Use a classic token with an expiry of 90 days and renew it before the next roadmap. Name the two accounts so that nobody mistakes the read login for the write one.
+Do the three items in that order. Name the two Apps as above so that nobody mistakes them for the agent's login. Rotate the two keys after the roadmap's apply: the Environment holds them only for that.
 
 ## Done when
 
-- [ ] `op item get taskrock-apply --fields label=credential --reveal=false >/dev/null` exits 0 (the item exists; the value is not printed)
-- [ ] `op run --env-file ~/.config/taskrock/apply.env -- sh -c 'gh api user/orgs --jq "[.[].login] | sort | join(\",\")"'` prints `ChainArgos,tailrocks` after the biometric prompt (the write token reaches exactly these two organizations)
-- [ ] In the agent's shell: `env | grep -c '^GH_TOKEN=\|^GITHUB_TOKEN='` prints `0`, and `gh api repos/tailrocks/taskrock --jq .permissions.push` prints `false` (the login of the agent cannot write)
-- [ ] `test "$(gh api user --jq .login)" != "$(op run --env-file ~/.config/taskrock/apply.env -- gh api user --jq .login)"` exits 0 (the agent's login and the apply login are two accounts)
+- [ ] `gh api repos/ChainArgos/platform/environments/taskrock-apply --jq '[(.protection_rules[] | select(.type == "required_reviewers") | [.reviewers[].reviewer.login]), .deployment_branch_policy.protected_branches, .can_admins_bypass] | @json'` prints `[["<owner login>"],true,false]` (the Environment exists, you are its only reviewer, only protected branches reach it, administrators cannot bypass it)
+- [ ] `gh api repos/ChainArgos/platform/environments/taskrock-apply/secrets --jq '[.secrets[].name] | sort | join(",")'` prints `APP_ID_CHAINARGOS,APP_ID_TAILROCKS,APP_KEY_CHAINARGOS,APP_KEY_TAILROCKS`
+- [ ] `for o in ChainArgos tailrocks; do gh api orgs/$o/installations --jq '[.installations[] | select(.app_slug | startswith("taskrock-apply")) | .permissions == {"issues": "write", "metadata": "read", "organization_projects": "write"}] | (length == 1 and all)'; done` prints `true` twice (one App in each organization, with exactly the three permissions)
+- [ ] In the agent's shell: `env | grep -c '^GH_TOKEN=\|^GITHUB_TOKEN='` prints `0`, and `gh api repos/ChainArgos/platform --jq .permissions.push` prints `true`
+- [ ] In the agent's shell: `for r in ChainArgos/identity-service tailrocks/taskrock; do gh api repos/$r --jq '.permissions | (.push or .triage or .maintain or .admin)'; done` prints `false` twice (the login cannot create an issue in a roadmap repository)

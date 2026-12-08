@@ -3,6 +3,7 @@ key = "T-OPTS"
 title = "Give `apply` an options builder and one ordered `preflight`"
 type = "Task"
 parent = "E-DRAFT"
+blocked_by = ["T-JSON"]
 milestone = "v0.6.0"
 agent = "tailrocks-architect"
 runtime = "claude"
@@ -19,7 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
-- Why: the tasks `apply`: put each issue in its own project (T-PROJ), `apply --marks` (T-MARKS), `apply` writes only to allowed owners (T-OWNERS), `apply --max-create` (T-BUDGET), `apply --journal` (T-JOURNAL), `apply --result` (T-APPLIED), `Confirm and create` (T-RECEIPT) and `apply` resumes only from markers it wrote (T-RESUME) each add a field to `apply::Options`, edit six struct literals (`crates/taskrock/src/lib.rs` line 45, `crates/taskrock/src/apply/tests.rs` lines 51 and 59, `crates/taskrock/tests/sandbox_apply.rs` lines 111, 190 and 261), add a clap flag to `Command::Apply` and insert a gate at a different line of `create_issues`. Eight parallel pull requests on one struct and one function conflict, and the order of the gates (owners, marks plan, configs, receipt, listing, marks issues) is otherwise spread over eight task texts.
+- Why: the tasks `apply`: put each issue in its own project (T-PROJ), `apply --marks` (T-MARKS), `apply` writes only to allowed owners (T-OWNERS), `apply --max-create` (T-BUDGET), `apply --journal` (T-JOURNAL), `apply --result` (T-APPLIED), `apply --marks` verifies a signed receipt (T-RECEIPT) and `apply` resumes only from markers it wrote (T-RESUME) each add a field to `apply::Options`, edit six struct literals (`crates/taskrock/src/lib.rs` line 45, `crates/taskrock/src/apply/tests.rs` lines 51 and 59, `crates/taskrock/tests/sandbox_apply.rs` lines 111, 190 and 261), add a clap flag to `Command::Apply` and insert a gate at a different line of `create_issues`. Eight parallel pull requests on one struct and one function conflict, and the order of the gates (owners, marks plan, configs, receipt, listing, marks issues) is otherwise spread over eight task texts.
 - `crates/taskrock/src/apply.rs`: `impl Default for Options` with `dry_run: false`, `pause: Duration::from_secs(1)`, `poll: Duration::from_secs(5)` (the values `lib.rs` uses today). Every literal of `Options` outside `lib.rs` becomes `Options { dry_run: ..., pause: Duration::ZERO, poll: Duration::ZERO, ..Options::default() }`, so a task that adds a field to `Options` edits no literal.
 - `crates/taskrock/src/cli.rs`: `Command::Apply` becomes `Apply(ApplyArgs)` with `#[derive(Debug, clap::Args)] pub struct ApplyArgs { pub draft: PathBuf, pub dry_run: bool }` (same attributes, same help text). `crates/taskrock/src/apply.rs`: `impl From<&ApplyArgs> for Options`. `lib.rs` builds the options with `Options::from(args)`; a later task adds its flag to `ApplyArgs` and one line to `From`.
 - `crates/taskrock/src/apply/preflight.rs` (declared `mod preflight;`, tests in `apply/preflight/tests.rs`): `pub(super) struct Ready { pub draft: Draft, pub field_ids: ..., pub found: BTreeMap<String, Created>, pub linked: ... }` and `pub(super) fn preflight(draft: &Draft, options: &Options, gh: &dyn Gh) -> Result<Ready, Error>`. It holds, in this order and nothing else, everything that `create_issues` does today before its first write: read-only reads and offline checks. The order, written here once (a later task says "add one line to `preflight`, after <gate>"):

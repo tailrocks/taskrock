@@ -55,7 +55,7 @@ review_effort = "high"
 - [ ] `bun src/cli.ts /nonexistent-folder` exits 2, and `bun src/cli.ts` exits 2
 - [ ] `( bun src/cli.ts ../../crates/taskrock/fixtures/draft-good --port 4191 & P=$!; for i in $(seq 50); do curl -sf http://127.0.0.1:4191/api/snapshot > /dev/null && break; sleep 0.2; done; curl -s http://127.0.0.1:4191/api/snapshot | jq -e '.state.kind == "ok" and (.state.report.issues | length) == 4 and (.state.report.issues[0] | has("sections") | not)'; S=$?; kill $P; exit $S )` exits 0
 - [ ] `bun test test/contract.test.ts test/snapshot.test.ts test/shutdown.test.ts test/approval-vectors.test.ts test/config-pass-through.test.ts` exits 0 and its summary has no `fail`
-- [ ] `git ls-files packages/taskrock-review | grep -E 'fixtures-sync|fixtures/draft-good|fixtures/draft-parse-bad|check\.json|approval-hash/vectors\.json'` exits 1 with no output (no copy of a core fixture)
+- [ ] `test "$(git ls-files packages/taskrock-review/test/contract.test.ts packages/taskrock-review/src/server/snapshot.ts | wc -l | tr -d ' ')" = 2 && ! git ls-files packages/taskrock-review | grep -E 'fixtures-sync|fixtures/draft-good|fixtures/draft-parse-bad|check\.json|approval-hash/vectors\.json'` exits 0 with no output (the package exists and has no copy of a core fixture; with no package the first part fails, and so the box cannot pass on an empty tree)
 - [ ] `mise run check` exits 0
 
 ## Out of scope

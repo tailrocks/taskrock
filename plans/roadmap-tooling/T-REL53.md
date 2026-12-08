@@ -4,6 +4,7 @@ title = "Release taskrock 0.5.3"
 type = "Task"
 parent = "E-REL53"
 milestone = "v0.5.3"
+blocked_by = ["T-RELWF"]
 agent = "tailrocks-mechanic"
 runtime = "claude"
 model = "claude-sonnet-5-5"

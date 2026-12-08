@@ -38,6 +38,7 @@ review_effort = "high"
 - The tour (`src/tour.ts`) is ported opt-in only: it never starts by itself; a `Walk me through it` link on the Overview starts it; each step names an element that exists; Esc returns focus to the opener through `restoreFocus`. Its steps are written for this generated view.
 - Simple mode shows no key, repository name or wave tag. A pattern test over the rendered Simple pages of `fixtures/draft-roadmap` finds none of: a key of the draft, `owner/name`, the word `wave`.
 - Tests: `test/story.test.ts` (each block from the fixture; every count equals the model's, none is stored; the headline is the first Outcome bullet; `story.md` replaces headline and problem; several roots give several blocks; the gates are in the order of `decisionQueue`; the heading count equals the queue's totals; a `None.` Risks section); `test/overview.test.ts` (`happy-dom`; the five-minute test as assertions: the first sentence is the headline; the problem, the cards, the gates and the risks are present in that order; one primary button); `test/part-page.test.ts` (the rows listed equal the number on the Approve button; the first decision card links to `#/issue/`; the pill reads `Plan text approved`; the counts of the page equal the model's); `test/pattern.test.ts` (Simple mode patterns); journeys `test/journeys/overview.test.ts` (no console error, no sideways scroll at 400, 700 and 1280 px in light and dark, axe smoke check on `#/` and a part page, the tour does not auto-start, Esc closes it and focus returns) and `test/journeys/mode.test.ts` (a mode switch keeps your place).
+- Embedded sections of an issue (its `Outcome`, `Decisions`, `Steps`, `Done when`) show as collapsed, rendered markdown (a `details` that opens to the rendered text, never to raw source), and the part page has one `Expand all` and `Collapse all` control for them. The test is `embedded_sections_collapsed_and_part_expand_all`.
 
 ## Steps
 
@@ -52,7 +53,8 @@ review_effort = "high"
 - [ ] `bun run check` exits 0
 - [ ] `bun test test/story.test.ts test/overview.test.ts test/part-page.test.ts test/pattern.test.ts` exits 0 and its summary has no `fail`
 - [ ] `bun test test/journeys/overview.test.ts test/journeys/mode.test.ts` exits 0 with Chrome installed
-- [ ] `git ls-files . ':!docs' | grep -E '(^|/)(content/.*\.json|gen-proposal\.ts|proposal-content\.ts|proposal\.ts)$'` exits 1 with no output
+- [ ] `git ls-files --error-unmatch test/story.test.ts test/part-page.test.ts > /dev/null && ! git ls-files . ':!docs' | grep -E '(^|/)(content/.*\.json|gen-proposal\.ts|proposal-content\.ts|proposal\.ts)$'` exits 0 with no output (the tests of this task are tracked first, so an empty folder cannot pass)
+- [ ] `bun test test/part-page.test.ts -t 'embedded_sections_collapsed_and_part_expand_all' 2>&1 | grep -cE '^ *1 pass'` prints `1` (the one test of this task named `embedded_sections_collapsed_and_part_expand_all`; it prints `0` when the test is absent)
 - [ ] `mise run check` exits 0
 
 ## Out of scope

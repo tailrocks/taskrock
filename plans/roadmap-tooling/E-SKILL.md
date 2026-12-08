@@ -25,5 +25,5 @@ None.
 
 ## Done when
 
-- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`
+- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[].state] | length > 0 and all(. == "closed")'` prints `true` (the epic has sub-issues and every one is closed; the old form printed `0` open for an epic with no sub-issue at all, and now prints `false`)
 - [ ] `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/taskrock-plugins/contents/plugins/taskrock/skills/taskrock-plan/SKILL.md | grep -c 'taskrock-review'` prints `1` or more
