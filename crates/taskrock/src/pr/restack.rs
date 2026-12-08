@@ -119,6 +119,7 @@ mod collision;
 mod paths;
 mod rebase;
 mod submodule_ranges;
+mod symlink_ranges;
 use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
 use paths::changed_paths;
 
@@ -168,6 +169,7 @@ pub fn run(
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
     let changed = changed_paths(&root_git, parent, &old, &default)?;
+    symlink_ranges::refuse_symlink_ancestors(&root_git, parent, &old, &default)?;
     refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
     refuse_changed_submodule_edits(&root_git, parent, &old, &default, &changed)?;
     let rebased = rebase::run(&root_git, &default, parent);

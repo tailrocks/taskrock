@@ -154,6 +154,13 @@ impl Git for Script {
             return Ok(outcome(false));
         }
         let mut replies = self.replies.borrow_mut();
+        if call.starts_with("log -z --name-only --format= --no-renames parent..oldhead")
+            || call.starts_with("rev-list parent..oldhead")
+            || call.starts_with("rev-list parent..refs/remotes/origin/main")
+            || call.starts_with("diff-tree --no-commit-id -r -m --no-renames --raw -z")
+        {
+            return Ok(ok(""));
+        }
         let longest = replies
             .iter()
             .filter(|(pattern, _)| call.starts_with(pattern))

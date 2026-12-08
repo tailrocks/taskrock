@@ -52,9 +52,11 @@ fn raw_has_non_gitlink_change(raw: &[u8], path: &[u8]) -> bool {
 }
 
 pub(super) fn raw_modes_are_not_gitlinks(entry: &[u8]) -> bool {
-    let Some(header) = entry.strip_prefix(b":") else {
-        return true;
-    };
+    raw_modes(entry).is_none_or(|(old, new)| old != b"160000" || new != b"160000")
+}
+
+pub(super) fn raw_modes(entry: &[u8]) -> Option<(&[u8], &[u8])> {
+    let header = entry.strip_prefix(b":")?;
     let fields: Vec<_> = header
         .split(u8::is_ascii_whitespace)
         .filter(|field| !field.is_empty())
@@ -67,9 +69,9 @@ pub(super) fn raw_modes_are_not_gitlinks(entry: &[u8]) -> bool {
         || fields[2].len() != fields[3].len()
         || !valid_status(fields[4])
     {
-        return true;
+        return None;
     }
-    [fields[0], fields[1]].iter().any(|mode| *mode != b"160000")
+    Some((fields[0], fields[1]))
 }
 
 fn valid_mode(mode: &[u8]) -> bool {

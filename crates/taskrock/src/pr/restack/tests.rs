@@ -13,6 +13,7 @@ mod refs;
 mod review;
 mod state;
 mod support;
+mod symlink_ranges;
 mod transient_submodule;
 mod windows_components;
 mod worktree_guards;
