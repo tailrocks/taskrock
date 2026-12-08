@@ -8,12 +8,12 @@ milestone = "v0.6.0"
 ## Outcome
 
 - The version pull request for 0.6.0 is merged.
-- The owner pushes the tag `v0.6.0` and verifies the release and the tap formula.
+- The owner approves the release with one yes or no, an agent task pushes the tag `v0.6.0` and verifies the release and the tap formula.
 
 ## Decisions already made
 
 - The release ships the epics "One draft holds a whole roadmap", "`apply` stops cleanly on a limit and resumes safely", "The approval gate: marks, plan identity and the owner allowlist" and "One case-insensitive RepoName type for every repository comparison". It adds no code.
-- Only the owner creates a `v*` tag.
+- Only the owner's login can create a `v*` tag (the ruleset `release-tags`): the owner approves once, an agent session signed in as the owner pushes it.
 - A release joins the trains: it waits only for the tasks it ships.
 
 ## Not yet specified

@@ -7,7 +7,8 @@ milestone = "v0.6.0"
 +++
 ## Outcome
 
-- `taskrock apply --marks <file>` refuses, before its first write, a plan whose settings or whose issues (containers included) are not approved at their current hash, and the hash covers every front matter key and the `plan.toml` defaults.
+- `taskrock apply --marks <file>` refuses, before its first write, a plan whose settings or whose issues (containers included) are not approved at their current hash, and the hash covers every front matter key, the `plan.toml` defaults, the part of the issue, the issue before it in that part and its owner-gate flag.
+- The hash is one written contract (`docs/approval-hash.md`: the fields, the canonical JSON, the normalised text, SHA-256) with a shared file of test vectors that the core and the review app both test against.
 - `taskrock apply` writes only to the owner of the plan and to owners named with `--allow-owner`, and prints what it will write.
 
 ## Decisions already made
@@ -27,4 +28,5 @@ None.
 ## Done when
 
 - [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`
-- [ ] `cargo nextest run -p taskrock --locked -E 'binary(apply_marks) | binary(apply_owners)'` exits 0 and has no `failed`
+- [ ] `cargo nextest run -p taskrock --locked -E 'binary(apply_marks) | binary(apply_owners) | binary(approval_vectors)'` exits 0 and has no `failed`
+- [ ] `bun crates/taskrock/fixtures/approval-hash/generate.ts --check` exits 0

@@ -15,7 +15,7 @@ review_effort = "medium"
 +++
 ## Outcome
 
-A pull request of `tailrocks/taskrock` against `main` sets the version to `0.5.3` in every place that held `0.5.2`, its body starts with `Version: 0.5.3`, and its checks pass on its head, so the manager can merge it. The tag and the release are the owner task that follows.
+A pull request of `tailrocks/taskrock` against `main` sets the version to `0.5.3` in every place that held `0.5.2`, its body starts with `Version: 0.5.3`, and its checks pass on its head, so the manager can merge it. The owner's approval, the tag and the release are the two tasks that follow.
 
 ## Decisions already made
 

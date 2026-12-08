@@ -2,7 +2,7 @@
 key = "T-RISKS"
 title = "The Initiative template gets a `Risks` section"
 type = "Task"
-parent = "E-RULES"
+parent = "E-QUALITY"
 blocked_by = ["T-JSON"]
 milestone = "v0.7.0"
 agent = "tailrocks-systems-engineer"

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "plan": "demo",
+  "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "state": "budget",
+  "total": 4,
+  "done": 3,
+  "created": 2,
+  "existing": 1,
+  "failed": 0,
+  "failures": [],
+  "startedAt": "2026-12-14T09:30:05Z",
+  "updatedAt": "2026-12-14T09:30:41Z",
+  "finishedAt": "2026-12-14T09:30:41Z",
+  "resumeAt": null,
+  "keyToIssue": {
+    "I0": { "repo": "acme/app", "number": 10, "url": "https://github.com/acme/app/issues/10", "outcome": "existing", "at": "2026-12-14T09:30:06Z" },
+    "E1": { "repo": "acme/app", "number": 11, "url": "https://github.com/acme/app/issues/11", "outcome": "created", "at": "2026-12-14T09:30:20Z" },
+    "T1": { "repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/issues/12", "outcome": "created", "at": "2026-12-14T09:30:41Z" }
+  }
+}

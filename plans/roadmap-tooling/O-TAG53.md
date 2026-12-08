@@ -1,6 +1,6 @@
 +++
 key = "O-TAG53"
-title = "Push the tag v0.5.3 and verify the release"
+title = "Approve the release v0.5.3"
 type = "Task"
 parent = "E-REL53"
 blocked_by = ["T-REL53"]
@@ -9,31 +9,23 @@ agent = "Owner"
 +++
 ## Outcome
 
-`tailrocks/taskrock` has a published, immutable release `v0.5.3` of the commit that the version pull request merged, with the four archives, `SHA256SUMS` and `COMMIT`, and `tailrocks/homebrew-tap` has a merged pull request `taskrock 0.5.3` whose merge put the four release URLs of `v0.5.3` into `Formula/taskrock.rb`.
+The owner has answered `approved` or `refused` for the release `v0.5.3`. An `approved` lets the agent task `Push the tag v0.5.3 and verify the release` push the tag of the version pull request that the manager merged.
 
 ## Question
 
-Please push the tag and verify the release. Only you can create `v*` tags (the ruleset `release-tags`). In a clone of `tailrocks/taskrock` whose `origin` is that repository, with `gh` signed in as the owner:
+Please approve or refuse the release `v0.5.3`. It is one yes or no. Only your login can create a `v*` tag (the ruleset `release-tags` lists you as its one bypass actor), so the push is run by an agent session that is signed in to `gh` as you; nothing else of the release needs you. Before it pushes, the agent checks everything else and stops when one check fails: the merged version pull request has the first body line `Version: 0.5.3`, its merge commit holds `version = "0.5.3"` in `Cargo.toml`, the `Required` job of the push run of `ci.yml` at that commit is `success`, and `refs/tags/v0.5.3` does not exist or points at that commit.
 
-1. Find the merged version pull request: `gh pr list -R tailrocks/taskrock --state merged --base main --search "Version: 0.5.3 in:body" --json number,mergeCommit,headRefName,body`. Require a first body line `Version: 0.5.3`, and set `MERGE` to its merge commit. Require `git show "$MERGE:Cargo.toml"` to hold `version = "0.5.3"`.
-2. Wait until the `Required` job of the push run of `ci.yml` on `main` at `$MERGE` is `success`: `gh run list -R tailrocks/taskrock --workflow ci.yml --event push --branch main --commit "$MERGE" --json databaseId,conclusion`.
-3. Look at the remote tag: `git ls-remote --refs --exit-code origin refs/tags/v0.5.3`. Exit 2 means it is absent: push it with `git push --no-follow-tags origin "$MERGE:refs/tags/v0.5.3"`. The same SHA means go on. Another SHA is a blocker: stop and write it in this issue.
-4. Watch the release: `gh run list -R tailrocks/taskrock --workflow release.yml --event push --branch v0.5.3 --json databaseId`, then `gh run watch <id> -R tailrocks/taskrock --exit-status`.
-5. Wait for the pull request `taskrock 0.5.3` of the branch `velnor/formula/taskrock` in `tailrocks/homebrew-tap` to merge: `gh pr list -R tailrocks/homebrew-tap --state all --head velnor/formula/taskrock --json number,title,state,mergedAt`.
-
-Do not edit release assets by hand and do not push a second tag for the same version.
+1. Open the version pull request that the task `Release taskrock 0.5.3` merged and read its changelog bullets.
+2. Comment on this issue with the one word `approved`, or with `refused: <the reason>`.
 
 ## Why it matters
 
-The review package, the skill and every user of `taskrock` install the released binary. The skill `taskrock-plan` checks the version of the tool, and the plugin repository raises its required version only after this release exists.
+The review package, the skill and every user of `taskrock` install the released binary. A tag cannot be taken back: the release is immutable and the Homebrew tap formula follows it. The agent does the checking and the pushing; your answer is the one thing that only you can give.
 
 ## Recommended answer
 
-Do the five items in that order. A release that fails and cannot be repaired by rerunning the failed jobs is a Bug under the initiative, not a reason to bypass the ruleset.
+`approved`, when the changelog bullets of the pull request say what you expect.
 
 ## Done when
 
-- [ ] `gh release view v0.5.3 -R tailrocks/taskrock --json tagName,isDraft,isPrerelease,isImmutable --jq '[.tagName,.isDraft,.isPrerelease,.isImmutable] | @tsv'` prints `v0.5.3`, `false`, `false` and `true`
-- [ ] `gh api repos/tailrocks/taskrock/git/ref/tags/v0.5.3 --jq .object.type` prints `commit`
-- [ ] `gh pr list -R tailrocks/homebrew-tap --state merged --head velnor/formula/taskrock --limit 5 --json title --jq '.[].title'` lists `taskrock 0.5.3`
-- [ ] `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/homebrew-tap/contents/Formula/taskrock.rb | grep -c 'releases/download/v0.5.3/'` prints `4`
+- [ ] `gh issue view <number of this issue> --json comments --jq '[.comments[] | select(.author.login == "<owner login>") | .body] | last'` prints `approved` or a line that starts with `refused:`

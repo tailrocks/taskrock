@@ -1,0 +1,28 @@
++++
+key = "E-QUALITY"
+title = "Draft quality: what a converted roadmap must pass"
+type = "Epic"
+parent = "INIT"
+milestone = "v0.7.0"
++++
+## Outcome
+
+- `check` refuses a truncated or code-only title, a Done when that reads a plan file and a body with nothing to act on, and warns on a gate with no blockers.
+- The Initiative template has a `Risks` section.
+
+## Decisions already made
+
+- These are the two rules that the converter of the ChainArgos roadmap and the review app's executive view depend on, so they ship in 0.7.0 and start as soon as `check --json` exists (Train C, first part). The other `check` rules (waves, embeds, `builds`, paths, owner casing, Done when deadlock) are the epic "Large-plan rules" of 0.8.0.
+- Every rule is a finding with a file, a key, a rule id and a severity, so the existing output and `--json` carry it.
+
+## Not yet specified
+
+None.
+
+## Out of scope
+
+- The other `check` rules (the epic "Large-plan rules").
+
+## Done when
+
+- [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`

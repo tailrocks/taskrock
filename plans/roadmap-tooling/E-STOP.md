@@ -10,7 +10,7 @@ milestone = "v0.6.0"
 - A GitHub rate limit ends any command with the typed error `Error::RateLimited` and exit code 10, with the wait when GitHub tells it.
 - `taskrock apply --max-create <n>` stops before its (n+1)th write with exit code 10, and the same command run again creates only what is missing.
 - A rerun adopts an issue as its own only from a marker that the authenticated user wrote, at the end of the body, for this plan and this repository; a duplicate marker is refused.
-- `apply` prints each created or found issue at the moment it is handled, and `--journal <file>` records them with the stop reason.
+- `apply` prints each created or found issue at the moment it is handled, `--journal <file>` records them with the stop reason, and `--result <file>` writes the result file (state, counts, `resumeAt`, the key-to-issue map) that the review app reads.
 
 ## Decisions already made
 
@@ -31,4 +31,4 @@ None.
 ## Done when
 
 - [ ] `gh api repos/tailrocks/taskrock/issues/<number of this issue>/sub_issues --paginate --jq '[.[] | select(.state == "open")] | length'` prints `0`
-- [ ] `cargo run --locked --quiet -p taskrock -- apply --help | grep -c -- '--max-create\|--journal'` prints `2`
+- [ ] `cargo run --locked --quiet -p taskrock -- apply --help | grep -c -- '--max-create\|--journal\|--result'` prints `3`

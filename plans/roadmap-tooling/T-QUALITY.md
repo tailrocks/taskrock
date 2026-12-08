@@ -2,7 +2,7 @@
 key = "T-QUALITY"
 title = "`check` refuses truncated titles, plan-file checks and empty bodies, and warns on a gate with no blockers"
 type = "Task"
-parent = "E-RULES"
+parent = "E-QUALITY"
 blocked_by = ["T-JSON"]
 milestone = "v0.7.0"
 agent = "tailrocks-systems-engineer"

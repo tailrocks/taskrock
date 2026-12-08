@@ -21,7 +21,7 @@ A pure function computes, for the scenarios `fast`, `plan` and `slow`, when ever
 ## Decisions already made
 
 - Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
-- Owner decisions of 2026-12-08: a computed schedule is accepted when it comes only from stored `size`, lanes and waits; the calibration is 0.5 day for an `M` task in one lane (8 agent hours at 16 agent hours a day), to be recalibrated after the first wave (tripwire: a measured throughput that differs by more than 30%).
+- Owner decisions of 2026-12-08: a computed schedule is accepted when it comes only from stored `size`, lanes and waits; the calibration is 0.5 day for an `M` task in one lane (12 hours of a lane's clock: agents run around the clock, so an agent day is 24 hours; the owner decision of 2026-12-08 reads "0.5 day" as 12 hours), to be recalibrated after the first wave (tripwire: a measured throughput that differs by more than 30%).
 - The `estimate.toml` schema is `src/adapters/estimate.ts` of the task `Sizes and estimate.toml reach the snapshot`; it already has `lanes.fixed`, `scenarios` and the waits keyed by draft key.
 - `src/model/schedule.ts`:
   ```ts

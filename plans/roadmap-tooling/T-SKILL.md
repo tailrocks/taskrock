@@ -4,7 +4,7 @@ title = "`taskrock-plan`: the large-plan path, the review loop and the approval 
 type = "Task"
 repo = "tailrocks/taskrock-plugins"
 parent = "E-SKILL"
-blocked_by = ["O-TAG70", "T-RVE2E"]
+blocked_by = ["T-TAG70", "T-RVE2E"]
 milestone = "v0.7.0"
 agent = "tailrocks-docs-writer"
 runtime = "claude"
@@ -32,7 +32,7 @@ The skill `taskrock-plan` tells an agent how to plan a large roadmap: write the 
   5. Check loop: run `taskrock check <draft> --config <owner>=<file> --json` for each organization (repeat `--config`) until `ok` and `complete`.
   6. Review loop: run `bunx taskrock-review@github:tailrocks/taskrock#v0.7.0 <draft>` and tell the owner the URL it prints. Read `<draft>/.review/marks.json` (the `marks` and the `asks`). For each `change` or `question`, edit the files, rerun the checks, and answer in `<draft>/.review/replies.json` (`{"schema": 1, "replies": {"<key>": {"to": <updated of the mark>, "text": "...", "at": "<UTC ISO 8601>"}}}`); an edited issue goes out of date by its hash and the owner sees what changed. Never write the marks file yourself. Repeat until the review page says `Ready to apply`.
   7. Gate: a dry run needs only `--marks`. For an organization whose config sets `require_receipt = true` the owner uses `Confirm and create` in the app and unlocks 1Password with a biometric; never try to create the receipt or read the key.
-  8. Apply: `taskrock apply <draft> --marks <draft>/.review/marks.json --journal <draft>/.review/apply.jsonl --max-create 450` (add `--config <owner>=<file>` for each organization and `--allow-owner <owner>` for each owner other than the owner of `plan.toml`'s repository). On exit code 10 the run stopped on its budget or on a GitHub rate limit; wait for the time that it printed (about an hour when it printed none) and run the same command again. In Claude Code, schedule the rerun with a loop or a monitor and not a manual sleep. It converges: the same command never creates an issue twice.
+  8. Apply: `taskrock apply <draft> --marks <draft>/.review/marks.json --journal <draft>/.review/apply.jsonl --result <draft>/.review/applied.json --max-create 450` (add `--config <owner>=<file>` for each organization and `--allow-owner <owner>` for each owner other than the owner of `plan.toml`'s repository). On exit code 10 the run stopped on its budget or on a GitHub rate limit; wait for the time that it printed (about an hour when it printed none) and run the same command again. In Claude Code, schedule the rerun with a loop or a monitor and not a manual sleep. It converges: the same command never creates an issue twice.
   9. Delete the planning branch when `apply` ends with exit code 0.
 - The description of the skill, its "Completion checks" and its step 9 name the new flags (`--marks`, `--journal`, `--max-create`, `--config`, `--allow-owner`) and exit code 10.
 - `CHANGELOG.md`: heading `## 0.7.0` above `## 0.5.2` with one bullet for the `taskrock-plan` change.

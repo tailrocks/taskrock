@@ -16,7 +16,7 @@ review_effort = "high"
 +++
 ## Outcome
 
-`taskrock apply <draft> --journal <file>` appends one JSON line for the start of the run, one for each issue it creates or finds, and one for the stop (done, budget or rate limit). The file is the key-to-issue map of the plan and the source of apply progress for a tool that watches it. It holds no secret and is safe to commit.
+`taskrock apply <draft> --journal <file>` appends one JSON line for the start of the run, one for each issue it creates or finds, and one for the stop (done, budget or rate limit). The file is the append-only log of the run (the audit trail and the record of what happened between two writes of the result file). The review app reads the result file of the task `apply --result`, not this one; both are fed by the same events. It holds no secret and is safe to commit.
 
 ## Decisions already made
 

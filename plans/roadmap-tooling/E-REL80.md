@@ -8,11 +8,11 @@ milestone = "v0.8.0"
 ## Outcome
 
 - The version pull request for 0.8.0 is merged.
-- The owner pushes the tag `v0.8.0` and verifies the release and the tap formula.
+- The owner approves the release with one yes or no, an agent task pushes the tag `v0.8.0` and verifies the release and the tap formula.
 
 ## Decisions already made
 
-- The release ships the epic "Plan preview: schema and API explorers". It adds no code.
+- The release ships the epics "Plan preview: schema and API explorers" and "Large-plan rules: `check` rules". It adds no code.
 - A release joins the trains: it waits only for the tasks it ships.
 
 ## Not yet specified

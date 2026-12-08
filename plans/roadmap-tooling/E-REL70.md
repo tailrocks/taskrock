@@ -8,11 +8,11 @@ milestone = "v0.7.0"
 ## Outcome
 
 - The version pull request for 0.7.0 is merged.
-- The owner pushes the tag `v0.7.0` and verifies the release and the tap formula.
+- The owner approves the release with one yes or no, an agent task pushes the tag `v0.7.0` and verifies the release and the tap formula.
 
 ## Decisions already made
 
-- The release ships the epics "Large-plan rules", "The review app" and "The computed timeline and the cut simulator". It adds no code.
+- The release ships the epics "Draft quality", "The review app" and "The computed timeline and the cut simulator". It adds no code. The large-plan rules wait for 0.8.0: the first review and the first apply of a roadmap need none of them.
 - The skill is released after it, because it pins this version.
 - A release joins the trains: it waits only for the tasks it ships.
 
