@@ -96,6 +96,7 @@ There are three kinds of tests.
   - `src/pr/merge/tests/land.rs`
   - `src/pr/merge/tests/retarget.rs`
   - `src/pr/merge/tests/stop.rs`
+  - `src/pr/restack/paths/tests.rs`
   - `src/pr/restack/tests.rs`
   - `src/pr/status/evaluate/tests/blockers.rs`
   - `src/pr/status/evaluate/tests/fixtures.rs`

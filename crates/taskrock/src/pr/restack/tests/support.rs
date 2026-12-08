@@ -143,12 +143,22 @@ pub(super) fn link() -> PullLink {
 impl Git for Script {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
         self.invocations.borrow_mut().push(args.join(" "));
-        let normalized = if args.first() == Some(&"-C") {
-            args.get(2..).unwrap_or_default()
+        let normalized = if args.starts_with(&[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ]) {
+            &args[4..]
         } else {
             args
         };
-        let call = normalized.join(" ");
+        let normalized = if normalized.first() == Some(&"-C") {
+            normalized.get(2..).unwrap_or_default()
+        } else {
+            normalized
+        };
+        let call = legacy_call(normalized);
         self.calls.borrow_mut().push(call.clone());
         if call.starts_with("config --bool --get core.") {
             return Ok(outcome(false));
@@ -170,6 +180,25 @@ impl Git for Script {
             .position(|(pattern, _)| pattern.len() == longest && call.starts_with(pattern))
             .ok_or_else(|| call.clone())?;
         Ok(replies.remove(at).1)
+    }
+}
+
+fn legacy_call(args: &[&str]) -> String {
+    let call = args.join(" ");
+    if [
+        "fetch ",
+        "push ",
+        "reset ",
+        "rebase ",
+        "-c submodule.recurse=false",
+        "-c merge.directoryRenames=false",
+    ]
+    .iter()
+    .any(|prefix| call.starts_with(prefix))
+    {
+        format!("-c core.hooksPath=/dev/null {call}")
+    } else {
+        call
     }
 }
 

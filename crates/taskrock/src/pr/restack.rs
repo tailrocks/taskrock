@@ -64,6 +64,45 @@ pub trait Git {
 #[derive(Debug)]
 pub struct RealGit;
 
+struct HardenedGit<'a> {
+    git: &'a dyn Git,
+}
+
+impl Git for HardenedGit<'_> {
+    fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let mut hardened = vec![
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ];
+        hardened.extend_from_slice(args);
+        self.git.run(&hardened)
+    }
+
+    fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
+        let mut hardened = vec![
+            OsString::from("-c"),
+            OsString::from("core.hooksPath=/dev/null"),
+            OsString::from("-c"),
+            OsString::from("core.fsmonitor=false"),
+        ];
+        hardened.extend_from_slice(args);
+        self.git.run_os(&hardened)
+    }
+
+    fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
+        let mut hardened = vec![
+            OsString::from("-c"),
+            OsString::from("core.hooksPath=/dev/null"),
+            OsString::from("-c"),
+            OsString::from("core.fsmonitor=false"),
+        ];
+        hardened.extend_from_slice(args);
+        self.git.run_os_bytes(&hardened)
+    }
+}
+
 struct RootGit<'a> {
     git: &'a dyn Git,
     root: PathBuf,
@@ -135,6 +174,8 @@ pub fn run(
     onto_from: Option<&str>,
     git: &dyn Git,
 ) -> Result<u8, Error> {
+    let hardened_git = HardenedGit { git };
+    let git = &hardened_git;
     let parent = onto_from.ok_or_else(|| Error::Refused("pass --onto-from <sha>".to_owned()))?;
     let pull = snapshot::pull(gh, link)?;
     if pull.state != PullState::Open {

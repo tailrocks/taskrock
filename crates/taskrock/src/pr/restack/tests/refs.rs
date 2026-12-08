@@ -30,7 +30,10 @@ fn root_level_ignored_entry_from_subdirectory_refuses_before_rebase() {
         error.to_string().contains("ignored files collide"),
         "{error}"
     );
-    let rooted_listing = format!("-C {} ls-files -z --others", root.display());
+    let rooted_listing = format!(
+        "-c core.hooksPath=/dev/null -c core.fsmonitor=false -C {} ls-files -z --others",
+        root.display()
+    );
     assert!(
         git.invocations
             .borrow()
@@ -73,7 +76,10 @@ fn repository_root_trailing_space_is_preserved() {
         git.invocations
             .borrow()
             .iter()
-            .any(|call| call.starts_with(&format!("-C {}  ", root()))),
+            .any(|call| call.starts_with(&format!(
+                "-c core.hooksPath=/dev/null -c core.fsmonitor=false -C {}  ",
+                root()
+            ))),
         "the root's trailing space was trimmed"
     );
 }

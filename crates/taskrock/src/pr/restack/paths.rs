@@ -8,6 +8,9 @@ use crate::error::Error;
 
 use super::Git;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn required_root(git: &dyn Git) -> Result<PathBuf, Error> {
     let (success, mut bytes) = git
         .run_bytes(&["rev-parse", "--show-toplevel"])
@@ -63,7 +66,30 @@ pub(super) fn changed_paths(
         paths.push(0);
     }
     paths.extend(commits);
+    append_conflict_destinations(&mut paths);
     Ok(paths)
+}
+
+fn append_conflict_destinations(paths: &mut Vec<u8>) {
+    let changed: Vec<_> = paths
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(<[u8]>::to_vec)
+        .collect();
+    let files: std::collections::HashSet<Vec<u8>> = changed.iter().cloned().collect();
+    let mut destinations = std::collections::HashSet::new();
+    for candidate in &changed {
+        for (index, byte) in candidate.iter().enumerate() {
+            if *byte == b'/' && files.contains(&candidate[..index]) {
+                destinations.insert(candidate[..index].to_vec());
+            }
+        }
+    }
+    for destination in destinations {
+        paths.extend_from_slice(&destination);
+        paths.extend_from_slice(b"~HEAD");
+        paths.push(0);
+    }
 }
 
 pub(super) fn refuse_hidden_tracked_edits(
@@ -212,12 +238,6 @@ fn local_mode_differs(
     path: &std::ffi::OsStr,
     tree_header: &[u8],
 ) -> Result<bool, Error> {
-    let (success, configured) = git
-        .run_bytes(&["config", "--bool", "--get", "core.fileMode"])
-        .map_err(Error::Refused)?;
-    if success && configured.trim_ascii() == b"false" {
-        return Ok(false);
-    }
     let root = required_root(git)?;
     let Ok(metadata) = fs::symlink_metadata(root.join(path)) else {
         return Ok(true);
@@ -226,25 +246,57 @@ fn local_mode_differs(
         .split(|byte| *byte == b' ')
         .next()
         .unwrap_or_default();
+    let tree_type = match tree_mode {
+        b"120000" => EntryType::Symlink,
+        b"100644" | b"100755" => EntryType::File,
+        b"160000" => EntryType::Gitlink,
+        _ => EntryType::Other,
+    };
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let worktree_mode = if metadata.file_type().is_symlink() {
-            b"120000".as_slice()
+        let (worktree_type, executable) = if metadata.file_type().is_symlink() {
+            (EntryType::Symlink, false)
         } else if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
-            b"100755".as_slice()
+            (EntryType::File, true)
         } else if metadata.is_file() {
-            b"100644".as_slice()
+            (EntryType::File, false)
         } else {
             return Ok(true);
         };
-        Ok(tree_mode != worktree_mode)
+        if tree_type != worktree_type {
+            return Ok(true);
+        }
+        let (success, configured) = git
+            .run_bytes(&["config", "--bool", "--get", "core.fileMode"])
+            .map_err(Error::Refused)?;
+        if success && configured.trim_ascii() == b"false" {
+            return Ok(false);
+        }
+        Ok((tree_mode == b"100755") != executable)
     }
     #[cfg(not(unix))]
     {
-        let _ = metadata;
+        let worktree_type = if metadata.file_type().is_symlink() {
+            EntryType::Symlink
+        } else if metadata.is_file() {
+            EntryType::File
+        } else {
+            EntryType::Other
+        };
+        if tree_type != worktree_type {
+            return Ok(true);
+        }
         Ok(false)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryType {
+    Symlink,
+    File,
+    Gitlink,
+    Other,
 }
 
 pub(super) fn command_bytes(git: &dyn Git, args: &[&str]) -> Result<Vec<u8>, Error> {

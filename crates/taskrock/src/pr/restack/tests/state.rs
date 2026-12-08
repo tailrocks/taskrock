@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use crate::gh::FakeGh;
 
-use super::support::{Script, gh, link, ok};
+use super::support::{Script, gh, is_command, link, ok};
 
 #[test]
 fn equal_pairs_push_with_lease() {
@@ -26,6 +26,55 @@ fn equal_pairs_push_with_lease() {
         .expect("rebase");
     assert!(fetch < rebase);
     assert!(calls.iter().any(|call| call == "-c core.hooksPath=/dev/null push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
+    let invocations = git.invocations.borrow();
+    for invocation in invocations.iter() {
+        assert!(
+            invocation.starts_with("-c core.hooksPath=/dev/null -c core.fsmonitor=false "),
+            "{invocation}"
+        );
+        assert_eq!(
+            invocation.matches("core.hooksPath=/dev/null").count(),
+            1,
+            "{invocation}"
+        );
+        assert_eq!(
+            invocation.matches("core.fsmonitor=false").count(),
+            1,
+            "{invocation}"
+        );
+    }
+}
+
+#[test]
+fn conflict_side_ignored_destination_refuses_before_rebase() {
+    let git = Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call == "ls-files -z --others")
+        .expect("ignored listing")
+        .1
+        .text = "dir~HEAD/\0".into();
+    replies
+        .iter_mut()
+        .find(|(call, _)| {
+            call == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
+        })
+        .expect("changed paths")
+        .1
+        .text = "dir\0dir/file\0".into();
+    drop(replies);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("collision");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+    assert!(
+        !git.calls
+            .borrow()
+            .iter()
+            .any(|call| is_command(call, "rebase"))
+    );
 }
 
 fn refused(fixture: &str) {
