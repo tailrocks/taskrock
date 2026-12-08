@@ -87,7 +87,7 @@ fn append_conflict_destinations(paths: &mut Vec<u8>) {
     }
     for destination in destinations {
         paths.extend_from_slice(&destination);
-        paths.extend_from_slice(b"~HEAD");
+        paths.push(b'~');
         paths.push(0);
     }
 }

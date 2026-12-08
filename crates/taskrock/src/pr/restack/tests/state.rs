@@ -47,6 +47,15 @@ fn equal_pairs_push_with_lease() {
 
 #[test]
 fn conflict_side_ignored_destination_refuses_before_rebase() {
+    conflict_side_ignored_destination_refuses("dir~1234567 (subject)/\0");
+}
+
+#[test]
+fn conflict_side_ignored_file_inside_destination_refuses_before_rebase() {
+    conflict_side_ignored_destination_refuses("dir~1234567 (subject)/nested/file\0");
+}
+
+fn conflict_side_ignored_destination_refuses(ignored: &str) {
     let git = Script::new("1: a = 1: b same", true);
     let mut replies = git.replies.borrow_mut();
     replies
@@ -54,7 +63,7 @@ fn conflict_side_ignored_destination_refuses_before_rebase() {
         .find(|(call, _)| call == "ls-files -z --others")
         .expect("ignored listing")
         .1
-        .text = "dir~HEAD/\0".into();
+        .text = ignored.into();
     replies
         .iter_mut()
         .find(|(call, _)| {
@@ -73,8 +82,30 @@ fn conflict_side_ignored_destination_refuses_before_rebase() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| is_command(call, "rebase"))
+            .any(|call| { is_command(call, "rebase") || is_command(call, "push") })
     );
+}
+
+#[test]
+fn unrelated_ignored_prefix_does_not_refuse() {
+    let git = Script::new("1: a = 1: b same", true);
+    let mut replies = git.replies.borrow_mut();
+    replies
+        .iter_mut()
+        .find(|(call, _)| call == "ls-files -z --others")
+        .expect("ignored listing")
+        .1
+        .text = "dir-old\0".into();
+    replies
+        .iter_mut()
+        .find(|(call, _)| {
+            call == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
+        })
+        .expect("changed paths")
+        .1
+        .text = "dir\0dir/file\0".into();
+    drop(replies);
+    super::super::run(&gh(), &link(), Some("parent"), &git).expect("unrelated ignored path");
 }
 
 fn refused(fixture: &str) {

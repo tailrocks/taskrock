@@ -10,11 +10,7 @@ fn conflict_side_destination_is_derived_from_changed_paths() {
 
     super::append_conflict_destinations(&mut changed);
 
-    assert!(
-        changed
-            .split(|byte| *byte == 0)
-            .any(|path| path == b"dir~HEAD")
-    );
+    assert!(changed.split(|byte| *byte == 0).any(|path| path == b"dir~"));
 }
 
 struct FakeGit {
