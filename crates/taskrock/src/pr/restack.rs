@@ -172,6 +172,8 @@ pub fn run(
     let rebased = root_git.run(&[
         "-c",
         "submodule.recurse=false",
+        "-c",
+        "merge.directoryRenames=false",
         "rebase",
         "--no-update-refs",
         "--onto",
