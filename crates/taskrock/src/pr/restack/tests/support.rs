@@ -13,10 +13,16 @@ pub(super) struct Script {
 pub(super) fn is_command(call: &str, command: &str) -> bool {
     let mut args = call.split_whitespace().peekable();
     while args.peek() == Some(&"-c") {
-        args.next();
-        if args.next().is_none() {
-            return false;
+        let mut pair = args.clone();
+        pair.next();
+        let Some(config) = pair.next() else {
+            break;
+        };
+        if config.split_once('=').is_none_or(|(key, _)| key.is_empty()) {
+            break;
         }
+        args.next();
+        args.next();
     }
     args.next() == Some(command)
 }
@@ -159,5 +165,18 @@ impl Git for Script {
             .position(|(pattern, _)| pattern.len() == longest && call.starts_with(pattern))
             .ok_or_else(|| call.clone())?;
         Ok(replies.remove(at).1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_command;
+
+    #[test]
+    fn recognizes_commands_after_only_valid_config_pairs() {
+        assert!(is_command("-c submodule.recurse=false rebase", "rebase"));
+        assert!(is_command("rebase", "rebase"));
+        assert!(!is_command("-c rebase", "rebase"));
+        assert!(is_command("-c a=b -c c=d reset", "reset"));
     }
 }
