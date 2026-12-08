@@ -87,3 +87,38 @@ test("no_unicode_normalisation_composed_and_decomposed_titles_hash_differently",
   expect(decomposed.digest).not.toBe(composed.digest);
   expect(decomposed.expected!.find((e) => e.key === "T1")!.hash).not.toBe(composed.expected!.find((e) => e.key === "T1")!.hash);
 });
+
+test("an_issue_wave_gives_the_part_when_no_milestone_has_a_wave", () => {
+  const base = fromCase("base");
+  const c = fromCase("issue-wave-equals-milestone-wave");
+  expect(c.plan!.identity.milestones.every((m) => m.wave === undefined)).toBe(true);
+  expect(c.expected!.map((e) => e.part)).toEqual(base.expected!.map((e) => e.part));
+  expect(c.expected!.map((e) => e.hash)).toEqual(base.expected!.map((e) => e.hash));
+  expect(c.plan_hash).not.toBe(base.plan_hash);
+  expect(c.digest).not.toBe(base.digest);
+  expect(RECORD_FIELDS).not.toContain("wave");
+  expect(Object.keys(record(c.issues[0]!, derive(documentOrder(c.issues), c.plan!.identity.milestones).get(c.issues[0]!.key)!))).not.toContain("wave");
+});
+
+test("an_issue_wave_beats_its_milestones_wave", () => {
+  const base = fromCase("base").expected!;
+  const c = fromCase("issue-wave-beats-milestone-wave").expected!;
+  const at = (e: typeof c, key: string): (typeof c)[number] => e.find((x) => x.key === key)!;
+  expect(c.find((x) => x.key === "T2")!.part).toBe("2");
+  expect(at(c, "T2").after).toBe("I0");
+  expect(at(c, "T3").after).toBe("T2");
+  expect(c.filter((x) => x.hash !== at(base, x.key).hash).map((x) => x.key)).toEqual(["T2", "T3"]);
+});
+
+test("a_container_wave_is_a_fallback_and_never_beats_a_task_below_it", () => {
+  const alone = fromCase("container-wave-is-the-fallback").expected!;
+  expect(alone.map((e) => [e.key, e.part])).toEqual([["E1", "2"], ["I0", null], ["T1", null], ["T2", null], ["T3", null], ["T4", null]]);
+  const base = fromCase("base").expected!;
+  expect(fromCase("container-wave-yields-to-its-tasks").expected!.map((e) => e.hash)).toEqual(base.map((e) => e.hash));
+});
+
+test("wave_zero_is_a_part_and_not_an_absent_wave", () => {
+  const c = fromCase("wave-zero-is-a-part").expected!;
+  expect(c.map((e) => [e.key, e.part])).toEqual([["E1", "0"], ["I0", null], ["T1", "0"], ["T2", null], ["T3", null], ["T4", null]]);
+  expect(c.find((e) => e.key === "T1")!.after).toBe("E1");
+});

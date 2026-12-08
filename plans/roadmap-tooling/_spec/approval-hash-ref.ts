@@ -4,6 +4,7 @@
 //   bun approval-hash-ref.ts --fields   prints the number of base keys of the record (the vectors file lists them in `fields`)
 // The task "Publish the approval hash contract" copies this file's logic into the repository as the TypeScript side of the contract; the Rust side
 // and the review app read the vectors file, never this code.
+// Round 5: an issue may carry its own `wave` key, which beats the wave of its milestone (R5-D21); the record is unchanged.
 // Round 3: the hash is defined only for a structurally valid draft (hashes() returns null otherwise); a lone surrogate is an error; trailing double
 // spaces (a Markdown hard break) are kept; the document order is sorted here, by the bytes of `file`; `part` is the wave; a key added later is omitted
 // from the record while its value is absent.
@@ -67,9 +68,11 @@ export interface DraftIssue {
   blocked_by: string[]; milestone: string | null; routing: Routing; sections: { heading: string; body: string }[];
   /** Keys added after the first release of the record: omitted from the record, and from the case file, while absent (`size` null, `builds` empty). */
   size?: string; builds?: string[];
+  /** The issue's own `wave` front matter key (a non-negative integer). It is not a record key: it reaches the hash through `part`. */
+  wave?: number;
 }
 export interface Milestone { title: string; description: string | null; wave?: number }
-/** `part` is the wave of the issue's milestone as a decimal string (the canonical JSON has no number); `null` when that milestone has no wave. */
+/** `part` is the wave of the issue (its own `wave` key, else its milestone's) as a decimal string (the canonical JSON has no number); `null` when it has neither. */
 export interface Derived { part: string | null; after: string | null; owner_gate: boolean }
 
 /** The 13 keys that every record has. */
@@ -131,12 +134,17 @@ export function derive(issues: readonly DraftIssue[], milestones: readonly Miles
     while (stack.length > 0) for (const c of kids.get(stack.pop()!) ?? []) if (!seen.has(c.key)) { seen.add(c.key); out.add(c); stack.push(c.key); }
     return out;
   };
-  const wave = (title: string | null): string | null => { const w = title === null ? undefined : milestones.find((m) => m.title === title)?.wave; return w === undefined ? null : String(w); };
+  /** The wave of an issue: its own `wave` key, else the wave of its milestone, as a decimal string; null when it has neither. Wave 0 is a wave. */
+  const wave = (i: DraftIssue): string | null => {
+    if (i.wave !== undefined) return String(i.wave);
+    const w = i.milestone === null ? undefined : milestones.find((m) => m.title === i.milestone)?.wave;
+    return w === undefined ? null : String(w);
+  };
   const part = (i: DraftIssue): string | null => {
-    if (isLeaf(i)) return wave(i.milestone);
+    if (isLeaf(i)) return wave(i);
     const below = descendants(i.key);
-    const first = issues.find((x) => isLeaf(x) && below.has(x) && wave(x.milestone) !== null);
-    return first ? wave(first.milestone) : wave(i.milestone);
+    const first = issues.find((x) => isLeaf(x) && below.has(x) && wave(x) !== null);
+    return first ? wave(first) : wave(i);
   };
   const last = new Map<string, string>();
   const out = new Map<string, Derived>();
@@ -226,6 +234,11 @@ function cases(): Case[] {
     { name: "two-plans-share-a-wave", uses: [], note: "Two plan folders whose milestones share the title W1 First (wave 1): the part is the wave, so the first issue of plan-b follows the last issue of plan-a in document order (after crosses the plan), and a milestone title that two plans share does not split the part.", issues: [L("plan-a/a.md", "AI", "Initiative", null), L("plan-a/t.md", "AT", "Task", "AI"), L("plan-b/a.md", "BI", "Initiative", null), L("plan-b/t.md", "BT", "Task", "BI")] },
     { name: "two-milestones-one-wave", uses: [], note: "W2 Second joins wave 1: T3 and T4 are in the same part as T1 and T2, so T3 follows T2 and the plan hash changes (the milestone has a wave of its own).", issues: b(), plan: { ...PLAN, milestones: [{ title: M1, description: null, wave: 1 }, { title: M2, description: "Second wave", wave: 1 }] } },
     { name: "no-waves", uses: [], note: "A plan whose milestones have no wave: part and after are null for every issue; the milestone title is still hashed, so each issue has its own hash.", issues: b(), plan: noWaves(PLAN) },
+    { name: "issue-wave-equals-milestone-wave", uses: [], note: "The plan's milestones have no wave, and every task, I0 included, carries the wave its milestone has in the base case (T1 and T2 wave 1, T3, T4 and I0 wave 2): each of the six hashes equals the base case, because the record holds the part and not the key that gave it. Only plan.hash and the digest differ, because the milestones have no wave in the plan identity. This is what lets a converted roadmap keep its milestone titles and its approvals.", issues: edit((x) => { for (const [k, w] of [["T1", 1], ["T2", 1], ["T3", 2], ["T4", 2], ["I0", 2]] as const) T(x, k).wave = w; }), plan: noWaves(PLAN) },
+    { name: "issue-wave-beats-milestone-wave", uses: [], note: "T2 sits in W1 First (wave 1) and has wave = 2: its part is 2, so T2 changes (part, after I0) and T3 changes (it now follows T2); T1 and E1 keep their hashes. The key itself is not hashed.", issues: edit((x) => { T(x, "T2").wave = 2; }) },
+    { name: "container-wave-is-the-fallback", uses: [], note: "No milestone has a wave, no task has one, and the Epic E1 has wave = 2: E1 has no task below it with a wave, so its part is its own wave 2; every other part is null.", issues: edit((x) => { T(x, "E1").wave = 2; }), plan: noWaves(PLAN) },
+    { name: "container-wave-yields-to-its-tasks", uses: [], note: "E1 has wave = 2 while its first task T1 is in wave 1: the part of a container is the wave of the first task below it that has one, so E1 stays in part 1 and every hash equals the base case.", issues: edit((x) => { T(x, "E1").wave = 2; }) },
+    { name: "wave-zero-is-a-part", uses: [], note: "T1 has wave = 0 and nothing else has a wave: the part of T1 is the string \"0\" (wave 0 is a wave, not an absent one) and E1 takes it from T1; every other part is null.", issues: edit((x) => { T(x, "T1").wave = 0; }), plan: noWaves(PLAN) },
     { name: "size-present", uses: ["size"], note: "T2 has size M: only T2 changes (it gains the key `size`); every other hash equals the base case.", issues: edit((x) => { T(x, "T2").size = "M"; }) },
     { name: "builds-present", uses: ["builds"], note: "T2 has builds: only T2 changes; an empty list is the same as no key.", issues: edit((x) => { T(x, "T2").builds = ["sql/V001__tenant.sql", "proto/session.proto#SessionService.Create"]; }) },
     { name: "story-present", uses: ["story"], note: "The plan has a story file: plan.hash and the digest change, no issue hash changes.", issues: b(), plan: { ...PLAN, story: `sha256:${"0".repeat(63)}1` } },

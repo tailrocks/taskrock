@@ -51,6 +51,6 @@ review_effort = "high"
 ## Out of scope
 
 - Pushing a tag, the version pull requests and the release of any version (the tasks `Release taskrock 0.5.3` and the tag tasks).
-- The pull request of `tailrocks/homebrew-tap` and its `Formula/taskrock.rb`: the tap has no formula today, and the tag tasks that name it are not changed by this task.
+- The pull request of `tailrocks/homebrew-tap`, its `Formula/taskrock.rb` and the job that opens it on each tag (the task `The Homebrew tap formula and the job that bumps it on each tag`, R5-D22, which waits for this one and adds the job `tap` and two reads of `secrets.` to this file).
 - Changing `ci.yml`, `.velnor/**` and the ruleset `release-tags`.
 - Signing with a key of the owner: the attestation is the signature.

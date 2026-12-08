@@ -5212,6 +5212,1305 @@
       "digest": "sha256:3031c87b3ae6dc2d96720c4dccd3526ac0d1d58edf1dbb8717b73246793f7cb4"
     },
     {
+      "name": "issue-wave-equals-milestone-wave",
+      "note": "The plan's milestones have no wave, and every task, I0 included, carries the wave its milestone has in the base case (T1 and T2 wave 1, T3, T4 and I0 wave 2): each of the six hashes equals the base case, because the record holds the part and not the key that gave it. Only plan.hash and the digest differ, because the milestones have no wave in the plan identity. This is what lets a converted roadmap keep its milestone titles and its approvals.",
+      "uses": [],
+      "plan": {
+        "identity": {
+          "id": "demo",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "portfolio": null,
+          "milestone": null,
+          "milestones": [
+            {
+              "title": "W1 First",
+              "description": null
+            },
+            {
+              "title": "W2 Second",
+              "description": "Second wave"
+            }
+          ]
+        },
+        "hash": "sha256:92e04eebefafc9c3dcdd83716a02f9adaf72b7a18af5e5335aee88bc1ae9ab2c"
+      },
+      "issues": [
+        {
+          "file": "E1.md",
+          "key": "E1",
+          "type": "Epic",
+          "title": "First epic",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "I0.md",
+          "key": "I0",
+          "type": "Initiative",
+          "title": "The initiative",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 2
+        },
+        {
+          "file": "T1.md",
+          "key": "T1",
+          "type": "Task",
+          "title": "Build the first thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 1
+        },
+        {
+          "file": "T2.md",
+          "key": "T2",
+          "type": "Task",
+          "title": "Build the second thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T1"
+          ],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 1
+        },
+        {
+          "file": "T3.md",
+          "key": "T3",
+          "type": "Task",
+          "title": "Answer the owner question",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T2"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "Owner",
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 2
+        },
+        {
+          "file": "T4.md",
+          "key": "T4",
+          "type": "Task",
+          "title": "Build the later thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T3"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 2
+        }
+      ],
+      "faults": [],
+      "expected": [
+        {
+          "key": "E1",
+          "part": "1",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:108b195a8a293875ff6ea878ff872ab91eab2d5b741b0e5e3a05c22931964797"
+        },
+        {
+          "key": "I0",
+          "part": "2",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:83555671d23dfcedff5d71e9e1d07781b96137a18d9cd2795571d0866a13977c"
+        },
+        {
+          "key": "T1",
+          "part": "1",
+          "after": "E1",
+          "owner_gate": false,
+          "hash": "sha256:a743807acbb89f6d6ac921dccd341d2d588ce144ee527da1fbf3603870436362"
+        },
+        {
+          "key": "T2",
+          "part": "1",
+          "after": "T1",
+          "owner_gate": false,
+          "hash": "sha256:7074dbe31089be997db3d87fa69b1fd0a0924400ca34fceb32e56b2c97af80ed"
+        },
+        {
+          "key": "T3",
+          "part": "2",
+          "after": "I0",
+          "owner_gate": true,
+          "hash": "sha256:5e40f5ed436fadca247f9ab5aa2b7d99086a619eaf0357ec0635e6a2a31a34a3"
+        },
+        {
+          "key": "T4",
+          "part": "2",
+          "after": "T3",
+          "owner_gate": false,
+          "hash": "sha256:254965ff112723506606227b4e1c99a675ca56313b4c9207f0205ef290052b26"
+        }
+      ],
+      "plan_hash": "sha256:92e04eebefafc9c3dcdd83716a02f9adaf72b7a18af5e5335aee88bc1ae9ab2c",
+      "digest": "sha256:368213a3808af410d3a38eaf46316ad65b84a5d7aa13e22fd23dc902af4a7bb4"
+    },
+    {
+      "name": "issue-wave-beats-milestone-wave",
+      "note": "T2 sits in W1 First (wave 1) and has wave = 2: its part is 2, so T2 changes (part, after I0) and T3 changes (it now follows T2); T1 and E1 keep their hashes. The key itself is not hashed.",
+      "uses": [],
+      "issues": [
+        {
+          "file": "E1.md",
+          "key": "E1",
+          "type": "Epic",
+          "title": "First epic",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "I0.md",
+          "key": "I0",
+          "type": "Initiative",
+          "title": "The initiative",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T1.md",
+          "key": "T1",
+          "type": "Task",
+          "title": "Build the first thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T2.md",
+          "key": "T2",
+          "type": "Task",
+          "title": "Build the second thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T1"
+          ],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 2
+        },
+        {
+          "file": "T3.md",
+          "key": "T3",
+          "type": "Task",
+          "title": "Answer the owner question",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T2"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "Owner",
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T4.md",
+          "key": "T4",
+          "type": "Task",
+          "title": "Build the later thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T3"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        }
+      ],
+      "faults": [],
+      "expected": [
+        {
+          "key": "E1",
+          "part": "1",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:108b195a8a293875ff6ea878ff872ab91eab2d5b741b0e5e3a05c22931964797"
+        },
+        {
+          "key": "I0",
+          "part": "2",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:83555671d23dfcedff5d71e9e1d07781b96137a18d9cd2795571d0866a13977c"
+        },
+        {
+          "key": "T1",
+          "part": "1",
+          "after": "E1",
+          "owner_gate": false,
+          "hash": "sha256:a743807acbb89f6d6ac921dccd341d2d588ce144ee527da1fbf3603870436362"
+        },
+        {
+          "key": "T2",
+          "part": "2",
+          "after": "I0",
+          "owner_gate": false,
+          "hash": "sha256:a1f69d6fd7cc4fc7cbd196794b6f2a0a78b2d9c7a2e37982c67e1464084998ba"
+        },
+        {
+          "key": "T3",
+          "part": "2",
+          "after": "T2",
+          "owner_gate": true,
+          "hash": "sha256:9c1c68633919088547740d74f9adf44b1190a3795d5f1d625ab3f88a42be9d07"
+        },
+        {
+          "key": "T4",
+          "part": "2",
+          "after": "T3",
+          "owner_gate": false,
+          "hash": "sha256:254965ff112723506606227b4e1c99a675ca56313b4c9207f0205ef290052b26"
+        }
+      ],
+      "plan_hash": "sha256:696217df0eeb1608828b6385c60925c0875792101c5de8e9106d29759b663d8a",
+      "digest": "sha256:e9918431449acc15ea4da30c2d34511b961562562e3bed998cee2e59baf54347"
+    },
+    {
+      "name": "container-wave-is-the-fallback",
+      "note": "No milestone has a wave, no task has one, and the Epic E1 has wave = 2: E1 has no task below it with a wave, so its part is its own wave 2; every other part is null.",
+      "uses": [],
+      "plan": {
+        "identity": {
+          "id": "demo",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "portfolio": null,
+          "milestone": null,
+          "milestones": [
+            {
+              "title": "W1 First",
+              "description": null
+            },
+            {
+              "title": "W2 Second",
+              "description": "Second wave"
+            }
+          ]
+        },
+        "hash": "sha256:92e04eebefafc9c3dcdd83716a02f9adaf72b7a18af5e5335aee88bc1ae9ab2c"
+      },
+      "issues": [
+        {
+          "file": "E1.md",
+          "key": "E1",
+          "type": "Epic",
+          "title": "First epic",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 2
+        },
+        {
+          "file": "I0.md",
+          "key": "I0",
+          "type": "Initiative",
+          "title": "The initiative",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T1.md",
+          "key": "T1",
+          "type": "Task",
+          "title": "Build the first thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T2.md",
+          "key": "T2",
+          "type": "Task",
+          "title": "Build the second thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T1"
+          ],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T3.md",
+          "key": "T3",
+          "type": "Task",
+          "title": "Answer the owner question",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T2"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "Owner",
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T4.md",
+          "key": "T4",
+          "type": "Task",
+          "title": "Build the later thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T3"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        }
+      ],
+      "faults": [],
+      "expected": [
+        {
+          "key": "E1",
+          "part": "2",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:00b176fc44bf625cb8c8f3e4bb5c90721f4e05f5f7a4d1ae6e8c399287c36fb3"
+        },
+        {
+          "key": "I0",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:b103b83b31ae88dc5a22352d613380ac196abc2c078db8605468d0aed15b4286"
+        },
+        {
+          "key": "T1",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:1b52eb53e04491cb00566feba96a7bb89577053779e0a170db5aff8a11511aac"
+        },
+        {
+          "key": "T2",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:75691ed35ac7cd6b2807e437fdcf316687fd5e5bef23d5db91a00e81f29d542b"
+        },
+        {
+          "key": "T3",
+          "part": null,
+          "after": null,
+          "owner_gate": true,
+          "hash": "sha256:e49ff949695cc2403c537658e4504980558bfab848e749ad3c9f164c3b46beca"
+        },
+        {
+          "key": "T4",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:ce7d98e76e72df43de55031e85058e083ff01278ddce0db5dcb7892ec89ad9af"
+        }
+      ],
+      "plan_hash": "sha256:92e04eebefafc9c3dcdd83716a02f9adaf72b7a18af5e5335aee88bc1ae9ab2c",
+      "digest": "sha256:3bc8fad7ea2b53c4813f3bd1802af0ad742cd0de33b5f84f8e29bb95c4a51f08"
+    },
+    {
+      "name": "container-wave-yields-to-its-tasks",
+      "note": "E1 has wave = 2 while its first task T1 is in wave 1: the part of a container is the wave of the first task below it that has one, so E1 stays in part 1 and every hash equals the base case.",
+      "uses": [],
+      "issues": [
+        {
+          "file": "E1.md",
+          "key": "E1",
+          "type": "Epic",
+          "title": "First epic",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 2
+        },
+        {
+          "file": "I0.md",
+          "key": "I0",
+          "type": "Initiative",
+          "title": "The initiative",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T1.md",
+          "key": "T1",
+          "type": "Task",
+          "title": "Build the first thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T2.md",
+          "key": "T2",
+          "type": "Task",
+          "title": "Build the second thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T1"
+          ],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T3.md",
+          "key": "T3",
+          "type": "Task",
+          "title": "Answer the owner question",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T2"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "Owner",
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T4.md",
+          "key": "T4",
+          "type": "Task",
+          "title": "Build the later thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T3"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        }
+      ],
+      "faults": [],
+      "expected": [
+        {
+          "key": "E1",
+          "part": "1",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:108b195a8a293875ff6ea878ff872ab91eab2d5b741b0e5e3a05c22931964797"
+        },
+        {
+          "key": "I0",
+          "part": "2",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:83555671d23dfcedff5d71e9e1d07781b96137a18d9cd2795571d0866a13977c"
+        },
+        {
+          "key": "T1",
+          "part": "1",
+          "after": "E1",
+          "owner_gate": false,
+          "hash": "sha256:a743807acbb89f6d6ac921dccd341d2d588ce144ee527da1fbf3603870436362"
+        },
+        {
+          "key": "T2",
+          "part": "1",
+          "after": "T1",
+          "owner_gate": false,
+          "hash": "sha256:7074dbe31089be997db3d87fa69b1fd0a0924400ca34fceb32e56b2c97af80ed"
+        },
+        {
+          "key": "T3",
+          "part": "2",
+          "after": "I0",
+          "owner_gate": true,
+          "hash": "sha256:5e40f5ed436fadca247f9ab5aa2b7d99086a619eaf0357ec0635e6a2a31a34a3"
+        },
+        {
+          "key": "T4",
+          "part": "2",
+          "after": "T3",
+          "owner_gate": false,
+          "hash": "sha256:254965ff112723506606227b4e1c99a675ca56313b4c9207f0205ef290052b26"
+        }
+      ],
+      "plan_hash": "sha256:696217df0eeb1608828b6385c60925c0875792101c5de8e9106d29759b663d8a",
+      "digest": "sha256:78c19f81b00985114b2ca0aa63cd0c110f5958c5d2e63f873ca282eff6404f2c"
+    },
+    {
+      "name": "wave-zero-is-a-part",
+      "note": "T1 has wave = 0 and nothing else has a wave: the part of T1 is the string \"0\" (wave 0 is a wave, not an absent one) and E1 takes it from T1; every other part is null.",
+      "uses": [],
+      "plan": {
+        "identity": {
+          "id": "demo",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "portfolio": null,
+          "milestone": null,
+          "milestones": [
+            {
+              "title": "W1 First",
+              "description": null
+            },
+            {
+              "title": "W2 Second",
+              "description": "Second wave"
+            }
+          ]
+        },
+        "hash": "sha256:92e04eebefafc9c3dcdd83716a02f9adaf72b7a18af5e5335aee88bc1ae9ab2c"
+      },
+      "issues": [
+        {
+          "file": "E1.md",
+          "key": "E1",
+          "type": "Epic",
+          "title": "First epic",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "I0.md",
+          "key": "I0",
+          "type": "Initiative",
+          "title": "The initiative",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": null,
+          "blocked_by": [],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": null,
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T1.md",
+          "key": "T1",
+          "type": "Task",
+          "title": "Build the first thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ],
+          "wave": 0
+        },
+        {
+          "file": "T2.md",
+          "key": "T2",
+          "type": "Task",
+          "title": "Build the second thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T1"
+          ],
+          "milestone": "W1 First",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T3.md",
+          "key": "T3",
+          "type": "Task",
+          "title": "Answer the owner question",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T2"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "Owner",
+            "runtime": null,
+            "model": null,
+            "effort": null,
+            "review_agent": null,
+            "review_runtime": null,
+            "review_model": null,
+            "review_effort": null
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        },
+        {
+          "file": "T4.md",
+          "key": "T4",
+          "type": "Task",
+          "title": "Build the later thing",
+          "repo": "acme/app",
+          "project": "https://github.com/orgs/acme/projects/1",
+          "parent": "E1",
+          "blocked_by": [
+            "T3"
+          ],
+          "milestone": "W2 Second",
+          "routing": {
+            "agent": "builder",
+            "runtime": "claude",
+            "model": "claude-sonnet-5-5",
+            "effort": "high",
+            "review_agent": "code-reviewer",
+            "review_runtime": "codex",
+            "review_model": "gpt-6.2-sol",
+            "review_effort": "high"
+          },
+          "sections": [
+            {
+              "heading": "Outcome",
+              "body": "It works."
+            },
+            {
+              "heading": "Done when",
+              "body": "- [ ] `true` exits 0"
+            }
+          ]
+        }
+      ],
+      "faults": [],
+      "expected": [
+        {
+          "key": "E1",
+          "part": "0",
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:5d8f4ce1a73b1562893feca4d701371982813490fdd47b9ddce14f6168fa4c07"
+        },
+        {
+          "key": "I0",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:b103b83b31ae88dc5a22352d613380ac196abc2c078db8605468d0aed15b4286"
+        },
+        {
+          "key": "T1",
+          "part": "0",
+          "after": "E1",
+          "owner_gate": false,
+          "hash": "sha256:c6f718e9e262a848ad4663e2841c9393cccea329eb9cf46f98367f46b8d54088"
+        },
+        {
+          "key": "T2",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:75691ed35ac7cd6b2807e437fdcf316687fd5e5bef23d5db91a00e81f29d542b"
+        },
+        {
+          "key": "T3",
+          "part": null,
+          "after": null,
+          "owner_gate": true,
+          "hash": "sha256:e49ff949695cc2403c537658e4504980558bfab848e749ad3c9f164c3b46beca"
+        },
+        {
+          "key": "T4",
+          "part": null,
+          "after": null,
+          "owner_gate": false,
+          "hash": "sha256:ce7d98e76e72df43de55031e85058e083ff01278ddce0db5dcb7892ec89ad9af"
+        }
+      ],
+      "plan_hash": "sha256:92e04eebefafc9c3dcdd83716a02f9adaf72b7a18af5e5335aee88bc1ae9ab2c",
+      "digest": "sha256:84c367c5f17061390429a80bdf77199884ae8754486f5406388fe833f33b77bd"
+    },
+    {
       "name": "size-present",
       "note": "T2 has size M: only T2 changes (it gains the key `size`); every other hash equals the base case.",
       "uses": [
