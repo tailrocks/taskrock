@@ -17,6 +17,52 @@ fn marker(thread: &ThreadFact) -> String {
     format!("<!-- taskrock:{} -->", thread.id)
 }
 
+fn has_marker(body: &str, marker: &str) -> bool {
+    let mut fence: Option<(char, usize)> = None;
+    for line in body.lines() {
+        if let Some((character, length)) = fence {
+            if let Some((closing, count, rest)) = fence_run(line)
+                && closing == character
+                && count >= length
+                && rest.trim().is_empty()
+            {
+                fence = None;
+            }
+            continue;
+        }
+        if line.starts_with('>') {
+            continue;
+        }
+        if let Some((character, length, rest)) = fence_run(line) {
+            let valid_info = character == '~' || !rest.contains('`');
+            if valid_info {
+                fence = Some((character, length));
+            } else if line == marker {
+                return true;
+            }
+        } else if line == marker {
+            return true;
+        }
+    }
+    false
+}
+
+fn fence_run(line: &str) -> Option<(char, usize, &str)> {
+    let trimmed = line.trim_start_matches(' ');
+    if line.len() - trimmed.len() > 3 {
+        return None;
+    }
+    let character = trimmed.chars().next()?;
+    if character != '`' && character != '~' {
+        return None;
+    }
+    let count = trimmed
+        .chars()
+        .take_while(|value| *value == character)
+        .count();
+    (count >= 3).then_some((character, count, &trimmed[character.len_utf8() * count..]))
+}
+
 /// Reply to `thread` with `text`, unless a reply of taskrock is already there,
 /// then resolve it. A rerun after a crash between the two writes only resolves.
 pub(super) fn settle(
@@ -26,11 +72,7 @@ pub(super) fn settle(
     text: &str,
 ) -> Result<(), Error> {
     let marker = marker(thread);
-    if !thread
-        .bodies
-        .iter()
-        .any(|body| body.lines().any(|line| line == marker))
-    {
+    if !thread.bodies.iter().any(|body| has_marker(body, &marker)) {
         reply(gh, link, thread, &format!("{text}\n\n{marker}"))?;
     }
     resolve(gh, thread)
