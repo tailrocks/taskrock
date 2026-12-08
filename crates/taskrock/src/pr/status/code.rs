@@ -25,6 +25,7 @@ pub enum Code {
     MergeabilityPending,
     BotReviewPending,
     ChecksPending,
+    RequiredCheckWrongApp,
     Queued,
 }
 
@@ -67,6 +68,7 @@ impl Code {
             Self::MergeabilityPending => ("mergeability_pending", Wait, "github"),
             Self::BotReviewPending => ("bot_review_pending", Wait, "codex"),
             Self::ChecksPending => ("checks_pending", Wait, "ci"),
+            Self::RequiredCheckWrongApp => ("required_check_wrong_app", Wait, "ci"),
             Self::Queued => ("queued", Wait, "taskrock"),
         }
     }

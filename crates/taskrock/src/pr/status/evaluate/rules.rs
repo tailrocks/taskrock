@@ -101,6 +101,7 @@ pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
     let (mut pending, mut failed) = (Vec::new(), Vec::new());
     for name in names {
         let facts: Vec<&CheckFact> = snapshot.checks.iter().filter(|c| c.name == name).collect();
+        wrong_app(snapshot, name, &facts, out);
         if facts.is_empty() || facts.iter().any(|check| !check.completed) {
             pending.push(name.to_owned());
         } else if facts.iter().any(|check| fails(check)) {
@@ -126,6 +127,31 @@ pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
             )
             .items(pending),
         );
+    }
+}
+
+fn wrong_app(snapshot: &PullSnapshot, name: &str, facts: &[&CheckFact], out: &mut Vec<Finding>) {
+    for required in snapshot
+        .required_check_apps
+        .iter()
+        .filter(|required| required.context == name)
+    {
+        let successful = facts
+            .iter()
+            .find(|check| check.completed && check.conclusion.as_deref() == Some("success"));
+        if let (Some(required_id), Some(Some(app_id))) = (
+            required.integration_id,
+            successful.map(|check| check.app_id),
+        ) && app_id != required_id
+        {
+            out.push(Finding::new(
+                Code::RequiredCheckWrongApp,
+                format!(
+                    "The required check {name} passed from GitHub App {app_id}, but rules require App {required_id}.",
+                ),
+                format!("rerun {name} from GitHub App {required_id}, then refresh status"),
+            ));
+        }
     }
 }
 

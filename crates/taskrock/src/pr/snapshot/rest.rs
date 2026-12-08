@@ -3,7 +3,9 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
+use super::{
+    CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, RequiredCheckFact, VerdictFact,
+};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get, get_all, is_status};
@@ -20,6 +22,7 @@ const REVIEWER: &str = "Reviewer:";
 #[derive(Debug, Default)]
 pub(super) struct Rules {
     pub required_checks: Vec<String>,
+    pub required_check_apps: Vec<RequiredCheckFact>,
     pub merge_queue: bool,
 }
 
@@ -73,6 +76,13 @@ struct Run {
     name: String,
     status: String,
     conclusion: Option<String>,
+    #[serde(default)]
+    app: Option<App>,
+}
+
+#[derive(Deserialize)]
+struct App {
+    id: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +113,7 @@ struct Parameters {
 #[derive(Deserialize)]
 struct Required {
     context: String,
+    integration_id: Option<u64>,
 }
 
 /// A review or an issue comment.
@@ -160,6 +171,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         mergeable_state: pull.mergeable_state.unwrap_or_else(|| "unknown".to_owned()),
         checks: Vec::new(),
         required_checks: Vec::new(),
+        required_check_apps: Vec::new(),
         verdicts: Vec::new(),
         threads: Vec::new(),
         queue: QueueFact {
@@ -199,6 +211,7 @@ pub(super) fn check_runs(
             completed: run.status == "completed",
             name: run.name,
             conclusion: run.conclusion,
+            app_id: run.app.and_then(|app| app.id),
         };
         match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
             Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
@@ -243,6 +256,7 @@ pub(super) fn statuses(
             name: status.context,
             completed,
             conclusion: conclusion.map(str::to_owned),
+            app_id: None,
         });
     }
     Ok(facts)
@@ -262,17 +276,32 @@ pub(super) fn rules(gh: &dyn Gh, link: &PullLink, base: &str) -> Result<Rules, E
     for rule in decode_all::<Rule>(values)? {
         match rule.kind.as_str() {
             "merge_queue" => found.merge_queue = true,
-            "required_status_checks" => found.required_checks.extend(
-                rule.parameters
+            "required_status_checks" => {
+                let required = rule
+                    .parameters
                     .into_iter()
                     .flat_map(|p| p.required_status_checks)
-                    .map(|r| r.context),
-            ),
+                    .map(|r| RequiredCheckFact {
+                        context: r.context,
+                        integration_id: r.integration_id,
+                    })
+                    .collect::<Vec<_>>();
+                found
+                    .required_checks
+                    .extend(required.iter().map(|required| required.context.clone()));
+                found.required_check_apps.extend(required);
+            }
             _ => {}
         }
     }
     found.required_checks.sort();
     found.required_checks.dedup();
+    found
+        .required_check_apps
+        .sort_by(|a, b| a.context.cmp(&b.context));
+    found
+        .required_check_apps
+        .dedup_by(|a, b| a.context == b.context && a.integration_id == b.integration_id);
     Ok(found)
 }
 

@@ -43,8 +43,40 @@ fn evaluate_checks_pending_for_a_check_that_is_not_completed() {
         name: "Required".into(),
         completed: false,
         conclusion: None,
+        app_id: None,
     }];
     assert_eq!(codes(&judge(&snapshot)), ["checks_pending"]);
+}
+
+#[test]
+fn evaluate_a_required_check_from_a_different_pinned_app_waits() {
+    let mut snapshot = ready();
+    snapshot.required_check_apps[0].integration_id = Some(42);
+    snapshot.checks[0].app_id = Some(7);
+    let verdict = judge(&snapshot);
+    assert_eq!(codes(&verdict), ["required_check_wrong_app"]);
+    assert!(verdict.findings[0].detail.contains("Required"));
+    assert!(verdict.findings[0].detail.contains('7'));
+    assert!(verdict.findings[0].detail.contains("42"));
+    assert_eq!(verdict.findings[0].code.owner(), "ci");
+}
+
+#[test]
+fn evaluate_a_required_check_from_the_pinned_app_has_no_finding() {
+    let mut snapshot = ready();
+    snapshot.required_check_apps[0].integration_id = Some(42);
+    snapshot.checks[0].app_id = Some(42);
+    assert_eq!(judge(&snapshot).findings, []);
+}
+
+#[test]
+fn evaluate_a_required_check_with_an_unknown_app_keeps_existing_behavior() {
+    let mut snapshot = ready();
+    snapshot.required_check_apps[0].integration_id = Some(42);
+    assert_eq!(judge(&snapshot).findings, []);
+    snapshot.checks[0].app_id = Some(7);
+    snapshot.required_check_apps[0].integration_id = None;
+    assert_eq!(judge(&snapshot).findings, []);
 }
 
 #[test]
@@ -241,6 +273,7 @@ fn evaluate_checks_pending_while_the_only_check_runs_and_no_required_check_is_re
         name: "Build".into(),
         completed: false,
         conclusion: None,
+        app_id: None,
     }];
     let verdict = judge(&snapshot);
     assert_eq!(codes(&verdict), ["checks_pending"]);

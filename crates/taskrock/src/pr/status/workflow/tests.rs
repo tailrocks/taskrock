@@ -46,7 +46,7 @@ fn fake_rules(
     let checks_json = json!({"total_count":checks.len(),"check_runs":checks}).to_string();
     drop(checks);
     let gh = FakeGh::new()
-        .fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)")
+        .fail("taskrock.toml", "gh: Not Found (HTTP 404)")
         .ok("pulls/5/reviews", &reviews.to_string())
         .ok("issues/5/comments", "[[]]")
         .ok(&format!("commits/{HEAD}/check-runs?"), &checks_json)

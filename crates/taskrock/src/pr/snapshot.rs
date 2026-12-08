@@ -31,6 +31,14 @@ pub struct CheckFact {
     pub name: String,
     pub completed: bool,
     pub conclusion: Option<String>,
+    pub app_id: Option<u64>,
+}
+
+/// A required check context and the GitHub App allowed to provide it, when pinned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiredCheckFact {
+    pub context: String,
+    pub integration_id: Option<u64>,
 }
 
 /// A `VERDICT: PASS|FAIL head=<sha>` line at the end of a review that has a `Reviewer:` line.
@@ -97,6 +105,7 @@ pub struct PullSnapshot {
     pub mergeable_state: String,
     pub checks: Vec<CheckFact>,
     pub required_checks: Vec<String>,
+    pub required_check_apps: Vec<RequiredCheckFact>,
     pub verdicts: Vec<VerdictFact>,
     pub threads: Vec<ThreadFact>,
     pub queue: QueueFact,
@@ -126,6 +135,7 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
         .extend(settle(statuses, "commit statuses", &mut problems));
     let rules = settle(rest::rules(gh, link, &base), "branch rules", &mut problems);
     snapshot.required_checks = rules.required_checks;
+    snapshot.required_check_apps = rules.required_check_apps;
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));

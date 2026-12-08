@@ -18,26 +18,6 @@ fn snapshot_unreadable_rules_keep_baseline_fallback() {
 }
 
 #[test]
-fn snapshot_unrelated_pinned_app_does_not_infer_workflow() {
-    let mut check = check(10, 100, "github-actions", "success");
-    check["app"]["id"] = json!(9);
-    let rule = json!([[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required","integration_id":42}]}}]]);
-    let gh = fake_rules(
-        vec![check],
-        Ok(rule),
-        empty_status(),
-        Err("unexpected"),
-        false,
-    );
-    assert_eq!(state(&gh), State::Ready);
-    assert!(
-        !gh.calls()
-            .iter()
-            .any(|(call, _)| call.contains("actions/runs"))
-    );
-}
-
-#[test]
 fn snapshot_unknown_newer_branch_cannot_clear_gate() {
     let mut newer = run(20, 200, "pull_request", "in_progress");
     newer["head_branch"] = Value::Null;

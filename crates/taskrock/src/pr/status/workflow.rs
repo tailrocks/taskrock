@@ -296,6 +296,7 @@ fn assess_newer(
             name: check.name.clone(),
             completed: false,
             conclusion: None,
+            app_id: None,
         });
     }
 }
