@@ -2,6 +2,7 @@ use self::support::{Script, gh, is_command, link};
 use super::Output;
 mod directory_renames;
 mod guards;
+mod hooks;
 mod merge_type_change;
 mod nested_submodules;
 mod push_flags;
@@ -30,7 +31,7 @@ fn equal_pairs_push_with_lease() {
     let rebase = calls
         .iter()
         .position(|call| {
-            call.starts_with("-c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto")
+            call.starts_with("-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto")
         })
         .expect("rebase");
     assert!(fetch < rebase);
@@ -53,11 +54,9 @@ fn conflict_aborts_and_does_not_push() {
     let git = Script::new("", false);
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
     let calls = git.calls.borrow();
-    assert!(
-        calls
-            .iter()
-            .any(|call| call == "-c submodule.recurse=false rebase --abort")
-    );
+    assert!(calls.iter().any(
+        |call| call == "-c core.hooksPath=/dev/null -c submodule.recurse=false rebase --abort"
+    ));
     assert!(!calls.iter().any(|call| is_command(call, "reset")));
     assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
@@ -92,7 +91,9 @@ fn failed_abort_reports_mid_rebase() {
     let mut replies = git.replies.borrow_mut();
     let abort = replies
         .iter_mut()
-        .find(|(call, _)| call == "-c submodule.recurse=false rebase --abort")
+        .find(|(call, _)| {
+            call == "-c core.hooksPath=/dev/null -c submodule.recurse=false rebase --abort"
+        })
         .expect("abort reply");
     abort.1.success = false;
     drop(replies);

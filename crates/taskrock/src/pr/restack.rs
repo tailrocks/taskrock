@@ -117,6 +117,7 @@ impl Git for RealGit {
 
 mod collision;
 mod paths;
+mod rebase;
 mod submodule_ranges;
 use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
 use paths::changed_paths;
@@ -169,26 +170,12 @@ pub fn run(
     let changed = changed_paths(&root_git, parent, &old, &default)?;
     refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
     refuse_changed_submodule_edits(&root_git, parent, &old, &default, &changed)?;
-    let rebased = root_git.run(&[
-        "-c",
-        "submodule.recurse=false",
-        "-c",
-        "merge.directoryRenames=false",
-        "rebase",
-        "--no-update-refs",
-        "--onto",
-        &default,
-        parent,
-    ]);
+    let rebased = rebase::run(&root_git, &default, parent);
     if !successful(&rebased) {
-        return Err(
-            match root_git.run(&["-c", "submodule.recurse=false", "rebase", "--abort"]) {
-                Ok(out) if out.success => {
-                    Error::Refused("rebase failed; branch restored".to_owned())
-                }
-                _ => Error::Refused("rebase failed; abort failed; inspect git status".to_owned()),
-            },
-        );
+        return Err(match rebase::abort(&root_git) {
+            Ok(out) if out.success => Error::Refused("rebase failed; branch restored".to_owned()),
+            _ => Error::Refused("rebase failed; abort failed; inspect git status".to_owned()),
+        });
     }
     verify_and_push(&root_git, parent, &default, &old, &branch)
 }

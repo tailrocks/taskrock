@@ -51,7 +51,7 @@ fn mutated(git: &Script) -> bool {
 fn command_detection_skips_leading_git_config_options() {
     for call in [
         "rebase --onto target base",
-        "-c submodule.recurse=false -c merge.directoryRenames=false rebase --onto target base",
+        "-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --onto target base",
     ] {
         assert!(is_command(call, "rebase"), "{call}");
     }
@@ -269,7 +269,7 @@ fn rebase_and_range_diff_ignore_user_ref_and_color_settings() {
     super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack");
     let calls = git.calls.borrow();
     assert!(calls.iter().any(|call| {
-        call.starts_with("-c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto ")
+        call.starts_with("-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto ")
     }));
     assert!(
         calls

@@ -74,10 +74,10 @@ impl Script {
                 ("ls-tree -r -z".into(), ok("")),
                 ("ls-tree -r -z".into(), ok("")),
                 (
-                    "-c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto".into(),
+                    "-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto".into(),
                     outcome(rebase),
                 ),
-                ("-c submodule.recurse=false rebase --abort".into(), ok("")),
+                ("-c core.hooksPath=/dev/null -c submodule.recurse=false rebase --abort".into(), ok("")),
                 ("rev-parse HEAD".into(), ok("newhead")),
                 ("range-diff".into(), ok(range)),
                 (
