@@ -12,7 +12,7 @@ milestone = "v0.7.0"
 
 ## Decisions already made
 
-- These are the two rules that the converter of the ChainArgos roadmap and the review app's executive view depend on, so they ship in 0.7.0 and start as soon as `check --json` exists (Train C, first part). The other `check` rules (waves, embeds, `builds`, paths, owner casing, Done when deadlock) are the epic "Large-plan rules" of 0.8.0.
+- These are the two rules that the converter of the ChainArgos roadmap and the review app's executive view depend on, so they ship in 0.7.0 and start as soon as `check --json` exists (Train C, first part). The other `check` rules are the epic "Large-plan rules": waves, owner casing and the Done when deadlock ship in 0.6.0 because the converter needs them, embeds, `builds` and paths in 0.8.0.
 - Every rule is a finding with a file, a key, a rule id and a severity, so the existing output and `--json` carry it.
 
 ## Not yet specified

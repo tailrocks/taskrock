@@ -20,6 +20,7 @@ review_effort = "high"
 
 ## Decisions already made
 
+- Vocabulary (round 3): a `part` is the `Part` of the task `The domain model, one facts module, the names table and the router`: a wave (one for each milestone when the draft has no wave), addressed by its `id` (`w3`, or `m0`) and holding the issues whose approval part it is, containers included. Where this task says `#/part/<key>`, an ask keyed by an Epic or by a root Initiative, or the Epic of a part, read `#/part/<id>`, an ask keyed by the part `id`, and an `Area` (an Epic of a root Initiative). The Epic-level blocks of the executive view are areas.
 - Package root: `packages/taskrock-review/` of `tailrocks/taskrock`. Every relative path below is relative to it and every command runs in it. `taskrock` means the binary of this checkout: run `cargo build --locked -p taskrock` once at the repository root and put `<repository root>/target/debug` first on `PATH`. The tests find the binary through `test/helpers/taskrock.ts`, and the environment variable `TASKROCK_BIN` overrides its path.
 - The function `decisionQueue(model)` already exists (`T-RV5`); this task is its page. `Route` gets `{ kind: "queue" }`.
 - A row: the owner task's title and link, `unblocks <n> tasks in <p> parts`, the part names, whether a blocker of its own is still open (`waits for <title>`), and the `Question` section of its issue (an owner task has a `## Question` and a `## Recommended answer`) as its first lines, so the owner can answer from the list. The heading counts the answers and the tasks they unblock.

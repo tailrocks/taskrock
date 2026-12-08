@@ -4,7 +4,7 @@ title = "`check` refuses a Done when that waits on its own issue"
 type = "Task"
 parent = "E-RULES"
 blocked_by = ["T-JSON"]
-milestone = "v0.8.0"
+milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -29,7 +29,7 @@ review_effort = "high"
   - `a_box_that_names_a_parent_of_a_blocked_task_is_refused`: `T1` names `E2`; `T3` is a child of `E2` and is blocked by `T1`. The line ends `E2 -> T3 -> T1`.
   - `a_box_that_names_a_blocker_passes`: `T2` names `T1` and is blocked by `T1`: `OK`.
   - `a_longer_key_is_not_a_match`: `T1` names `T10`, and `T10` is blocked by `T1`: the line names `T10`; a box that names `T100` where only `T10` is blocked passes. A key with no digit (`A`) in a sentence passes.
-- Docs: `docs/structure.md`, section "A draft" or the `draft` row: the rule and `draft::check::deadlock::deadlocks`. `CHANGELOG.md`, heading `## 0.8.0`: a bullet.
+- Docs: `docs/structure.md`, section "A draft" or the `draft` row: the rule and `draft::check::deadlock::deadlocks`. `CHANGELOG.md`, heading `## 0.6.0` (add it above `## 0.5.3` when missing): a bullet.
 - Findings: every finding of this task is built with a variant of `Rule` (`crates/taskrock/src/draft/check/rule.rs`, added by the task `check --json`) through the helper `at(issue, rule, message)`: `Rule::Deadlock` (`deadlock`). Severity error unless the text says warning. The message texts below do not change.
 - Parallel work: other tasks of the initiative run at the same time and edit `draft/check.rs`, `docs/structure.md` and the `CHANGELOG.md` heading. The pull request that merges second rebases and keeps both sides; the layout test must stay green.
 

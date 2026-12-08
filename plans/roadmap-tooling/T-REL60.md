@@ -3,7 +3,7 @@ key = "T-REL60"
 title = "Release taskrock 0.6.0"
 type = "Task"
 parent = "E-REL60"
-blocked_by = ["T-SIZE", "T-JOURNAL", "T-APPLIED", "T-MARKS", "T-OWNERS", "T-RESUME", "T-MULTI", "T-REPO3", "T-DOC"]
+blocked_by = ["T-SIZE", "T-JOURNAL", "T-APPLIED", "T-MARKS", "T-OWNERS", "T-RESUME", "T-MULTI", "T-REPO3", "T-DOC", "T-WAVE", "T-DEAD", "T-OWNER", "T-CFGPULL"]
 milestone = "v0.6.0"
 agent = "tailrocks-mechanic"
 runtime = "claude"
@@ -28,7 +28,7 @@ A pull request of `tailrocks/taskrock` against `main` sets the version to `0.6.0
   - `.velnor/rust-metadata.json`: run `mise exec -- velnor-gen --root . generate` after the three edits above. Its diff changes only the `taskrock` version and the digest of the root `Cargo.toml`.
   - `README.md`: the mise example line `tag:v0.5.3` becomes `tag:v0.6.0`.
   - `docs/setup.md`: the third line becomes `This page describes version 0.6.0.`
-  - `CHANGELOG.md`: the heading `## 0.6.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: `RepoName`, the sub-issue room fix, the `setup` link fix, `check --json`, subfolders, `project` and `--config <owner>=<file>`, `apply --config`, the rate limit, `--max-create`, the marker rule, `--journal`, `--result`, `--allow-owner`, `apply --marks`, the approval hash contract and the multi-plan fixture. Add a bullet for each that is missing and no other bullet
+  - `CHANGELOG.md`: the heading `## 0.6.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: `RepoName`, the sub-issue room fix, the `setup` link fix, `check --json`, subfolders, `project` and `--config <owner>=<file>`, `apply --config`, the rate limit, `--max-create`, the marker rule, `--journal`, `--result`, `--allow-owner`, `apply --marks`, the approval hash contract, the multi-plan fixture, `config pull`, waves, the Done when deadlock rule and the owner casing rule. Add a bullet for each that is missing and no other bullet
 - The pull request pushes no tag.
 - The first line of the pull request body is `Version: 0.6.0`. Its last line is `Closes #<number of this issue>`.
 - Commit with `git commit -s -m "chore(release): 0.6.0"`.

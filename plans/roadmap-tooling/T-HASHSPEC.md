@@ -19,28 +19,32 @@ The repository holds one written contract for the approval hash, `docs/approval-
 
 ## Decisions already made
 
-- The contract and the vectors exist as drafts on the planning branch: the page `git show origin/plan/roadmap-tooling:plans/roadmap-tooling/_spec/approval-hash.md`, the vectors `plans/roadmap-tooling/_spec/approval-hash-vectors.json` (14 cases, 84 hashes) and the reference implementation `plans/roadmap-tooling/_spec/approval-hash-ref.ts`. Fetch the branch (`git fetch origin plan/roadmap-tooling`) and read each with `git show origin/plan/roadmap-tooling:<path>`. The vectors were checked against a second implementation written from the page alone (Python, not shipped), and the 84 hashes agree. This task copies them in; it does not change a rule. A rule that is wrong is a Bug filed under this initiative, with the case that shows it.
-- Files, exactly these four and nothing else:
-  - `docs/approval-hash.md`: the page, copied as it is with its first line and the section 7 table adjusted to the real paths of the repository, and a line at the top that says the page is the contract of `DraftIssue` hashes, `plan.hash` and `plan.digest`.
+- The contract and the vectors exist as drafts on the planning branch: the page `git show origin/plan/roadmap-tooling:plans/roadmap-tooling/_spec/approval-hash.md`, the vectors `plans/roadmap-tooling/_spec/approval-hash-vectors.json` (27 cases, 139 hashes, 3 of the cases expecting `null`), the reference implementation `plans/roadmap-tooling/_spec/approval-hash-ref.ts` and its tests `plans/roadmap-tooling/_spec/approval-hash-ref.test.ts`. Fetch the branch (`git fetch origin plan/roadmap-tooling`) and read each with `git show origin/plan/roadmap-tooling:<path>`. The vectors were checked against a second implementation written from the page alone (strict TypeScript, scratch, not shipped): its 84 comparisons (normalise, canonical JSON, the plan hash, and every hash, part, `after` and digest of every case) agree. This task copies them in; it does not change a rule. A rule that is wrong is a Bug filed under this initiative, with the case that shows it.
+- Files, exactly these five and nothing else:
+  - `docs/approval-hash.md`: the page, copied as it is with its first line and the section 8 table ("Who runs what") adjusted to the real paths of the repository, and a line at the top that says the page is the contract of `DraftIssue` hashes, `plan.hash` and `plan.digest`.
   - `crates/taskrock/fixtures/approval-hash/vectors.json`: copied byte for byte.
-  - `crates/taskrock/fixtures/approval-hash/generate.ts`: the reference implementation, strict TypeScript for Bun, with the path of the output changed to `vectors.json` in its own folder. `bun generate.ts` rewrites the vectors and `bun generate.ts --check` exits 1 when the file differs. The contract changes only by a change of this file, a regenerated `vectors.json` and a change of both consumers in the same pull request.
-  - `crates/taskrock/fixtures/approval-hash/README.md`: five lines: what the folder holds, the two commands, and who reads the vectors (the tests `approval_vectors` of the core and `approval-vectors.test.ts` of the review package).
+  - `crates/taskrock/fixtures/approval-hash/generate.ts`: the reference implementation, strict TypeScript for Bun, with the path of the output changed to `vectors.json` in its own folder. `bun generate.ts` rewrites the vectors, `bun generate.ts --check` exits 1 when the file differs and `bun generate.ts --fields` prints the number of base keys of the record (13). The contract changes only by a change of this file, a regenerated `vectors.json` and a change of both consumers in the same pull request. Exactly one task regenerates `vectors.json` in a release, and it is this one: the later tasks `size`, `story`, `wave` and `builds` find their cases already in the file (the key `uses` of a case names the feature) and only append a case when the file has none for a new rule.
+  - `crates/taskrock/fixtures/approval-hash/generate.test.ts`: `approval-hash-ref.test.ts` with its import changed to `./generate`; seven tests named `vectors_regenerate_identically`, `hashes_are_null_when_structure_is_broken`, `a_key_absent_from_a_draft_does_not_change_hashes`, `a_lone_surrogate_is_rejected`, `a_hard_break_is_kept`, `document_order_is_by_the_bytes_of_file` and `part_is_the_wave_and_the_milestone_title_is_hashed`.
+  - `crates/taskrock/fixtures/approval-hash/README.md`: five lines: what the folder holds, the three commands (`bun generate.ts`, `--check`, `bun test`), and who reads the vectors (the tests `approval_vectors` of the core and `approval-vectors.test.ts` of the review package).
 - The `CHANGELOG.md` heading `## 0.6.0` gets one bullet: the hash is one written contract with test vectors.
 - This task changes no Rust and no package code. The two consumers are the tasks `check --json` (the core) and `One SnapshotSource` (the review app); each lists its test of the vectors in its own Done when.
 
 ## Steps
 
-1. Fetch the planning branch and copy the four files.
-2. Adjust the page and the generator path; run `bun generate.ts --check`.
+1. Fetch the planning branch and copy the five files.
+2. Adjust the page, the generator path and the import of the test; run `bun generate.ts --check` and `bun test generate.test.ts`.
 3. Write the README of the folder and the changelog bullet.
 4. Run the Done when commands.
+5. List in the pull request each mutation and the test it turned red: let `derive` walk a cycle without a visited set; hash a draft with a duplicate key; keep the order in which the issues arrive; drop the omit-when-absent rule for `size`; strip a hard break; replace a lone surrogate.
 
 ## Done when
 
 - [ ] `bun crates/taskrock/fixtures/approval-hash/generate.ts --check` exits 0
-- [ ] `jq -e '.schema == 1 and .algorithm == "taskrock-approval-1" and (.cases | length) == 14 and ([.cases[].expected[]] | length) == 84 and (.fields | length) == 13' crates/taskrock/fixtures/approval-hash/vectors.json` exits 0
+- [ ] `bun test crates/taskrock/fixtures/approval-hash/generate.test.ts` exits 0 and its summary has `7 pass` and `0 fail`
+- [ ] `jq -e '.schema == 1 and .algorithm == "taskrock-approval-1" and (.cases | length) == 27 and ([.cases[] | (.expected // [])[]] | length) == 139 and ([.cases[] | select(.expected == null)] | length) == 3 and (.optional_issue_keys == ["builds", "size"]) and (.optional_plan_keys == ["story", "wave"])' crates/taskrock/fixtures/approval-hash/vectors.json` exits 0
+- [ ] `test "$(jq '.fields | length' crates/taskrock/fixtures/approval-hash/vectors.json)" = "$(bun crates/taskrock/fixtures/approval-hash/generate.ts --fields)"` exits 0 (the count is read from the generator, not typed here)
 - [ ] `test -f docs/approval-hash.md && grep -c 'taskrock-approval-1' docs/approval-hash.md` prints a number above 0
-- [ ] `git diff --name-only origin/main...HEAD | LC_ALL=C sort` prints exactly `CHANGELOG.md`, `crates/taskrock/fixtures/approval-hash/README.md`, `crates/taskrock/fixtures/approval-hash/generate.ts`, `crates/taskrock/fixtures/approval-hash/vectors.json` and `docs/approval-hash.md`, one per line
+- [ ] `git diff --name-only origin/main...HEAD | LC_ALL=C sort` prints exactly `CHANGELOG.md`, `crates/taskrock/fixtures/approval-hash/README.md`, `crates/taskrock/fixtures/approval-hash/generate.test.ts`, `crates/taskrock/fixtures/approval-hash/generate.ts`, `crates/taskrock/fixtures/approval-hash/vectors.json` and `docs/approval-hash.md`, one per line
 - [ ] `mise run check` exits 0
 
 ## Out of scope

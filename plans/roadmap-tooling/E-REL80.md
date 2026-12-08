@@ -12,7 +12,7 @@ milestone = "v0.8.0"
 
 ## Decisions already made
 
-- The release ships the epics "Plan preview: schema and API explorers" and "Large-plan rules: `check` rules". It adds no code.
+- The release ships the epic "Plan preview: schema and API explorers" and the rest of "Large-plan rules: `check` rules" (embeds, `builds`, the draft path rule; waves, the Done when deadlock and the owner casing shipped in 0.6.0). It adds no code.
 - A release joins the trains: it waits only for the tasks it ships.
 
 ## Not yet specified

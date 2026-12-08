@@ -13,7 +13,7 @@ milestone = "v0.6.0"
 
 ## Decisions already made
 
-- Owner decision of 2026-12-08: the gate is advisory for dry runs and for the taskrock plan itself. Before the first ChainArgos apply it is a control: a signed receipt (the epic of the review package) that the owner releases with a biometric.
+- Owner decision of 2026-12-08: the gate is advisory for dry runs and for the taskrock plan itself. Before the first ChainArgos apply two layers apply (night, round 3): the control is the credential (the GitHub token that creates issues exists only behind `op run` and the owner's biometric; no agent environment has it), and a signed receipt (the epic of the review package) is a second layer and a mistake guard. The marks, `--allow-owner` and the receipt protect against mistakes, not against the agent that runs `apply`; `--allow-owner` is required for every real run, and the `[apply]` rules come only from the organization's config on GitHub.
 - One mark for each issue, with the hash the browser saw; group and part state is derived and never stored.
 - Train A (unblock a safe apply), with the "One draft holds a whole roadmap" and "`apply` stops cleanly" epics. The gate starts at `check --json`.
 

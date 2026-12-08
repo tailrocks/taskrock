@@ -9,7 +9,7 @@ agent = "Owner"
 +++
 ## Outcome
 
-A 1Password SSH key `taskrock-apply` exists, 1Password asks for the owner's biometric on every use of it, and its public key is in the `[apply]` table of the config of the organization whose first apply needs a receipt, with `require_receipt = true`.
+A 1Password SSH key `taskrock-apply` exists, 1Password asks for the owner's biometric on every use of it, and its public key is in the `[apply]` table of the config of the organization whose first apply needs a receipt, with `require_receipt = true`. The receipt is a second layer: the control is the apply credential (`Create the apply credential`). The first ChainArgos apply uses the tagged 0.7.0 release binary of `taskrock`, which is the binary that checks this receipt; the 0.6.0 binary does not.
 
 ## Question
 
@@ -22,7 +22,7 @@ Please create the key and approve the config change. Only you can unlock a key w
 
 ## Why it matters
 
-The gate that refuses a stale approval stops an honest mistake. It does not stop an agent that writes the marks file, because the file is next to the draft. A signature that needs your biometric is a secret only you can release, so the first apply of a thousand issues needs your hand.
+The gate that refuses a stale approval stops an honest mistake. It does not stop an agent that writes the marks file, because the file is next to the draft, and a check inside a tool that the agent runs is a mistake guard. A signature that needs your biometric is a second record that you saw this plan; the credential of `Create the apply credential` is what keeps the agent from applying without you. The receipt is only as strong as the 1Password setting you choose in step 1: with "remember until 1Password locks" any process that can reach the agent socket signs without a prompt.
 
 ## Recommended answer
 

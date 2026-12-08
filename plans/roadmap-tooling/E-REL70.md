@@ -12,7 +12,7 @@ milestone = "v0.7.0"
 
 ## Decisions already made
 
-- The release ships the epics "Draft quality", "The review app" and "The computed timeline and the cut simulator". It adds no code. The large-plan rules wait for 0.8.0: the first review and the first apply of a roadmap need none of them.
+- The release ships the epics "Draft quality", "The review app" and "The computed timeline and the cut simulator". It adds no code. Of the large-plan rules, embeds, `builds` and the draft path rule wait for 0.8.0: the first review and the first apply of a roadmap need none of them. Waves, the Done when deadlock and the owner casing are in 0.6.0 because the converter of the ChainArgos roadmap needs them.
 - The skill is released after it, because it pins this version.
 - A release joins the trains: it waits only for the tasks it ships.
 

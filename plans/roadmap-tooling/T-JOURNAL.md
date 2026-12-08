@@ -3,7 +3,7 @@ key = "T-JOURNAL"
 title = "`apply --journal`: record each issue and the stop reason in a file"
 type = "Task"
 parent = "E-STOP"
-blocked_by = ["T-RESUME"]
+blocked_by = ["T-RESUME", "T-OPTS", "T-JSON"]
 milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"
@@ -21,12 +21,13 @@ review_effort = "high"
 ## Decisions already made
 
 - Lines, each a compact JSON object, written and flushed when the event happens:
-  - `{"event":"start","plan":"<id>","at":"<UTC ISO 8601>","total":<issues in the draft>,"to_create":<issues not on GitHub yet>}`
-  - `{"event":"issue","key":"<key>","outcome":"created"|"exists","repo":"<owner/name>","number":<n>,"url":"<url>","at":"<UTC ISO 8601>"}`
+  - `{"event":"start","plan":"<id>","digest":"<plan.digest of the draft or null>","at":"<UTC ISO 8601>","total":<issues in the draft>,"to_create":<issues not on GitHub yet>}` (the digest says which draft this run applied; a resume with another digest is detected from it by the task `Confirm and create`)
+  - `{"event":"issue","key":"<key>","outcome":"created"|"exists","repo":"<owner/name>","number":<n>,"url":"<url>","hash":"<the approval hash of the issue in this run's draft>","at":"<UTC ISO 8601>"}`
   - `{"event":"stop","reason":"done"|"budget"|"rate_limit","created":<n>,"at":"<UTC ISO 8601>"}`
+- A resume that changes the draft. `apply::journal::require_unchanged(draft, journal_path, allow: bool) -> Result<(), Error>` (a line of `apply::preflight` right after the listing, step 7 of its documented order, and before the marks gate of step 8) reads the last `start` line and the last `issue` line of each key of the existing journal. When the `digest` of that `start` line differs from `plan.digest` of the draft in front of `apply` and at least one issue that exists on GitHub has a `hash` in the journal that differs from its hash now, it prints `changed <key> <file>` for each and returns `Error::Refused("<n> issues that exist were edited since the last run, and apply never updates an issue that exists: run with --allow-draft-change to go on without them")`. `--allow-draft-change` (`ApplyArgs.allow_draft_change: bool`, `Options.allow_draft_change`, `Default` false) lets the run go on; the issues that exist stay as GitHub has them. A missing journal, an unreadable one and a run without `--journal` skip the check (the journal is a log, never input for what is created). Add the line to `preflight` and extend `preflight_reads_in_the_documented_order`; `T-JOURNAL` is blocked by the task `check --json` for `draft::approval::hashes`.
 - The file is opened for append and created when missing, with its folder. Nothing is rewritten, so a rerun adds a new `start`, the `exists` lines of earlier work and the new `created` lines. A reader takes the last `issue` line of each key. A dry run writes nothing.
-- New file `crates/taskrock/src/apply/journal.rs` (declared as `mod journal;`): `pub(super) struct Journal { file: Option<std::fs::File> }` with `open(path: Option<&Path>) -> Result<Self, Error>`, `start(..)`, `issue(..)`, `stop(..)`. `Options` gets `pub journal: Option<PathBuf>` (update every literal). `apply/create.rs` and `apply/existing.rs` call `issue` at the place of their progress lines; `apply::run` calls `stop` for every end, error ends included. CLI: `#[arg(long, value_name = "FILE")] journal: Option<PathBuf>`.
-- Tests, `crates/taskrock/tests/apply_journal.rs` with `FakeGh`: `a_run_writes_start_issues_and_stop`; `a_budget_stop_is_recorded` (`--max-create 2`: two `created` lines and the stop `budget`); `a_rate_limit_stop_is_recorded`; `a_rerun_appends_and_marks_exists`; `a_dry_run_writes_nothing`; and a binary test `journal_flag_is_listed_in_help`.
+- New file `crates/taskrock/src/apply/journal.rs` (declared as `mod journal;`): `pub(super) struct Journal { file: Option<std::fs::File> }` with `open(path: Option<&Path>) -> Result<Self, Error>`, `start(..)`, `issue(..)`, `stop(..)`. `Options` gets `pub journal: Option<PathBuf>` (`Default` gives `None`; no literal changes since the task T-OPTS). `apply/create.rs` and `apply/existing.rs` call `issue` at the place of their progress lines; `apply::run` calls `stop` for every end, error ends included. CLI: `#[arg(long, value_name = "FILE")] journal: Option<PathBuf>` on `ApplyArgs`, copied by `From<&ApplyArgs> for Options`.
+- Tests, `crates/taskrock/tests/apply_journal.rs` with `FakeGh`: `a_run_writes_start_issues_and_stop`; `the_start_line_carries_the_plan_digest` (equal to `plan.digest` of `check --json` for the same folder); `an_issue_line_carries_its_hash`; `a_changed_existing_issue_needs_allow_draft_change` (a journal of a first run, then `T01` edited: the second run is `Err(Error::Refused)` with `changed T01 T01.md` and no write; with `--allow-draft-change` it goes on and does not touch `T01`); `an_unchanged_resume_needs_no_flag`; `a_budget_stop_is_recorded` (`--max-create 2`: two `created` lines and the stop `budget`); `a_rate_limit_stop_is_recorded`; `a_rerun_appends_and_marks_exists`; `a_dry_run_writes_nothing`; and a binary test `journal_flag_is_listed_in_help`.
 - Docs: `docs/setup.md` (`apply`), `README.md`, `docs/structure.md` (child `journal`), `CHANGELOG.md` heading `## 0.6.0`.
 
 ## Steps
@@ -39,7 +40,7 @@ review_effort = "high"
 
 ## Done when
 
-- [ ] `cargo nextest run -p taskrock --locked -E 'binary(apply_journal)'` exits 0 and its summary line has `6 tests run` and no `failed`
+- [ ] `cargo nextest run -p taskrock --locked -E 'binary(apply_journal)'` exits 0 and its summary line has `10 tests run` and no `failed`
 - [ ] `cargo run --locked --quiet -p taskrock -- apply --help | grep -q -- '--journal'` exits 0
 - [ ] `mise run check` exits 0
 

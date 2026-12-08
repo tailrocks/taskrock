@@ -36,9 +36,9 @@ The skill `taskrock-plan` has the schema-file path of 0.8.0: real files in `_sha
 ## Done when
 
 - [ ] `mise run check` exits 0 and prints `OK`
-- [ ] `for w in taskrock-embed builds lineage 'taskrock-review@github:tailrocks/taskrock#v0.8.0 check' buf; do grep -c -- "$w" plugins/taskrock/skills/taskrock-plan/SKILL.md; done | grep -c '^0$'` prints `0`
+- [ ] `for w in taskrock-embed builds lineage 'taskrock-review@github:tailrocks/taskrock#' buf; do grep -c -- "$w" plugins/taskrock/skills/taskrock-plan/SKILL.md; done | grep -c '^0$'` prints `0`
 - [ ] `cat VERSION` prints `0.8.0`
-- [ ] `grep -c '#v0.7.0' plugins/taskrock/skills/taskrock-plan/SKILL.md` prints `0`
+- [ ] `test "$(grep -oE 'taskrock#[0-9a-f]{40}' plugins/taskrock/skills/taskrock-plan/SKILL.md | sort -u | sed 's/.*#//')" = "$(git ls-remote https://github.com/tailrocks/taskrock 'refs/tags/v0.8.0^{}' | cut -f1)"` exits 0 (the skill pins the commit of the 0.8.0 tag, and only that one)
 
 ## Out of scope
 

@@ -3,7 +3,7 @@ key = "T-REL80"
 title = "Release taskrock 0.8.0"
 type = "Task"
 parent = "E-REL80"
-blocked_by = ["T-TAG70", "T-PV15", "T-WAVE", "T-DEAD", "T-OWNER", "T-PATHS"]
+blocked_by = ["T-TAG70", "T-PV15", "T-PATHS", "T-VERIFY"]
 milestone = "v0.8.0"
 agent = "tailrocks-mechanic"
 runtime = "claude"
@@ -28,7 +28,7 @@ A pull request of `tailrocks/taskrock` against `main` sets the version to `0.8.0
   - `.velnor/rust-metadata.json`: run `mise exec -- velnor-gen --root . generate` after the three edits above. Its diff changes only the `taskrock` version and the digest of the root `Cargo.toml`.
   - `README.md`: the mise example line `tag:v0.7.0` becomes `tag:v0.8.0`.
   - `docs/setup.md`: the third line becomes `This page describes version 0.8.0.`
-  - `CHANGELOG.md`: the heading `## 0.8.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: waves, `taskrock-embed`, `builds`, the Done when deadlock rule, the draft path rule, the owner casing rule, and the schema explorers of the review package (`taskrock-review check`, the system, ER, gRPC, GraphQL and lineage views and the static export). Add it when it is missing and no other bullet
+  - `CHANGELOG.md`: the heading `## 0.8.0` already holds the bullets that the tasks of this release added. Check that it is the first heading and that it has a bullet for each of: `taskrock-embed`, `builds`, the draft path rule, `apply --verify` (optional: closed as not planned when the owner drops it), and the schema explorers of the review package (`taskrock-review check`, the system, ER, gRPC, GraphQL and lineage views and the static export). Add it when it is missing and no other bullet
 - The pull request pushes no tag.
 - The first line of the pull request body is `Version: 0.8.0`. Its last line is `Closes #<number of this issue>`.
 - Commit with `git commit -s -m "chore(release): 0.8.0"`.

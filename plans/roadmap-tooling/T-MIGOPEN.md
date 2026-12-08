@@ -20,8 +20,9 @@ The review app opens the converted ChainArgos draft, the executive view reads, a
 
 ## Decisions already made
 
-- Input: the draft folder of the task `Convert the ChainArgos roadmap into one draft`, as its pull request names it. Run the review app on a copy (`bun packages/taskrock-review/src/cli.ts <copy>`) and never on the planning branch itself.
-- Check three things and write the numbers in the pull request: the snapshot is `ok` and `complete` with more than 900 issues and loads in under 5 seconds; `#/` shows a headline, a problem and the risks that come from `_shared/story.md` and the Initiative sections, and every part page lists its tasks; the decision queue lists every owner task of the draft.
+- Vocabulary (round 3): a `part` is the `Part` of the task `The domain model, one facts module, the names table and the router`: a wave (one for each milestone when the draft has no wave), addressed by its `id` (`w3`, or `m0`) and holding the issues whose approval part it is, containers included. Where this task says `#/part/<key>`, an ask keyed by an Epic or by a root Initiative, or the Epic of a part, read `#/part/<id>`, an ask keyed by the part `id`, and an `Area` (an Epic of a root Initiative). The Epic-level blocks of the executive view are areas.
+- Input: the draft folder of the task `Convert the ChainArgos roadmap into one draft`, as its pull request names it, with its `_shared/configs/ChainArgos.toml` and `_shared/configs/tailrocks.toml` (the copies of the real organization configs). Run the review app on a copy (`bun packages/taskrock-review/src/cli.ts <copy> --config ChainArgos=<copy>/_shared/configs/ChainArgos.toml --config tailrocks=<copy>/_shared/configs/tailrocks.toml`) and never on the planning branch itself. The snapshot must say that both owners were checked with a file (`plan.summary.configs` holds two `sha256:` values), so what the owner reviews is what `apply` will accept.
+- Check three things and write the numbers in the pull request: the snapshot is `ok` and `complete` with more than 900 issues, was checked with both organization configs, and loads in under 5 seconds; `#/` shows a headline, a problem and the risks that come from `_shared/story.md` and the Initiative sections, and every part page lists its tasks; the decision queue lists every owner task of the draft.
 - The pull request changes no file when everything passes: it adds the numbers to `packages/taskrock-review/README.md` under "Tested on a roadmap of this size" and nothing else.
 
 ## Steps
@@ -32,7 +33,7 @@ The review app opens the converted ChainArgos draft, the executive view reads, a
 
 ## Done when
 
-- [ ] `( bun packages/taskrock-review/src/cli.ts <copy of the draft> --port 4192 & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4192/api/snapshot > /dev/null && break; sleep 0.3; done; curl -s http://127.0.0.1:4192/api/snapshot | jq -e '.state.kind == "ok" and (.state.report.issues | length) > 900'; S=$?; kill $P; exit $S )` exits 0
+- [ ] `( bun packages/taskrock-review/src/cli.ts <copy of the draft> --port 4192 --config ChainArgos=<copy of the draft>/_shared/configs/ChainArgos.toml --config tailrocks=<copy of the draft>/_shared/configs/tailrocks.toml & P=$!; for i in $(seq 100); do curl -sf http://127.0.0.1:4192/api/snapshot > /dev/null && break; sleep 0.3; done; curl -s http://127.0.0.1:4192/api/snapshot | jq -e '.state.kind == "ok" and (.state.report.issues | length) > 900 and ([.state.report.plan.summary.configs[].config | startswith("sha256:")] | all)'; S=$?; kill $P; exit $S )` exits 0
 - [ ] `grep -c 'Tested on a roadmap of this size' packages/taskrock-review/README.md` prints `1`
 - [ ] `mise run check` exits 0
 

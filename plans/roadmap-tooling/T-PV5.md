@@ -16,7 +16,7 @@ review_effort = "high"
 +++
 ## Outcome
 
-`taskrock-review check <draft> --json` loads the draft, runs the adapters, and prints the findings of the tools and of the rules `fk-resolves`, `fk-indexed` and `rls-policy`. It exits 0 when no finding is an error and 3 when one is.
+`taskrock-review check <draft> --json` loads the draft, runs the adapters, and prints the findings of the tools and of the rules `fk-resolves`, `fk-indexed` and `rls-policy`. It exits 0 when no finding is an error, 1 when one is, 2 for a wrong argument and 3 for a refusal, the same codes as `taskrock check` (the core reserves 3 for `Refused`); its findings are the findings of `check --json` (`{file, key, rule, severity, message}`) with the optional key `artefact` for the schema object that the finding is about, not a second findings type.
 
 ## Decisions already made
 
@@ -39,7 +39,7 @@ review_effort = "high"
 3. Write `fk.ts` and `rls.ts`.
 4. Add the subcommands to `cli.ts`.
 5. Run the Done when commands.
-6. List in the pull request each mutation and the test it turned red: compare column names only; drop the opt-in of `tenant_column`; exit 0 on an error.
+6. List in the pull request each mutation and the test it turned red: compare column names only; drop the opt-in of `tenant_column`; exit 0 on an error; exit 3 on a finding.
 
 ## Done when
 
@@ -47,6 +47,7 @@ review_effort = "high"
 - [ ] `mise exec -- bun src/cli.ts check fixtures/preview --json | jq -e '.schema == 1 and .ok'` exits 0
 - [ ] `D=$(mktemp -d) && cp -R fixtures/preview "$D/p" && sed -i.bak 's/references tenant(id)/references tenant(nope)/' "$D/p/_shared/sql/identity/V002__session.sql" && mise exec -- bun src/cli.ts check "$D/p" --json | jq -e '[.findings[] | select(.rule == "fk-resolves")] | length == 1'; S=$?; rm -rf "$D"; exit $S` exits 0, and the same `check` without `| jq` exits 3
 - [ ] `bun src/cli.ts check` exits 2
+- [ ] `bun test test/check-cli.test.ts` exits 0 and its summary has no `fail` (it holds `check_exit_codes`: 0 for `fixtures/preview`, 1 for the copy with a finding, 2 for no argument, 3 for a folder that is refused)
 
 ## Out of scope
 

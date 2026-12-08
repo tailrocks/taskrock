@@ -15,7 +15,7 @@ milestone = "v0.8.0"
 ## Decisions already made
 
 - Every rule is a finding with a file, a key, a rule id and a severity, so the existing output and `--json` carry it. No rule is a new command. Each rule is a variant of `Rule` (added by the `check --json` task).
-- This epic is Train C. It ships in 0.8.0: the converter of the ChainArgos roadmap needs only the quality rules and the `Risks` section (epic "Draft quality"), and a roadmap that the converter writes already follows the rest. Its tasks depend on `check --json` and on the one earlier task each really needs (the `_shared` folder, the per-owner configs), so they run in parallel lanes; pull requests that edit the same docs rebase and keep both sides.
+- This epic is Train C. Three of its rules ship in 0.6.0 (waves, the Done when deadlock, owner casing): they police the output of the ChainArgos converter, so they land before it and the converter uses them (`wave` on every milestone). The rest (embeds, `builds`, the draft path rule) ships in 0.8.0: the converter needs the quality rules and the `Risks` section (epic "Draft quality"), and a roadmap that the converter writes already follows the rest. Its tasks depend on `check --json` and on the one earlier task each really needs (the `_shared` folder, the per-owner configs), so they run in parallel lanes; pull requests that edit the same docs rebase and keep both sides.
 - Priority is the order of waves. Blockers are the gates. A blocker that is not real is deleted from the draft, with the reason in the Decisions of the issue; no side file lists relaxed edges.
 
 ## Not yet specified

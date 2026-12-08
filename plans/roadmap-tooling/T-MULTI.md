@@ -16,7 +16,7 @@ review_effort = "high"
 +++
 ## Outcome
 
-A draft that holds the shape of the ChainArgos roadmap (19 plans, one subfolder each, one `plan.toml`, issues of different plans that depend on each other, a milestone for each plan) checks clean, prints as JSON with the right blockers, and checks 1,019 issues within a time limit. The rule for a plan that was written as separate drafts is stated and tested: keys are unique in the whole draft, so a key that two plans share is renamed with the plan id, and the check names both files when it is not.
+A draft that holds the shape of the ChainArgos roadmap (19 plans, one subfolder each, one `plan.toml`, issues of different plans that depend on each other, a milestone for each plan) checks clean, prints as JSON with the right blockers, and checks about a thousand issues within a time limit (a generated draft; the real roadmap is smaller and its numbers come from `check --json`). The rule for a plan that was written as separate drafts is stated and tested: keys are unique in the whole draft, so a key that two plans share is renamed with the plan id, and the check names both files when it is not.
 
 ## Decisions already made
 
@@ -29,7 +29,7 @@ A draft that holds the shape of the ChainArgos roadmap (19 plans, one subfolder 
   - `each_issue_has_its_plans_milestone`: for every issue the `milestone` is `Plan <NN>` with `NN` the number in its folder name.
   - `unprefixed_repeats_name_both_files`: `check fixtures/draft-multiplan-unprefixed` exits 1 and prints `plan-01/A0-1.md: key A0-1 is also used in plan-00/A0-1.md` and the line for `INIT`; the findings have the rule `duplicate-key`.
   - `a_cross_plan_cycle_is_refused`: a copy in a `Scratch` folder where `P00-A0-2` is blocked by `P18-A0-1`: exit 1 with a `link-cycle` finding.
-  - `a_thousand_issues_check_fast`: the test writes a draft of 1,019 issues (19 plans, about 53 issues each, parents and cross-plan blockers) into a `Scratch` folder and runs `check --json` under a limit of 20 seconds wall clock in a debug build. The test also runs `apply --dry-run` on it with `FakeGh` and requires that the dry run makes no more than 60 GitHub calls (listing, not one call per issue).
+  - `a_thousand_issues_check_fast`: the test writes a draft of 19 x 53 = 1,007 issues (19 plans, 53 issues each, parents and cross-plan blockers) into a `Scratch` folder and runs `check --json` under a limit of 20 seconds wall clock in a debug build. The test also runs `apply --dry-run` on it with `FakeGh` and requires that the dry run makes no more than 60 GitHub calls (listing, not one call per issue).
 - Docs: `docs/structure.md`, section "A draft": a paragraph "A roadmap that was written as several drafts": one `plan.toml`, one subfolder for each plan, keys prefixed with the plan id, a cross-plan blocker is an ordinary key, a milestone for each plan or wave; the fixtures paragraph names both fixtures. `CHANGELOG.md`, heading `## 0.6.0`: a bullet.
 
 ## Steps

@@ -4,7 +4,7 @@ title = "`check` refuses an owner spelled in two ways"
 type = "Task"
 parent = "E-RULES"
 blocked_by = ["T-CFGCHK"]
-milestone = "v0.8.0"
+milestone = "v0.6.0"
 agent = "tailrocks-systems-engineer"
 runtime = "claude"
 model = "claude-sonnet-5-5"
@@ -26,7 +26,7 @@ review_effort = "high"
   - with a config spelling: `repo <as written>: write <canonical owner>/<name> as in the config`;
   - otherwise: `repo <as written>: write <canonical owner>/<name> as in <file>` where `<file>` is `plan.toml` or the file of the first issue.
 - Tests, binary, in `crates/taskrock/tests/check_owners.rs`, with drafts in a `Scratch` folder (copy bodies and routing from `fixtures/draft-orgs`, which the `check` config task added): `two_spellings_without_a_config_name_the_first_file` (`T1` is `ChainArgos/atlas`, `T2` is `chainargos/atlas`: `T2.md: repo chainargos/atlas: write ChainArgos/atlas as in T1.md`); `the_config_spelling_wins` (`--config chainargos=<file>` and `T2` is `ChainArgos/atlas`: `T2.md: repo ChainArgos/atlas: write chainargos/atlas as in the config`; the order of the issues does not matter); `one_spelling_passes`; `the_plan_repo_sets_the_spelling` (the plan's `repo` is `tailrocks/holla` and an issue is `Tailrocks/holla`: a finding for the issue).
-- Docs: `docs/structure.md`, `draft` row: the rule and `draft::check::owners::owners`. `CHANGELOG.md`, heading `## 0.8.0`: a bullet.
+- Docs: `docs/structure.md`, `draft` row: the rule and `draft::check::owners::owners`. `CHANGELOG.md`, heading `## 0.6.0` (add it above `## 0.5.3` when missing): a bullet.
 - Findings: every finding of this task is built with a variant of `Rule` (`crates/taskrock/src/draft/check/rule.rs`, added by the task `check --json`) through the helper `at(issue, rule, message)`: `Rule::OwnerSpelling` (`owner-spelling`). Severity error unless the text says warning. The message texts below do not change.
 - Parallel work: other tasks of the initiative run at the same time and edit `draft/check.rs`, `docs/structure.md` and the `CHANGELOG.md` heading. The pull request that merges second rebases and keeps both sides; the layout test must stay green.
 

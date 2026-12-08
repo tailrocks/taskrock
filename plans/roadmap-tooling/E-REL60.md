@@ -12,7 +12,7 @@ milestone = "v0.6.0"
 
 ## Decisions already made
 
-- The release ships the epics "One draft holds a whole roadmap", "`apply` stops cleanly on a limit and resumes safely", "The approval gate: marks, plan identity and the owner allowlist" and "One case-insensitive RepoName type for every repository comparison". It adds no code.
+- The release ships the epics "One draft holds a whole roadmap", "`apply` stops cleanly on a limit and resumes safely", "The approval gate: marks, plan identity and the owner allowlist" and "One case-insensitive RepoName type for every repository comparison", and the three rules of "Large-plan rules" that the ChainArgos converter needs (waves, the Done when deadlock and the owner casing: tasks `Waves as ordered milestones`, `check refuses a Done when that waits on its own issue` and `check refuses an owner spelled in two ways`). It adds no code.
 - Only the owner's login can create a `v*` tag (the ruleset `release-tags`): the owner approves once, an agent session signed in as the owner pushes it.
 - A release joins the trains: it waits only for the tasks it ships.
 
