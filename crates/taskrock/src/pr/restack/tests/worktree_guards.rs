@@ -238,6 +238,28 @@ fn unavailable_submodule_target_commit_is_refused_clearly() {
     );
 }
 
+#[test]
+fn rollback_reset_preserves_assumed_unchanged_edit_with_recursive_submodules_config() {
+    let (_folder, repo, root, base, _target) =
+        submodule_fixture("restack-rollback-submodule", false);
+    fs::write(root.join("ordinary"), "before").expect("ordinary file");
+    assert!(git(&root, &["add", "ordinary"]));
+    assert!(git(&root, &["commit", "-qm", "ordinary change"]));
+    fs::write(root.join("child/tracked"), "hidden local edit").expect("hidden edit");
+    assert!(git(
+        &root.join("child"),
+        &["update-index", "--assume-unchanged", "tracked"]
+    ));
+    assert!(git(&root, &["config", "submodule.recurse", "true"]));
+
+    assert!(super::super::restore_if_clean(&repo, &base));
+
+    assert_eq!(
+        fs::read_to_string(root.join("child/tracked")).expect("submodule file"),
+        "hidden local edit"
+    );
+}
+
 fn submodule_fixture(name: &str, add_collision: bool) -> (Scratch, Repo, PathBuf, String, String) {
     let folder = Scratch::new(name).expect("scratch folder");
     let source = folder.path().join("source");

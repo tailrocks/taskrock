@@ -56,8 +56,11 @@ impl Script {
                 ("log --ignore-submodules=none -z --name-only".into(), ok("")),
                 ("ls-tree -r -z".into(), ok("")),
                 ("ls-tree -r -z".into(), ok("")),
-                ("rebase --no-update-refs --onto".into(), outcome(rebase)),
-                ("rebase --abort".into(), ok("")),
+                (
+                    "-c submodule.recurse=false rebase --no-update-refs --onto".into(),
+                    outcome(rebase),
+                ),
+                ("-c submodule.recurse=false rebase --abort".into(), ok("")),
                 ("rev-parse HEAD".into(), ok("newhead")),
                 ("range-diff".into(), ok(range)),
                 (
@@ -82,7 +85,10 @@ impl Script {
                     "diff --ignore-submodules=none -z --name-only HEAD oldhead".into(),
                     ok("src/lib.rs\0"),
                 ),
-                ("reset --hard oldhead".into(), ok("")),
+                (
+                    "reset --hard --no-recurse-submodules oldhead".into(),
+                    ok(""),
+                ),
                 ("push".into(), ok("")),
             ]),
             calls: RefCell::new(Vec::new()),

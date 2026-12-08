@@ -30,7 +30,9 @@ fn reserved_windows_names_refuse_before_rebase() {
         assert!(calls.iter().any(|call| call
             == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"));
         assert!(
-            !calls.iter().any(|call| call.starts_with("rebase ")),
+            !calls
+                .iter()
+                .any(|call| call.starts_with("-c submodule.recurse=false rebase ")),
             "{name}"
         );
     }
@@ -55,7 +57,7 @@ fn similar_non_reserved_windows_names_are_accepted() {
             git.calls
                 .borrow()
                 .iter()
-                .any(|call| call.starts_with("rebase ")),
+                .any(|call| call.starts_with("-c submodule.recurse=false rebase ")),
             "{name}"
         );
     }

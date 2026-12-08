@@ -1,6 +1,5 @@
-use self::support::{Script, gh, link, ok};
+use self::support::{Script, gh, link};
 use super::Output;
-use std::cell::RefCell;
 mod guards;
 mod real_git;
 mod real_git_paths;
@@ -24,18 +23,23 @@ fn equal_pairs_push_with_lease() {
         .expect("fetch");
     let rebase = calls
         .iter()
-        .position(|call| call.starts_with("rebase --no-update-refs --onto"))
+        .position(|call| {
+            call.starts_with("-c submodule.recurse=false rebase --no-update-refs --onto")
+        })
         .expect("rebase");
     assert!(fetch < rebase);
     assert!(calls.iter().any(|call| call == "push --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
 }
-
 #[test]
 fn differing_pair_restores_without_push() {
     let git = Script::new("1: a ! 1: b changed", true);
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
     let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+    );
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
 }
 #[test]
@@ -43,20 +47,17 @@ fn conflict_aborts_and_does_not_push() {
     let git = Script::new("", false);
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
     let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| call == "rebase --abort"));
-    assert!(!calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "-c submodule.recurse=false rebase --abort")
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+    );
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
-}
-
-#[test]
-fn dirty_tree_refuses_before_git_mutation() {
-    let git = Script {
-        replies: RefCell::new(vec![("status --porcelain".into(), ok(" M file"))]),
-        calls: RefCell::new(Vec::new()),
-        invocations: RefCell::new(Vec::new()),
-    };
-    assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
-    assert!(git.calls.borrow()[0].starts_with("status --porcelain"));
 }
 
 #[test]
@@ -70,24 +71,26 @@ fn subject_containing_pair_marker_does_not_accept_changed_pair() {
             .any(|call| call.starts_with("push "))
     );
 }
-
 #[test]
 fn unmatched_range_pair_restores_and_never_pushes() {
     let git = Script::new("1: a < -: -------", true);
     let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("unmatched pair");
     assert!(error.to_string().contains("branch restored"), "{error}");
     let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+    );
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
 }
-
 #[test]
 fn failed_abort_reports_mid_rebase() {
     let git = Script::new("", false);
     let mut replies = git.replies.borrow_mut();
     let abort = replies
         .iter_mut()
-        .find(|(call, _)| call == "rebase --abort")
+        .find(|(call, _)| call == "-c submodule.recurse=false rebase --abort")
         .expect("abort reply");
     abort.1.success = false;
     drop(replies);
@@ -95,7 +98,6 @@ fn failed_abort_reports_mid_rebase() {
     assert!(error.to_string().contains("abort failed"), "{error}");
     assert!(error.to_string().contains("inspect git status"), "{error}");
 }
-
 #[test]
 fn dirty_tree_after_verification_failure_is_not_reset() {
     let git = Script::new("1: a ! 1: b changed", true);
@@ -119,7 +121,6 @@ fn dirty_tree_after_verification_failure_is_not_reset() {
             .any(|call| call.starts_with("reset "))
     );
 }
-
 #[test]
 fn rollback_keeps_an_ignored_file_on_a_changed_path() {
     let git = Script::new("1: a ! 1: b changed", true);

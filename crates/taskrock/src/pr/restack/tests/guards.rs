@@ -214,7 +214,11 @@ fn filter_free_patch_mismatch_restores_without_push() {
         super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("patch mismatch");
     assert!(error.to_string().contains("branch restored"), "{error}");
     let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+    );
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
 }
 
@@ -250,11 +254,9 @@ fn rebase_and_range_diff_ignore_user_ref_and_color_settings() {
     let git = Script::new("1: a = 1: b same", true);
     super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack");
     let calls = git.calls.borrow();
-    assert!(
-        calls
-            .iter()
-            .any(|call| call.starts_with("rebase --no-update-refs --onto "))
-    );
+    assert!(calls.iter().any(|call| {
+        call.starts_with("-c submodule.recurse=false rebase --no-update-refs --onto ")
+    }));
     assert!(
         calls
             .iter()
@@ -310,10 +312,14 @@ fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
     let calls = git.calls.borrow();
     let rebase = calls
         .iter()
-        .position(|call| call.starts_with("rebase "))
+        .position(|call| call.starts_with("-c submodule.recurse=false rebase "))
         .expect("rebase");
     assert!(!calls[rebase..].iter().any(|call| call.starts_with("log ")));
-    assert!(calls.iter().any(|call| call == "reset --hard oldhead"));
+    assert!(
+        calls
+            .iter()
+            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+    );
     assert!(!calls.iter().any(|call| call.starts_with("push ")));
 }
 
