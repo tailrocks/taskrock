@@ -117,6 +117,7 @@ impl Git for RealGit {
 
 mod collision;
 mod paths;
+mod submodule_ranges;
 use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
 use paths::changed_paths;
 
@@ -222,7 +223,14 @@ fn verify_and_push(
     }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
-    let pushed = git.run(&["push", "--no-follow-tags", &lease, "origin", &refspec]);
+    let pushed = git.run(&[
+        "push",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        &lease,
+        "origin",
+        &refspec,
+    ]);
     if !successful(&pushed) {
         let restored = restore_if_clean(git, old);
         return Err(Error::Refused(if restored {

@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::Error;
 
@@ -112,9 +112,16 @@ pub(super) fn refuse_hidden_submodule_edits(
     path: &OsString,
     name: &str,
 ) -> Result<(), Error> {
-    let marked = submodule_bytes(git, path, &["ls-files", "-v", "-z"])?;
     let root = required_root(git)?.join(path);
-    let submodule = super::RootGit { git, root };
+    refuse_hidden_submodule_tree(git, &root, name)
+}
+
+fn refuse_hidden_submodule_tree(git: &dyn Git, root: &Path, name: &str) -> Result<(), Error> {
+    let submodule = super::RootGit {
+        git,
+        root: root.to_path_buf(),
+    };
+    let marked = command_bytes(&submodule, &["ls-files", "-v", "-z"])?;
     for entry in marked.split(|byte| *byte == 0) {
         let skip_worktree = entry.starts_with(b"S ");
         if !(entry.starts_with(b"h ") || entry.starts_with(b"s ") || skip_worktree) {
@@ -127,20 +134,23 @@ pub(super) fn refuse_hidden_submodule_edits(
             )));
         }
     }
-    Ok(())
-}
-
-fn submodule_bytes(git: &dyn Git, path: &OsString, args: &[&str]) -> Result<Vec<u8>, Error> {
-    let mut command = vec![OsString::from("-C"), path.clone()];
-    command.extend(args.iter().map(OsString::from));
-    let (success, bytes) = git.run_os_bytes(&command).map_err(Error::Refused)?;
-    if success {
-        Ok(bytes)
-    } else {
-        Err(Error::Refused(
-            "cannot inspect hidden submodule edits".to_owned(),
-        ))
+    let entries = command_bytes(&submodule, &["ls-files", "--stage", "-z"])?;
+    for entry in entries.split(|byte| *byte == 0) {
+        let Some(separator) = entry.iter().position(|byte| *byte == b'\t') else {
+            continue;
+        };
+        let (header, path) = (&entry[..separator], &entry[separator + 1..]);
+        if !header.starts_with(b"160000 ") {
+            continue;
+        }
+        let nested = root.join(path_from_bytes(path));
+        if !nested.join(".git").exists() {
+            continue;
+        }
+        let child_name = format!("{name}/{}", String::from_utf8_lossy(path));
+        refuse_hidden_submodule_tree(git, &nested, &child_name)?;
     }
+    Ok(())
 }
 
 fn local_path_differs(

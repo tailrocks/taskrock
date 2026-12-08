@@ -105,10 +105,13 @@ There are three kinds of tests.
   - `src/pr/status/workflow/tests/cases.rs`
   - `src/pr/status/workflow/tests/boundary.rs`
   - `src/pr/restack/tests/guards.rs`
+  - `src/pr/restack/tests/nested_submodules.rs`
+  - `src/pr/restack/tests/push_flags.rs`
   - `src/pr/restack/tests/real_git.rs`
   - `src/pr/restack/tests/refs.rs`
   - `src/pr/restack/tests/state.rs`
   - `src/pr/restack/tests/support.rs`
+  - `src/pr/restack/tests/transient_submodule.rs`
   - `src/pr/restack/tests/real_git_paths.rs`
   - `src/pr/restack/tests/review.rs`
   - `src/pr/restack/tests/windows_components.rs`

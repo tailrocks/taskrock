@@ -59,6 +59,7 @@ pub(super) fn refuse_changed_submodule_edits(
         let Some((_, old_commit)) = old_gitlinks.iter().find(|(gitlink, _)| gitlink == path) else {
             continue;
         };
+        super::submodule_ranges::refuse_type_changes(git, parent, old, new, path)?;
         refuse_submodule_changes(git, path, old_commit, new)?;
     }
     Ok(())

@@ -1,12 +1,15 @@
 use self::support::{Script, gh, is_command, link};
 use super::Output;
 mod guards;
+mod nested_submodules;
+mod push_flags;
 mod real_git;
 mod real_git_paths;
 mod refs;
 mod review;
 mod state;
 mod support;
+mod transient_submodule;
 mod windows_components;
 mod worktree_guards;
 #[test]
@@ -28,7 +31,7 @@ fn equal_pairs_push_with_lease() {
         })
         .expect("rebase");
     assert!(fetch < rebase);
-    assert!(calls.iter().any(|call| call == "push --no-follow-tags --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
+    assert!(calls.iter().any(|call| call == "push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
 }
 #[test]
 fn differing_pair_restores_without_push() {
