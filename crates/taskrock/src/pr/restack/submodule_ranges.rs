@@ -50,14 +50,44 @@ fn raw_has_non_gitlink_change(raw: &[u8], path: &[u8]) -> bool {
         })
 }
 
-fn raw_modes_are_not_gitlinks(entry: &[u8]) -> bool {
+pub(super) fn raw_modes_are_not_gitlinks(entry: &[u8]) -> bool {
     let Some(header) = entry.strip_prefix(b":") else {
+        return true;
+    };
+    let fields: Vec<_> = header
+        .split(u8::is_ascii_whitespace)
+        .filter(|field| !field.is_empty())
+        .collect();
+    if fields.len() != 5
+        || !valid_mode(fields[0])
+        || !valid_mode(fields[1])
+        || !valid_oid(fields[2])
+        || !valid_oid(fields[3])
+        || fields[2].len() != fields[3].len()
+        || !valid_status(fields[4])
+    {
+        return true;
+    }
+    [fields[0], fields[1]].iter().any(|mode| *mode != b"160000")
+}
+
+fn valid_mode(mode: &[u8]) -> bool {
+    mode.len() == 6 && mode.iter().all(|byte| (b'0'..=b'7').contains(byte))
+}
+
+fn valid_oid(oid: &[u8]) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.iter().all(u8::is_ascii_hexdigit)
+}
+
+fn valid_status(status: &[u8]) -> bool {
+    let Some(kind) = status.first() else {
         return false;
     };
-    let Some(separator) = header.iter().position(|byte| *byte == b' ') else {
-        return false;
-    };
-    let mut modes = header[..separator].split(|byte| *byte == b' ');
-    modes.next().is_some_and(|mode| mode != b"160000")
-        || modes.next().is_some_and(|mode| mode != b"160000")
+    if status.len() == 1 {
+        return matches!(
+            *kind,
+            b'A' | b'C' | b'D' | b'M' | b'R' | b'T' | b'U' | b'X' | b'B'
+        );
+    }
+    matches!(*kind, b'C' | b'R') && status.len() == 4 && status[1..].iter().all(u8::is_ascii_digit)
 }

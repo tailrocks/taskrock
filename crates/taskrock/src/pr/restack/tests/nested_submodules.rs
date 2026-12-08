@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{ffi::OsString, fs, path::Path};
 
 use crate::scratch::Scratch;
 
@@ -49,7 +49,6 @@ fn hidden_edit_in_nested_submodule_refuses_replacement() {
     fs::write(root.join("child"), "replacement").expect("replacement file");
     assert!(git(&root, &["add", "child"]));
     assert!(git(&root, &["commit", "-qm", "replace child"]));
-    let target = rev(&repo, "HEAD");
     assert!(git(&root, &["checkout", "-q", "--detach", &base]));
     assert!(
         isolated()
@@ -72,9 +71,12 @@ fn hidden_edit_in_nested_submodule_refuses_replacement() {
         &["update-index", "--assume-unchanged", "secret"]
     ));
 
-    let error =
-        super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
-            .expect_err("nested hidden edit must be refused");
+    let error = super::super::paths::refuse_hidden_submodule_edits(
+        &repo,
+        &OsString::from("child"),
+        "child",
+    )
+    .expect_err("nested hidden edit must be refused");
     assert!(
         error.to_string().contains("hidden tracked changes"),
         "{error}"

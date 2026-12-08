@@ -3,6 +3,7 @@ use super::Output;
 mod guards;
 mod nested_submodules;
 mod push_flags;
+mod raw_modes;
 mod real_git;
 mod real_git_paths;
 mod refs;

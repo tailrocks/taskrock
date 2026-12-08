@@ -107,6 +107,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/guards.rs`
   - `src/pr/restack/tests/nested_submodules.rs`
   - `src/pr/restack/tests/push_flags.rs`
+  - `src/pr/restack/tests/raw_modes.rs`
   - `src/pr/restack/tests/real_git.rs`
   - `src/pr/restack/tests/refs.rs`
   - `src/pr/restack/tests/state.rs`
