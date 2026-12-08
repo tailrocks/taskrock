@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use crate::gh::FakeGh;
 
-use super::support::{Script, gh, link, ok, root};
+use super::support::{Script, gh, is_command, link, ok, root};
 
 fn bare(replies: Vec<(&str, super::Output)>) -> Script {
     let mut all = vec![
@@ -41,10 +41,24 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
 fn mutated(git: &Script) -> bool {
     let calls = git.calls.borrow();
     calls.iter().any(|call| {
-        ["fetch ", "rebase ", "push ", "reset "]
+        ["fetch", "rebase", "push", "reset"]
             .iter()
-            .any(|verb| call.starts_with(verb))
+            .any(|verb| is_command(call, verb))
     })
+}
+
+#[test]
+fn command_detection_skips_leading_git_config_options() {
+    for call in [
+        "rebase --onto target base",
+        "-c submodule.recurse=false rebase --onto target base",
+    ] {
+        assert!(is_command(call, "rebase"), "{call}");
+    }
+    assert!(!is_command(
+        "-c submodule.recurse=false reset --hard oldhead",
+        "rebase"
+    ));
 }
 
 #[test]
@@ -141,8 +155,8 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
             .iter()
             .any(|call| call == "fetch origin +refs/heads/main:refs/remotes/origin/main")
     );
-    assert!(!calls.iter().any(|call| call.starts_with("rebase ")));
-    assert!(!calls.iter().any(|call| call.starts_with("reset ")));
+    assert!(!calls.iter().any(|call| is_command(call, "rebase")));
+    assert!(!calls.iter().any(|call| is_command(call, "reset")));
 }
 
 #[test]
@@ -169,7 +183,7 @@ fn ignored_file_prefix_of_changed_path_refuses_before_rebase() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("rebase "))
+            .any(|call| is_command(call, "rebase"))
     );
 }
 
@@ -195,7 +209,7 @@ fn ignored_intermediate_commit_path_refuses_before_rebase() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("rebase "))
+            .any(|call| is_command(call, "rebase"))
     );
 }
 
@@ -219,7 +233,7 @@ fn filter_free_patch_mismatch_restores_without_push() {
             .iter()
             .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
     );
-    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+    assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
 
 #[test]
@@ -293,7 +307,7 @@ fn ignored_directory_collides_with_a_changed_file_of_its_name() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("rebase "))
+            .any(|call| is_command(call, "rebase"))
     );
 }
 #[test]
@@ -314,13 +328,13 @@ fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
         .iter()
         .position(|call| call.starts_with("-c submodule.recurse=false rebase "))
         .expect("rebase");
-    assert!(!calls[rebase..].iter().any(|call| call.starts_with("log ")));
+    assert!(!calls[rebase..].iter().any(|call| is_command(call, "log")));
     assert!(
         calls
             .iter()
             .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
     );
-    assert!(!calls.iter().any(|call| call.starts_with("push ")));
+    assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
 
 #[test]
@@ -342,6 +356,6 @@ fn distinct_non_utf8_paths_stay_distinct_in_patch_verification() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("push "))
+            .any(|call| is_command(call, "push"))
     );
 }

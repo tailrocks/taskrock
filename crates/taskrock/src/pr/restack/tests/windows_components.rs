@@ -1,4 +1,4 @@
-use super::support::{Script, gh, link};
+use super::support::{Script, gh, is_command, link};
 
 #[test]
 fn reserved_windows_names_refuse_before_rebase() {
@@ -30,9 +30,7 @@ fn reserved_windows_names_refuse_before_rebase() {
         assert!(calls.iter().any(|call| call
             == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"));
         assert!(
-            !calls
-                .iter()
-                .any(|call| call.starts_with("-c submodule.recurse=false rebase ")),
+            !calls.iter().any(|call| is_command(call, "rebase")),
             "{name}"
         );
     }
@@ -57,7 +55,7 @@ fn similar_non_reserved_windows_names_are_accepted() {
             git.calls
                 .borrow()
                 .iter()
-                .any(|call| call.starts_with("-c submodule.recurse=false rebase ")),
+                .any(|call| is_command(call, "rebase")),
             "{name}"
         );
     }

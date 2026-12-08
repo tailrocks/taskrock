@@ -10,6 +10,17 @@ pub(super) struct Script {
     pub(super) invocations: RefCell<Vec<String>>,
 }
 
+pub(super) fn is_command(call: &str, command: &str) -> bool {
+    let mut args = call.split_whitespace().peekable();
+    while args.peek() == Some(&"-c") {
+        args.next();
+        if args.next().is_none() {
+            return false;
+        }
+    }
+    args.next() == Some(command)
+}
+
 #[cfg(windows)]
 pub(super) fn root() -> &'static str {
     "C:\\repo"

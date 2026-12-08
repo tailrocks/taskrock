@@ -2,7 +2,7 @@ use std::fs;
 
 use crate::scratch::Scratch;
 
-use super::support::{Script, gh, link, root};
+use super::support::{Script, gh, is_command, link, root};
 
 #[test]
 fn root_level_ignored_entry_from_subdirectory_refuses_before_rebase() {
@@ -42,7 +42,7 @@ fn root_level_ignored_entry_from_subdirectory_refuses_before_rebase() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("rebase "))
+            .any(|call| is_command(call, "rebase"))
     );
 }
 #[test]
@@ -126,7 +126,7 @@ fn unsafe_changed_path_components_are_refused_before_rebase() {
             !git.calls
                 .borrow()
                 .iter()
-                .any(|call| call.starts_with("rebase "))
+                .any(|call| is_command(call, "rebase"))
         );
     }
 }

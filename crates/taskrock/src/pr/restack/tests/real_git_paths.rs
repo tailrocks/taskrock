@@ -6,7 +6,7 @@ use crate::{gh::FakeGh, scratch::Scratch};
 
 use super::super::{Git, Output};
 use super::real_git::{Repo, isolated};
-use super::support::link;
+use super::support::{is_command, link};
 
 #[test]
 fn non_utf8_changed_path_that_exists_as_local_file_is_refused_by_metadata() {
@@ -97,7 +97,7 @@ fn tracked_symlink_parent_refuses_before_rebase() {
         !git.calls
             .borrow()
             .iter()
-            .any(|call| call.starts_with("rebase "))
+            .any(|call| is_command(call, "rebase"))
     );
 }
 
