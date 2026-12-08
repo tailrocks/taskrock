@@ -114,6 +114,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/state.rs`
   - `src/pr/restack/tests/support.rs`
   - `src/pr/restack/tests/transient_submodule.rs`
+  - `src/pr/restack/tests/merge_type_change.rs`
   - `src/pr/restack/tests/real_git_paths.rs`
   - `src/pr/restack/tests/review.rs`
   - `src/pr/restack/tests/windows_components.rs`

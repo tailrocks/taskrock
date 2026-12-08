@@ -2,6 +2,7 @@ use self::support::{Script, gh, is_command, link};
 use super::Output;
 mod directory_renames;
 mod guards;
+mod merge_type_change;
 mod nested_submodules;
 mod push_flags;
 mod raw_modes;

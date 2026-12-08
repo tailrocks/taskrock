@@ -61,7 +61,7 @@ fn replace_without_restore_refuses_and_preserves_ignored_file() {
     );
 }
 
-fn initialized_submodule() -> (Scratch, std::path::PathBuf, Repo, String) {
+pub(super) fn initialized_submodule() -> (Scratch, std::path::PathBuf, Repo, String) {
     let folder = Scratch::new("restack-transient-submodule").expect("scratch folder");
     let source = folder.path().join("source");
     fs::create_dir(&source).expect("submodule source");

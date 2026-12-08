@@ -23,6 +23,7 @@ pub(super) fn refuse_type_changes(
                     "diff-tree",
                     "--no-commit-id",
                     "-r",
+                    "-m",
                     "--no-renames",
                     "--raw",
                     "-z",
