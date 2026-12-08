@@ -150,6 +150,71 @@ fn assume_unchanged_clean_crlf_file_on_replayed_path_is_allowed() {
         .expect("clean filtered file must not be refused");
 }
 
+#[cfg(unix)]
+#[test]
+fn assume_unchanged_mode_edit_is_refused_before_mutation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (folder, repo) = repository("restack-review-hidden-mode");
+    let path = folder.path();
+    fs::write(path.join("replayed"), "base\n").expect("replayed file");
+    fs::write(path.join("unrelated"), "stable\n").expect("unrelated file");
+    git(path, &["add", "replayed", "unrelated"]);
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    fs::write(path.join("replayed"), "target\n").expect("target file");
+    commit(path, "target");
+    let target = rev(&repo);
+    fs::set_permissions(path.join("unrelated"), fs::Permissions::from_mode(0o755))
+        .expect("chmod unrelated file");
+    git(path, &["update-index", "--assume-unchanged", "unrelated"]);
+
+    let error = super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
+        .expect_err("hidden mode edit must be refused");
+    assert!(error.to_string().contains("unrelated"), "{error}");
+    assert_eq!(rev(&repo), target);
+    assert_eq!(
+        fs::metadata(path.join("unrelated"))
+            .expect("local file")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o755
+    );
+}
+
+#[test]
+fn sparse_checkout_absent_skip_worktree_path_is_allowed() {
+    let (folder, repo) = repository("restack-review-sparse-absent");
+    let path = folder.path();
+    fs::create_dir_all(path.join("inside")).expect("inside directory");
+    fs::create_dir_all(path.join("outside")).expect("outside directory");
+    fs::write(path.join("inside/file"), "base\n").expect("inside file");
+    fs::write(path.join("outside/file"), "base\n").expect("outside file");
+    git(path, &["add", "inside/file", "outside/file"]);
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    fs::write(path.join("outside/file"), "target\n").expect("target outside file");
+    commit(path, "target");
+    let target = rev(&repo);
+    git(path, &["checkout", "-q", &base]);
+    git(path, &["sparse-checkout", "init", "--cone"]);
+    git(path, &["sparse-checkout", "set", "inside"]);
+    assert!(!path.join("outside/file").exists());
+    let status = repo.run(&["status", "--porcelain"]).expect("status");
+    assert!(status.success, "git status failed: {}", status.text);
+    assert!(
+        status.text.is_empty(),
+        "unexpected dirty status: {}",
+        status.text
+    );
+
+    super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
+        .expect("absent skip-worktree file is clean");
+}
+
 #[test]
 fn patch_verification_includes_gitlinks_ignored_by_gitmodules() {
     let (folder, repo) = repository("restack-review-submodule");

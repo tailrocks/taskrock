@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -83,13 +84,20 @@ pub(super) fn refuse_hidden_tracked_edits(
     )?;
     let marked = command_bytes(git, &["ls-files", "-v", "-z"])?;
     let marked = marked.split(|byte| *byte == 0).filter_map(|entry| {
-        entry
-            .strip_prefix(b"h ")
-            .or_else(|| entry.strip_prefix(b"S "))
-            .or_else(|| entry.strip_prefix(b"s "))
+        let (skip_worktree, path) = if let Some(path) = entry.strip_prefix(b"S ") {
+            (true, path)
+        } else {
+            (
+                false,
+                entry
+                    .strip_prefix(b"h ")
+                    .or_else(|| entry.strip_prefix(b"s "))?,
+            )
+        };
+        Some((skip_worktree, path))
     });
-    for path in marked {
-        if local_path_differs(git, old, path)? {
+    for (skip_worktree, path) in marked {
+        if local_path_differs(git, old, path, skip_worktree)? {
             let name = String::from_utf8_lossy(path);
             return Err(Error::Refused(format!(
                 "tracked path {name} has hidden local changes"
@@ -99,7 +107,12 @@ pub(super) fn refuse_hidden_tracked_edits(
     Ok(())
 }
 
-fn local_path_differs(git: &dyn Git, old: &str, path: &[u8]) -> Result<bool, Error> {
+fn local_path_differs(
+    git: &dyn Git,
+    old: &str,
+    path: &[u8],
+    skip_worktree: bool,
+) -> Result<bool, Error> {
     #[cfg(unix)]
     let path = OsString::from_vec(path.to_vec());
     #[cfg(not(unix))]
@@ -112,7 +125,7 @@ fn local_path_differs(git: &dyn Git, old: &str, path: &[u8]) -> Result<bool, Err
         ])
         .map_err(Error::Refused)?;
     if !success {
-        return Ok(true);
+        return Ok(!skip_worktree);
     }
     let hash = String::from_utf8_lossy(&hash).trim().to_owned();
     let (success, tree) = git
@@ -121,7 +134,7 @@ fn local_path_differs(git: &dyn Git, old: &str, path: &[u8]) -> Result<bool, Err
             OsString::from("-z"),
             OsString::from(old),
             OsString::from("--"),
-            path,
+            path.clone(),
         ])
         .map_err(Error::Refused)?;
     if !success {
@@ -133,7 +146,50 @@ fn local_path_differs(git: &dyn Git, old: &str, path: &[u8]) -> Result<bool, Err
     let Some(expected) = header.split(|byte| *byte == b' ').nth(2) else {
         return Ok(true);
     };
-    Ok(expected != hash.as_bytes())
+    if expected != hash.as_bytes() {
+        return Ok(true);
+    }
+    local_mode_differs(git, &path, header)
+}
+
+fn local_mode_differs(
+    git: &dyn Git,
+    path: &std::ffi::OsStr,
+    tree_header: &[u8],
+) -> Result<bool, Error> {
+    let (success, configured) = git
+        .run_bytes(&["config", "--bool", "--get", "core.fileMode"])
+        .map_err(Error::Refused)?;
+    if success && configured.trim_ascii() == b"false" {
+        return Ok(false);
+    }
+    let root = required_root(git)?;
+    let Ok(metadata) = fs::symlink_metadata(root.join(path)) else {
+        return Ok(true);
+    };
+    let tree_mode = tree_header
+        .split(|byte| *byte == b' ')
+        .next()
+        .unwrap_or_default();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let worktree_mode = if metadata.file_type().is_symlink() {
+            b"120000".as_slice()
+        } else if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+            b"100755".as_slice()
+        } else if metadata.is_file() {
+            b"100644".as_slice()
+        } else {
+            return Ok(true);
+        };
+        Ok(tree_mode != worktree_mode)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        Ok(false)
+    }
 }
 
 pub(super) fn command_bytes(git: &dyn Git, args: &[&str]) -> Result<Vec<u8>, Error> {
