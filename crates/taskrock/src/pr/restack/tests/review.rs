@@ -184,6 +184,31 @@ fn assume_unchanged_mode_edit_is_refused_before_mutation() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn assume_unchanged_symlink_compares_link_text() {
+    use std::os::unix::fs::symlink;
+
+    let (folder, repo) = repository("restack-review-hidden-symlink");
+    let path = folder.path();
+    fs::write(path.join("original"), "original").expect("referent");
+    symlink("original", path.join("link")).expect("symlink");
+    git(path, &["add", "original", "link"]);
+    commit(path, "base");
+    let base = rev(&repo);
+    git(path, &["checkout", "-qb", "target"]);
+    fs::write(path.join("other"), "original").expect("matching referent content");
+    git(path, &["add", "other"]);
+    commit(path, "target");
+    let target = rev(&repo);
+    fs::remove_file(path.join("link")).expect("remove old symlink");
+    symlink("other", path.join("link")).expect("changed link");
+    git(path, &["update-index", "--assume-unchanged", "link"]);
+    let error = super::super::paths::refuse_hidden_tracked_edits(&repo, &base, &target)
+        .expect_err("changed symlink target must be detected");
+    assert!(error.to_string().contains("link"), "{error}");
+}
+
 #[test]
 fn sparse_checkout_absent_skip_worktree_path_is_allowed() {
     let (folder, repo) = repository("restack-review-sparse-absent");

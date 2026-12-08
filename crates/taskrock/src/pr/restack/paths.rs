@@ -107,6 +107,61 @@ pub(super) fn refuse_hidden_tracked_edits(
     Ok(())
 }
 
+pub(super) fn refuse_hidden_submodule_edits(
+    git: &dyn Git,
+    path: &OsString,
+    name: &str,
+) -> Result<(), Error> {
+    let marked = submodule_bytes(git, path, &["ls-files", "-v", "-z"])?;
+    for entry in marked.split(|byte| *byte == 0) {
+        if !(entry.starts_with(b"h ") || entry.starts_with(b"s ") || entry.starts_with(b"S ")) {
+            continue;
+        }
+        let Some(file) = entry.get(2..) else { continue };
+        let hash = submodule_bytes_os(git, path, &["hash-object", "--"], file)?;
+        let index = submodule_bytes_os(git, path, &["ls-files", "-s", "-z", "--"], file)?;
+        let expected = index.split(|byte| *byte == b' ').nth(1).unwrap_or_default();
+        if hash.trim_ascii() != expected {
+            return Err(Error::Refused(format!(
+                "submodule {name} has hidden tracked changes"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn submodule_bytes(git: &dyn Git, path: &OsString, args: &[&str]) -> Result<Vec<u8>, Error> {
+    let mut command = vec![OsString::from("-C"), path.clone()];
+    command.extend(args.iter().map(OsString::from));
+    let (success, bytes) = git.run_os_bytes(&command).map_err(Error::Refused)?;
+    if success {
+        Ok(bytes)
+    } else {
+        Err(Error::Refused(
+            "cannot inspect hidden submodule edits".to_owned(),
+        ))
+    }
+}
+
+fn submodule_bytes_os(
+    git: &dyn Git,
+    path: &OsString,
+    args: &[&str],
+    file: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let mut command = vec![OsString::from("-C"), path.clone()];
+    command.extend(args.iter().map(OsString::from));
+    command.push(path_from_bytes(file).into_os_string());
+    let (success, bytes) = git.run_os_bytes(&command).map_err(Error::Refused)?;
+    if success {
+        Ok(bytes)
+    } else {
+        Err(Error::Refused(
+            "cannot inspect hidden submodule edits".to_owned(),
+        ))
+    }
+}
+
 fn local_path_differs(
     git: &dyn Git,
     old: &str,
@@ -146,6 +201,26 @@ fn local_path_differs(
     let Some(expected) = header.split(|byte| *byte == b' ').nth(2) else {
         return Ok(true);
     };
+    let root = required_root(git)?;
+    if fs::symlink_metadata(root.join(&path))
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        let Ok(target) = fs::read_link(root.join(&path)) else {
+            return Ok(true);
+        };
+        #[cfg(unix)]
+        let target = target.into_os_string().into_vec();
+        #[cfg(not(unix))]
+        let target = target.to_string_lossy().as_bytes().to_vec();
+        let object = String::from_utf8_lossy(expected);
+        let (success, blob) = git
+            .run_bytes(&["cat-file", "blob", &object])
+            .map_err(Error::Refused)?;
+        if !success || blob != target {
+            return Ok(true);
+        }
+        return local_mode_differs(git, &path, header);
+    }
     if expected != hash.as_bytes() {
         return Ok(true);
     }

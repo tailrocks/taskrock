@@ -222,7 +222,7 @@ fn verify_and_push(
     }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
-    let pushed = git.run(&["push", &lease, "origin", &refspec]);
+    let pushed = git.run(&["push", "--no-follow-tags", &lease, "origin", &refspec]);
     if !successful(&pushed) {
         let restored = restore_if_clean(git, old);
         return Err(Error::Refused(if restored {

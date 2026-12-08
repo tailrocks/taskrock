@@ -28,7 +28,7 @@ fn equal_pairs_push_with_lease() {
         })
         .expect("rebase");
     assert!(fetch < rebase);
-    assert!(calls.iter().any(|call| call == "push --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
+    assert!(calls.iter().any(|call| call == "push --no-follow-tags --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
 }
 #[test]
 fn differing_pair_restores_without_push() {

@@ -87,6 +87,7 @@ fn refuse_submodule_changes(
     if !success {
         return Err(Error::Refused(format!("cannot check submodule {name}")));
     }
+    super::paths::refuse_hidden_submodule_edits(git, &path_arg, &name)?;
     let (ignored, dirty) = partition_status(&status);
     if dirty {
         return Err(Error::Refused(format!(
@@ -361,12 +362,11 @@ fn metadata_collision(root: &Path, path: &[u8], tracked: &[&[u8]]) -> bool {
         }
         prefix.extend_from_slice(component);
         let tracked_path = tracked.contains(&prefix.as_slice())
-            || (index + 1 < components.len()
-                && tracked.iter().any(|entry| {
-                    entry
-                        .strip_prefix(prefix.as_slice())
-                        .is_some_and(|tail| tail.starts_with(b"/"))
-                }));
+            || tracked.iter().any(|entry| {
+                entry
+                    .strip_prefix(prefix.as_slice())
+                    .is_some_and(|tail| tail.starts_with(b"/"))
+            });
         full_path.push(path_os(component));
         if std::fs::symlink_metadata(&full_path).is_ok_and(|metadata| {
             (index + 1 < components.len() && metadata.file_type().is_symlink()) || !tracked_path

@@ -152,6 +152,20 @@ fn distinct_non_ascii_names_are_allowed_with_precompose_enabled() {
 }
 
 #[test]
+fn tracked_directory_replaced_by_file_is_not_an_ignored_collision() {
+    let folder = Scratch::new("restack-tracked-directory").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    fs::create_dir_all(path.join("dir")).expect("tracked directory");
+    fs::write(path.join("dir/file"), "tracked").expect("tracked child");
+    assert!(git(&path, &["add", "dir/file"]));
+    assert!(git(&path, &["commit", "-qm", "base"]));
+    super::super::refuse_ignored_collisions(&repo, &path, b"dir\0")
+        .expect("tracked descendants represent the directory");
+}
+
+#[test]
 fn changed_submodule_with_a_dirty_tracked_file_is_refused() {
     let (_folder, repo, root, base, target) = submodule_fixture("restack-dirty-submodule", false);
     fs::write(root.join("child/tracked"), "local edit").expect("dirty tracked file");
@@ -160,6 +174,23 @@ fn changed_submodule_with_a_dirty_tracked_file_is_refused() {
             .expect_err("dirty tracked submodule file");
     assert!(
         error.to_string().contains("modified or untracked"),
+        "{error}"
+    );
+}
+
+#[test]
+fn changed_submodule_with_hidden_tracked_edit_is_refused() {
+    let (_folder, repo, root, base, target) = submodule_fixture("restack-hidden-submodule", false);
+    fs::write(root.join("child/tracked"), "hidden local edit").expect("hidden edit");
+    assert!(git(
+        &root.join("child"),
+        &["update-index", "--assume-unchanged", "tracked"]
+    ));
+    let error =
+        super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+            .expect_err("hidden tracked submodule edit");
+    assert!(
+        error.to_string().contains("hidden tracked changes"),
         "{error}"
     );
 }
