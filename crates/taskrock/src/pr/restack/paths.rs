@@ -113,15 +113,15 @@ pub(super) fn refuse_hidden_submodule_edits(
     name: &str,
 ) -> Result<(), Error> {
     let marked = submodule_bytes(git, path, &["ls-files", "-v", "-z"])?;
+    let root = required_root(git)?.join(path);
+    let submodule = super::RootGit { git, root };
     for entry in marked.split(|byte| *byte == 0) {
-        if !(entry.starts_with(b"h ") || entry.starts_with(b"s ") || entry.starts_with(b"S ")) {
+        let skip_worktree = entry.starts_with(b"S ");
+        if !(entry.starts_with(b"h ") || entry.starts_with(b"s ") || skip_worktree) {
             continue;
         }
         let Some(file) = entry.get(2..) else { continue };
-        let hash = submodule_bytes_os(git, path, &["hash-object", "--"], file)?;
-        let index = submodule_bytes_os(git, path, &["ls-files", "-s", "-z", "--"], file)?;
-        let expected = index.split(|byte| *byte == b' ').nth(1).unwrap_or_default();
-        if hash.trim_ascii() != expected {
+        if local_path_differs(&submodule, "HEAD", file, skip_worktree)? {
             return Err(Error::Refused(format!(
                 "submodule {name} has hidden tracked changes"
             )));
@@ -133,25 +133,6 @@ pub(super) fn refuse_hidden_submodule_edits(
 fn submodule_bytes(git: &dyn Git, path: &OsString, args: &[&str]) -> Result<Vec<u8>, Error> {
     let mut command = vec![OsString::from("-C"), path.clone()];
     command.extend(args.iter().map(OsString::from));
-    let (success, bytes) = git.run_os_bytes(&command).map_err(Error::Refused)?;
-    if success {
-        Ok(bytes)
-    } else {
-        Err(Error::Refused(
-            "cannot inspect hidden submodule edits".to_owned(),
-        ))
-    }
-}
-
-fn submodule_bytes_os(
-    git: &dyn Git,
-    path: &OsString,
-    args: &[&str],
-    file: &[u8],
-) -> Result<Vec<u8>, Error> {
-    let mut command = vec![OsString::from("-C"), path.clone()];
-    command.extend(args.iter().map(OsString::from));
-    command.push(path_from_bytes(file).into_os_string());
     let (success, bytes) = git.run_os_bytes(&command).map_err(Error::Refused)?;
     if success {
         Ok(bytes)

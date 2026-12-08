@@ -196,6 +196,46 @@ fn changed_submodule_with_hidden_tracked_edit_is_refused() {
 }
 
 #[test]
+fn changed_submodule_with_absent_skip_worktree_file_is_allowed() {
+    let (_folder, repo, root, base, target) = submodule_fixture("restack-sparse-submodule", false);
+    assert!(git(
+        &root.join("child"),
+        &["update-index", "--skip-worktree", "tracked"]
+    ));
+    fs::remove_file(root.join("child/tracked")).expect("remove sparse file");
+    super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+        .expect("absent skip-worktree file is clean");
+}
+
+#[cfg(unix)]
+#[test]
+fn changed_submodule_with_hidden_executable_bit_change_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_folder, repo, root, base, target) =
+        submodule_fixture("restack-hidden-submodule-mode", false);
+    assert!(git(
+        &root.join("child"),
+        &["config", "core.fileMode", "true"]
+    ));
+    assert!(git(
+        &root.join("child"),
+        &["update-index", "--assume-unchanged", "tracked"]
+    ));
+    let file = root.join("child/tracked");
+    let mut permissions = fs::metadata(&file).expect("file metadata").permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&file, permissions).expect("set executable bit");
+    let error =
+        super::super::refuse_changed_submodule_edits(&repo, &base, &base, &target, b"child\0")
+            .expect_err("hidden executable bit change");
+    assert!(
+        error.to_string().contains("hidden tracked changes"),
+        "{error}"
+    );
+}
+
+#[test]
 fn changed_submodule_with_an_untracked_nonignored_file_is_refused() {
     let (_folder, repo, root, base, target) =
         submodule_fixture("restack-untracked-submodule", false);
