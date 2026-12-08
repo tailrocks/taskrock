@@ -154,16 +154,14 @@ fn enqueue_refusal(message: &str, snapshot: &PullSnapshot) -> String {
     )
 }
 
-/// Extract a named check only from GitHub's explicit required-check expectation refusal.
+/// Extract a named check only from GitHub's exact required-check expectation refusal.
+/// Names containing quotes or backslashes are ambiguous because this message has no
+/// documented escaping rule, so they do not receive local context.
 fn expected_check(message: &str) -> Option<&str> {
-    let (_, rest) = message.split_once("Required status check ")?;
-    let quote = rest.chars().next()?;
-    if quote != '"' && quote != '\'' {
-        return None;
-    }
-    let rest = &rest[quote.len_utf8()..];
-    let (name, ending) = rest.split_once(quote)?;
-    (ending.starts_with(" is expected") && !name.is_empty()).then_some(name)
+    let name = message
+        .strip_prefix("Required status check \"")?
+        .strip_suffix("\" is expected.")?;
+    (!name.is_empty() && !name.contains(['"', '\\'])).then_some(name)
 }
 
 /// What GitHub said, without the `gh: ` prefix.

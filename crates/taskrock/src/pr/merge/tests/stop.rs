@@ -142,6 +142,31 @@ fn enqueue_missing_required_check_keeps_the_normal_refusal_unchanged() {
 }
 
 #[test]
+fn enqueue_only_adds_context_for_the_exact_locally_passing_required_check() {
+    let refusals = [
+        "prefix Required status check \"Required\" is expected.",
+        "Required status check \"Required\" is expected. extra",
+        "Required status check \"Required\" is expected. Required status check \"Required\" is expected.",
+        "Required status check \"Other\" is expected.",
+    ];
+    for refusal in refusals {
+        let error = json!({"errors": [{"message": refusal}]}).to_string();
+        let gh = Scene {
+            queue: true,
+            ..Scene::ready()
+        }
+        .gh_with_rules(r#"[[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required"}]}}]]"#)
+        .ok("graphql", &error);
+        let done = run(&gh).expect("provider refusal");
+        assert_eq!(done.lines, [format!("GitHub refused the merge: {refusal}")]);
+        assert_eq!(
+            done.refusal,
+            Some(format!("GitHub refused the merge: {refusal}"))
+        );
+    }
+}
+
+#[test]
 fn merge_does_not_enqueue_when_a_required_check_is_absent() {
     let gh = Scene {
         queue: true,
