@@ -1,5 +1,6 @@
 use self::support::{Script, gh, is_command, link};
 use super::Output;
+mod directory_renames;
 mod guards;
 mod nested_submodules;
 mod push_flags;
@@ -28,7 +29,7 @@ fn equal_pairs_push_with_lease() {
     let rebase = calls
         .iter()
         .position(|call| {
-            call.starts_with("-c submodule.recurse=false rebase --no-update-refs --onto")
+            call.starts_with("-c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto")
         })
         .expect("rebase");
     assert!(fetch < rebase);

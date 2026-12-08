@@ -109,6 +109,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/push_flags.rs`
   - `src/pr/restack/tests/raw_modes.rs`
   - `src/pr/restack/tests/real_git.rs`
+  - `src/pr/restack/tests/directory_renames.rs`
   - `src/pr/restack/tests/refs.rs`
   - `src/pr/restack/tests/state.rs`
   - `src/pr/restack/tests/support.rs`

@@ -180,13 +180,13 @@ fn rev(repo: &Repo, name: &str) -> String {
         .to_owned()
 }
 
-struct NoNetworkGit {
+pub(super) struct NoNetworkGit {
     repo: Repo,
     calls: RefCell<Vec<String>>,
 }
 
 impl NoNetworkGit {
-    fn new(repo: Repo) -> Self {
+    pub(super) fn new(repo: Repo) -> Self {
         Self {
             repo,
             calls: RefCell::new(Vec::new()),

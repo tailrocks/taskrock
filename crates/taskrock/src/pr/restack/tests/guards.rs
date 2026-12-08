@@ -51,7 +51,7 @@ fn mutated(git: &Script) -> bool {
 fn command_detection_skips_leading_git_config_options() {
     for call in [
         "rebase --onto target base",
-        "-c submodule.recurse=false rebase --onto target base",
+        "-c submodule.recurse=false -c merge.directoryRenames=false rebase --onto target base",
     ] {
         assert!(is_command(call, "rebase"), "{call}");
     }
@@ -269,7 +269,7 @@ fn rebase_and_range_diff_ignore_user_ref_and_color_settings() {
     super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack");
     let calls = git.calls.borrow();
     assert!(calls.iter().any(|call| {
-        call.starts_with("-c submodule.recurse=false rebase --no-update-refs --onto ")
+        call.starts_with("-c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto ")
     }));
     assert!(
         calls
@@ -326,7 +326,7 @@ fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
     let calls = git.calls.borrow();
     let rebase = calls
         .iter()
-        .position(|call| call.starts_with("-c submodule.recurse=false rebase "))
+        .position(|call| is_command(call, "rebase"))
         .expect("rebase");
     assert!(!calls[rebase..].iter().any(|call| is_command(call, "log")));
     assert!(

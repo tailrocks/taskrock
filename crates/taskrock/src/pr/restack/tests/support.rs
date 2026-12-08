@@ -74,7 +74,7 @@ impl Script {
                 ("ls-tree -r -z".into(), ok("")),
                 ("ls-tree -r -z".into(), ok("")),
                 (
-                    "-c submodule.recurse=false rebase --no-update-refs --onto".into(),
+                    "-c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto".into(),
                     outcome(rebase),
                 ),
                 ("-c submodule.recurse=false rebase --abort".into(), ok("")),
