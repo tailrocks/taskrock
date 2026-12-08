@@ -78,6 +78,21 @@ fn evaluate_null_security_review_as_pending_when_codex_is_configured() {
 }
 
 #[test]
+fn evaluate_null_codex_commit_sha_as_pending_for_the_current_head() {
+    let mut case = crate::pr::snapshot::case_tests::Case::recorded(3033);
+    case.comments = case.comments.replacen(
+        r#"\"commit_sha\":\"75c6f1aca47e653f7c77fee6c016bde2ff679a32\""#,
+        r#"\"commit_sha\":null"#,
+        1,
+    );
+    let snapshot = crate::pr::snapshot::read(&case.gh(), &case.link()).expect("snapshot reads");
+    assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
+    let verdict = evaluate(&snapshot, &codex_repo("velnor-new"), &case.link());
+    assert!(codes(&verdict).contains(&"bot_review_pending"));
+    assert!(!codes(&verdict).contains(&"unknown_state"));
+}
+
+#[test]
 fn evaluate_bot_review_pending_when_codex_reviewed_another_head() {
     let mut snapshot = ready();
     let old = "f".repeat(40);
