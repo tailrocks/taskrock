@@ -13,11 +13,11 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),
         ("rev-parse --show-toplevel", ok(&format!("{}\n", root()))),
+        ("ls-files -v -z", ok("")),
         (
             "log -z --name-only --format= --no-renames parent..oldhead",
             ok(""),
         ),
-        ("ls-files -v -z", ok("")),
         ("remote get-url origin", ok("https://github.com/o/r")),
         (
             "remote get-url --push --all origin",

@@ -68,20 +68,9 @@ pub(super) fn changed_paths(
 
 pub(super) fn refuse_hidden_tracked_edits(
     git: &dyn Git,
-    parent: &str,
+    _parent: &str,
     old: &str,
 ) -> Result<(), Error> {
-    let _changed = command_bytes(
-        git,
-        &[
-            "log",
-            "-z",
-            "--name-only",
-            "--format=",
-            "--no-renames",
-            &format!("{parent}..{old}"),
-        ],
-    )?;
     let marked = command_bytes(git, &["ls-files", "-v", "-z"])?;
     let marked = marked.split(|byte| *byte == 0).filter_map(|entry| {
         let (skip_worktree, path) = if let Some(path) = entry.strip_prefix(b"S ") {

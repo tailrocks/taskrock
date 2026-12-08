@@ -46,11 +46,11 @@ impl Script {
                 ("branch --show-current".into(), ok("feat/child")),
                 ("rev-parse HEAD".into(), ok("oldhead")),
                 ("rev-parse --show-toplevel".into(), ok(&root)),
+                ("ls-files -v -z".into(), ok("")),
                 (
                     "log -z --name-only --format= --no-renames parent..oldhead".into(),
                     ok(""),
                 ),
-                ("ls-files -v -z".into(), ok("")),
                 ("rev-parse --show-toplevel".into(), ok(&root)),
                 ("remote get-url origin".into(), ok("https://github.com/o/r")),
                 (
@@ -154,10 +154,8 @@ impl Git for Script {
             return Ok(outcome(false));
         }
         let mut replies = self.replies.borrow_mut();
-        if call.starts_with("log -z --name-only --format= --no-renames parent..oldhead")
-            || call.starts_with("rev-list parent..oldhead")
+        if call.starts_with("rev-list parent..oldhead")
             || call.starts_with("rev-list parent..refs/remotes/origin/main")
-            || call.starts_with("diff-tree --no-commit-id -r -m --no-renames --raw -z")
         {
             return Ok(ok(""));
         }
