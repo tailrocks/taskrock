@@ -50,3 +50,17 @@ review_effort = "high"
 
 - The diff of an out-of-date issue (its own task) and the reply under a question (its own task).
 - Editing the issue text: the app never writes the draft.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = ["github-issues:write"]
+owner_login = false
+admin_scope = false
+risk = ["external-write"]
+```

@@ -33,3 +33,17 @@ Do the four items in that order. Use one key for all organizations. Set `require
 - [ ] `for o in ChainArgos tailrocks; do gh api -H "Accept: application/vnd.github.raw" repos/$o/.github/contents/taskrock.toml | grep -c 'require_receipt = true'; done` prints `1` twice
 - [ ] `for o in ChainArgos tailrocks; do gh api -H "Accept: application/vnd.github.raw" repos/$o/.github/contents/taskrock.toml > "$TMPDIR/$o.toml" && taskrock check "$TMPDIR/$o.toml" || exit 1; done` exits 0
 - [ ] `test -s ~/.config/taskrock/apply.pub && ! grep -q 'PRIVATE KEY' ~/.config/taskrock/apply.pub` exits 0 (the public key is saved and no private key is on disk)
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

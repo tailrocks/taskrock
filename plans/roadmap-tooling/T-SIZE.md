@@ -59,3 +59,17 @@ A Task or Bug file may carry `size = "XS" | "S" | "M" | "L" | "XL"`. `taskrock c
 
 - Updating `Size` of an issue that already exists on GitHub.
 - Any use of the size in `ready` or in the goal skill.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = []
+```

@@ -62,3 +62,17 @@ review_effort = "high"
 
 - Marks, hosts and origins, headers (the next tasks), the model and any view.
 - Reading front matter or Markdown from the draft folder: only `check --json`.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = []
+```

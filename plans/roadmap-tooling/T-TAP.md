@@ -16,7 +16,7 @@ review_effort = "high"
 +++
 ## Outcome
 
-`tailrocks/homebrew-tap` has `Formula/taskrock.rb`, and the workflow `.github/workflows/release.yml` of `tailrocks/taskrock` has the jobs `render` and `tap`. On each tag `v*`, `render` renders the formula from the four archives and `SHA256SUMS` of that release, and `tap` waits for the owner's approval of the Environment `release-tap` (round 6, F11), opens the pull request `taskrock <version>` on the branch `velnor/formula/taskrock` of the tap and merges it. A pull request that changes the workflow runs `render` (the same render and check steps, the formula uploaded), skips `tap` and touches nothing in the tap, so the render is proven before any tag exists. The tag tasks (`Push the tag v0.5.3 and verify the release` and the three after it) wait for exactly this pull request and for a formula that holds the four release URLs, and no task made either (R5-D22).
+`tailrocks/homebrew-tap` has `Formula/taskrock.rb`, and the workflow `.github/workflows/release.yml` of `tailrocks/taskrock` has the jobs `render` and `tap`. On each tag `v*`, `render` renders the formula from the four archives and `SHA256SUMS` of that release, and `tap` waits for the owner's approval of the Environment `release-tap` (round 6, F11), opens the pull request `taskrock <version>` on the branch `velnor/formula/taskrock` of the tap and merges it. A pull request that changes the workflow runs `render` (the same render and check steps, the formula uploaded), skips `tap` and touches nothing in the tap, so the render is proven before any tag exists. The tag tasks (`Verify the release v0.5.3 after the owner pushed its tag` and the three after it) wait for exactly this pull request and for a formula that holds the four release URLs, and no task made either (R5-D22).
 
 ## Decisions already made
 
@@ -87,7 +87,7 @@ class Taskrock < Formula
 end
 ```
 
-- The token and the merge are proven only by the first tag (`Push the tag v0.5.3 and verify the release`, whose Done when reads the merged pull request and the four URLs). Everything before a tag is proven by the pull request run below. This is stated so that nobody reads a green pull request run as a proof of the token.
+- The token and the merge are proven only by the first tag (`Verify the release v0.5.3 after the owner pushed its tag`, whose Done when reads the merged pull request and the four URLs). Everything before a tag is proven by the pull request run below. This is stated so that nobody reads a green pull request run as a proof of the token.
 
 ## Steps
 
@@ -119,3 +119,17 @@ end
 - The jobs `build` and `publish`, `ci.yml`, `.velnor/**`, the ruleset `release-tags` and any ruleset or branch protection of the tap.
 - Creating or changing the GitHub App, its secrets or its installation. When the first tag shows that the App cannot write to the tap, that is a Bug filed under this initiative.
 - A formula for `taskrock-plugins` or any other tool.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = ["contents:write"]
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

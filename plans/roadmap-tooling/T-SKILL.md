@@ -4,7 +4,7 @@ title = "`taskrock-plan`: the large-plan path, the review loop and the approval 
 type = "Task"
 repo = "tailrocks/taskrock-plugins"
 parent = "E-SKILL"
-blocked_by = ["T-TAG70", "T-RVE2E", "T-OPRUN"]
+blocked_by = ["T-TAG70", "T-RVE2E", "T-OPRUN", "T-LAUNCH"]
 milestone = "v0.7.0"
 agent = "tailrocks-docs-writer"
 runtime = "claude"
@@ -32,7 +32,7 @@ The skill `taskrock-plan` tells an agent how to plan a large roadmap: write the 
   5. Check loop: run `taskrock check <draft> --config <owner>=<file> --json` for each organization (repeat `--config`) until `ok` and `complete`.
   6. Review loop: run `bunx taskrock-review@github:tailrocks/taskrock#<sha> <draft>` and tell the owner the URL it prints. Read `<draft>/.review/marks.json` (the `marks` and the `asks`). For each `change` or `question`, edit the files, rerun the checks, and answer in `<draft>/.review/replies.json` (`{"schema": 1, "replies": {"<key>": {"to": <updated of the mark>, "text": "...", "at": "<UTC ISO 8601>"}}}`); an edited issue goes out of date by its hash and the owner sees what changed. Never write the marks file yourself. Repeat until the review page says `Review complete`.
   7. Gate: a dry run needs only `--marks`. The control for a real apply is the owner's approval of the workflow run on GitHub (step 8); the signed receipt is a second layer and a mistake guard. For an organization whose config sets `require_receipt = true` the owner uses `Confirm and create` in the app and approves the 1Password prompt; never try to create the receipt or read the key. `--config` never supplies the receipt rules: they come from the organization's config on GitHub.
-  8. Apply, after the owner has used `Confirm and create`: commit and push the planning branch, then run `bun <skill folder>/scripts/dispatch.ts <draft> --marks <draft>/.review/marks.json --max-create <n> --allow-owner <owner>...` (`<n>` is the budget that the review page printed for this plan: at most 450, GitHub's 500 content writes an hour less a margin, and less when the plan needs fewer writes; `--allow-owner` names every owner the plan writes to, the owner of `plan.toml`'s repository included; add `--config <owner>=<file>` for each organization). The script dry-runs with the login you have, prints the whole plan digest, and starts the workflow `taskrock-apply` of the gate repository `ChainArgos/taskrock-gate` for the pushed commit (you pipe it the one-hour token of your dispatch App on standard input with `--dispatch-token-stdin`). The workflow ignores the marks and the journal of your commit and writes its own from the signed receipt; a commit that carries a journal is refused. The workflow waits for the owner to approve the deployment on GitHub. The GitHub credential that creates issues exists only inside that run: you never hold, read, copy or try to get it, and the workflow runs a `taskrock` release pinned by SHA-256, never a build of `main`. If `GH_TOKEN` or `GITHUB_TOKEN` is set, stop and tell the owner. When the run ends, run `bun <skill folder>/scripts/dispatch.ts collect <run id> <draft>`: it downloads the journal and the result file into a folder next to the draft for you to read; commit nothing of it. On exit code 10 the run stopped on its budget or on a GitHub rate limit; wait for the time that it printed (about an hour when it printed none) and run `dispatch.ts <draft> ... --resume-run <run id>` again, with the same commit; the owner approves each run and compares the journal hash in its summary with the one of the run it resumes. In Claude Code, schedule the rerun with a loop or a monitor and not a manual sleep. It converges: the same command never creates an issue twice.
+  8. Apply, after the owner has used `Confirm and create`: commit and push the planning branch, then run `bun <skill folder>/scripts/dispatch.ts <draft> --marks <draft>/.review/marks.json --max-create <n> --allow-owner <owner>...` (`<n>` is the budget that the review page printed for this plan: at most 450, GitHub's 500 content writes an hour less a margin, and less when the plan needs fewer writes; `--allow-owner` names every owner the plan writes to, the owner of `plan.toml`'s repository included; add `--config <owner>=<file>` for each organization). The script dry-runs with the login you have, prints the whole plan digest, and starts the workflow `taskrock-apply` of the gate repository `ChainArgos/taskrock-gate` for the pushed commit (the launcher starts the run, because no session holds a dispatch key). The workflow ignores the marks and the journal of your commit and writes its own from the signed receipt; a commit that carries a journal is refused. The workflow waits for the owner to approve the deployment on GitHub. The GitHub credential that creates issues exists only inside that run: you never hold, read, copy or try to get it, and the workflow runs a `taskrock` release pinned by SHA-256, never a build of `main`. If `GH_TOKEN` or `GITHUB_TOKEN` is set, stop and tell the owner. When the run ends, run `bun <skill folder>/scripts/dispatch.ts collect <run id> <draft>`: it downloads the journal and the result file into a folder next to the draft for you to read; commit nothing of it. On exit code 10 the run stopped on its budget or on a GitHub rate limit; wait for the time that it printed (about an hour when it printed none) and run `dispatch.ts <draft> ... --resume-run <run id>` again, with the same commit; the owner approves each run and compares the journal hash in its summary with the one of the run it resumes. In Claude Code, schedule the rerun with a loop or a monitor and not a manual sleep. It converges: the same command never creates an issue twice.
   9. Delete the planning branch when `apply` ends with exit code 0.
 - The description of the skill, its "Completion checks" and its step 9 name the new flags (`--marks`, `--journal`, `--max-create`, `--config`, `--allow-owner`) and exit code 10.
 - `CHANGELOG.md`: heading `## 0.7.0` above `## 0.5.2` with one bullet for the `taskrock-plan` change.
@@ -61,3 +61,17 @@ The skill `taskrock-plan` tells an agent how to plan a large roadmap: write the 
 - Other skills.
 - Schema files and lineage (the task of release 0.8.0).
 - Releasing the plugin to a marketplace: the merge of the pull request is the release.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = ["github-issues:write"]
+owner_login = false
+admin_scope = false
+risk = ["ci-trust"]
+```

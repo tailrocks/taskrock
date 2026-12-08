@@ -50,3 +50,17 @@ review_effort = "high"
 - The review app: the signer, the `POST /api/receipt` route and the page text (task `Confirm and create`).
 - Creating the key in 1Password and registering its public key in an organization config (the owner task `Create the apply signing key in 1Password`). Creating the write credential (the owner task `Create the apply credential`).
 - A signature for a dry run, for the taskrock plan or for any apply whose organization does not set `require_receipt`.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

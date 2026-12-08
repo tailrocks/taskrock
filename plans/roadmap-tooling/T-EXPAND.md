@@ -44,3 +44,17 @@ The 30 "Plan X in detail" tasks of the converted ChainArgos draft have one writt
 - Writing the expansion of any epic (each is the work of its planning task, when its wave starts).
 - The apply workflow itself (`T-APPLYWF`) and the review app's handling of a second folder (the app already opens any draft folder).
 - The estimate in the schedule (the schedule track of the plan reads the sentence).
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = []
+```

@@ -46,3 +46,17 @@ One comment on this issue lists where the 19 plan folders of the ChainArgos road
 
 - Reading or converting the plans (the next task).
 - Copying any plan text into this repository.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = ["github-issues:write"]
+owner_login = false
+admin_scope = false
+risk = ["external-write"]
+```

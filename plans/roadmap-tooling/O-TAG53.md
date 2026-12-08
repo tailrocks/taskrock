@@ -9,19 +9,28 @@ agent = "Owner"
 +++
 ## Outcome
 
-The owner has answered `approved` or `refused` for the release `v0.5.3`. An `approved` lets the agent task `Push the tag v0.5.3 and verify the release` push the tag of the version pull request that the manager merged.
+The owner has decided the release `v0.5.3` and, when it is approved, has pushed its tag from the owner's own shell. The agent task `Verify the release v0.5.3` then checks what the tag built. No agent session holds the owner's login or pushes a `v*` tag.
 
 ## Question
 
-Please approve or refuse the release `v0.5.3`. It is one yes or no. Only your login can create a `v*` tag (the ruleset `release-tags` lists you as its one bypass actor), so the push is run by an agent session that is signed in to `gh` as you; nothing else of the release needs you. Before it pushes, the agent checks everything else and stops when one check fails: the merged version pull request has the first body line `Version: 0.5.3`, its merge commit holds `version = "0.5.3"` in `Cargo.toml`, the `Required` job of the push run of `ci.yml` at that commit is `success`, and `refs/tags/v0.5.3` does not exist or points at that commit.
+Please approve or refuse the release `v0.5.3`. It is one yes or no. A `v*` tag can be created only by an administrator of the repository (the ruleset `release-tags` of the task `Protect the release path`, whose one bypass actor is the repository role `admin`), you are its only administrator, and no agent session is signed in as you (review round 6c, A1: a session with your login could turn every ruleset and Environment of the plan off), so you push the tag yourself, from your own shell, after the checks of step 2. Nothing else of the release needs you. After the tag exists the agent task `Verify the release v0.5.3` checks that each archive's SHA-256 is in `SHA256SUMS` and that `gh attestation verify` accepts it.
 
-1. Open the version pull request that the task `Release taskrock 0.5.3` merged and read its changelog bullets.
-2. Comment on this issue with the one word `approved`, or with `refused: <the reason>`.
-3. After the agent pushes the tag it comments the address of the `release.yml` run here. Open it and approve the deployment of the Environment `release-tap` (one click): the job `tap` waits for it, and only then opens and merges the formula pull request of the tap.
+1. Open the version pull request that the task `Release taskrock 0.5.3` merged and read its changelog bullets and the diff of the files that handle credentials: `git diff v0.5.2..$MERGE -- crates/taskrock/src/gh.rs crates/taskrock/src/apply crates/taskrock/src/config Cargo.toml Cargo.lock .cargo ':(glob)**/build.rs'`, then `git diff v0.5.2..$MERGE -- Cargo.lock | rg '^[+-]name = '` for the crates that were added, removed or changed. Provenance proves where the archive was built and not what code it holds, and these are the files whose code receives an installation token of each organisation, so this diff is what you approve (review round 6c, N1).
+2. In your own shell, in a clone of `tailrocks/taskrock`, run the checks and read each result:
+
+   ```sh
+   MERGE=$(gh pr list -R tailrocks/taskrock --state merged --base main --search "Version: 0.5.3 in:body" --json mergeCommit --jq '.[0].mergeCommit.oid')
+   git fetch origin && git show "$MERGE:Cargo.toml" | grep -c '^version = "0.5.3"'   # prints 1
+   gh run list -R tailrocks/taskrock --workflow ci.yml --event push --branch main --commit "$MERGE" --json conclusion --jq '.[0].conclusion'   # prints success
+   git ls-remote --refs origin refs/tags/v0.5.3   # prints nothing
+   ```
+
+3. When each check printed what it must, push the tag: `git push --no-follow-tags origin "$MERGE:refs/tags/v0.5.3"`. Then comment on this issue with the one word `approved`. When you refuse, push nothing and comment `refused: <the reason>`.
+4. Open the run of `release.yml` for the tag (the Actions tab of `tailrocks/taskrock`) and approve the deployment of the Environment `release-tap` (one click) when it waits: the job `tap` needs it, and only then opens and merges the formula pull request of the tap.
 
 ## Why it matters
 
-The review package, the skill and every user of `taskrock` install the released binary. A tag cannot be taken back: the release is immutable and the Homebrew tap formula follows it. The agent does the checking and the pushing; your answer is the one thing that only you can give.
+The review package, the skill and every user of `taskrock` install the released binary. A tag cannot be taken back: the release is immutable and the Homebrew tap formula follows it. The agent does the checking afterwards; the tag and your answer are the two things that only you can give.
 
 ## Recommended answer
 
@@ -29,4 +38,18 @@ The review package, the skill and every user of `taskrock` install the released 
 
 ## Done when
 
-- [ ] `gh issue view <number of this issue> --json comments --jq '[.comments[] | select(.author.login == "<owner login>") | .body] | last'` prints `approved` or a line that starts with `refused:`
+- [ ] `C=$(gh issue view <number of this issue> --json comments --jq '[.comments[] | select(.author.login == "<owner login>") | .body] | last'); T=$(gh api repos/tailrocks/taskrock/git/ref/tags/v0.5.3 --jq .object.sha 2>/dev/null); case "$C" in approved) test -n "$T";; refused:*) test -z "$T";; *) false;; esac` exits 0 (an `approved` comment has a tag and a `refused:` comment has none)
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

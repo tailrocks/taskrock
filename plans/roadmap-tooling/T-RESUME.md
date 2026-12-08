@@ -52,3 +52,17 @@ A rerun of `taskrock apply` adopts an existing issue as its own only when the ma
 - A signature on the marker: the author check is a mistake guard, not a control.
 - Any change of the Status rules, and any change of `look_past_listing` beyond what `record` needs.
 - Changing the marker text or its place for new issues (it is already at the end).
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = ["github-issues:write"]
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

@@ -20,7 +20,7 @@ Please create the repository `ChainArgos/taskrock-gate` and the three rulesets. 
    `/.github/CODEOWNERS @<owner login>`, `/CODEOWNERS @<owner login>`, `/docs/CODEOWNERS @<owner login>`, `/.github/workflows/** @<owner login>`, `/taskrock.toml @<owner login>`.
    GitHub reads the first of `.github/CODEOWNERS`, `CODEOWNERS` and `docs/CODEOWNERS` that exists and ignores the others. The file lives at the first path, and all three paths are named in it, so a pull request that adds or edits any of them needs you.
 3. In each of the three repositories create a branch ruleset named `protect-apply-gate`, enforcement `Active`, target the default branch, no bypass actors (not even repository admins), rule "Require a pull request before merging" with 1 required approval, "Require review from Code Owners", "Dismiss stale pull request approvals when new commits are pushed", "Require approval of the most recent reviewable push" and "Require conversation resolution before merging", and the rules "Block force pushes" and "Restrict deletions".
-4. From now on a change to these files is written by an agent's App and approved by you, or written by you with the ruleset turned off for the minutes it takes and turned on again (you cannot approve a pull request that you author yourself, and the App of an agent cannot write a workflow file). The agent never merges these pull requests: you merge them.
+4. From now on a change to these files is written by an agent's App and approved by you, or written by you inside the window procedure of the ChainArgos plan (07 N4.76): first suspend the installations of the agents' Apps and of the dispatch Apps of that organization (Settings, GitHub Apps, Installed GitHub Apps, Suspend), then turn the ruleset off, commit, turn it on, then unsuspend (you cannot approve a pull request that you author yourself, and an agent's App has Contents write on every repository it is installed on, so a ruleset that is off is a window in which it could push to `main` or replace `CODEOWNERS`; review round 6c, N2). The agent never merges these pull requests: you merge them. The agents' Apps are installed on the three repositories only after their ruleset is active.
 
 ## Why it matters
 
@@ -38,3 +38,18 @@ Do the four items in that order. Use the same ruleset name in all three reposito
 - [ ] `gh api -H "Accept: application/vnd.github.raw" repos/ChainArgos/taskrock-gate/contents/.github/CODEOWNERS | grep -cx '\* @<owner login>'` prints `1`, and `gh api repos/ChainArgos/taskrock-gate/collaborators --jq '[.[] | select(.permissions.push)] | length'` prints `1` (you are the only account with write access)
 - [ ] `for r in ChainArgos/.github tailrocks/.github ChainArgos/taskrock-gate; do n=$(gh api "repos/$r/git/trees/HEAD?recursive=1" --jq '[.tree[].path | select(test("^\\.github/workflows/"))] | length'); c=$(gh api -H "Accept: application/vnd.github.raw" repos/$r/contents/.github/CODEOWNERS | grep -cE '^(/\.github/workflows/\*\*|\*) @<owner login>$'); echo "$r $n $c"; test "$c" -eq 1 || exit 1; done` exits 0 (every repository has a line that names you for its workflow files, whatever their number)
 - [ ] `gh api repos/ChainArgos/taskrock-gate --jq '[.id == <id of step 1>, .private]' | tr -d ' '` prints `[true,true]`
+- [ ] `for r in ChainArgos/.github tailrocks/.github ChainArgos/taskrock-gate; do git -C <checkout of $r> log -1 --format=%an origin/main; done` prints the owner's name three times (the last commit of each default branch is yours: no agent wrote one in a window), and `for o in ChainArgos tailrocks; do gh api orgs/$o/installations --jq '[.installations[] | select(.suspended_at != null)] | length'; done` prints `0` twice (no App is left suspended)
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = ["cred-github-app-chainargos:contents:write"]
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

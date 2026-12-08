@@ -48,3 +48,17 @@ The review app has the last step `Confirm and create`. It writes `<draft>/.revie
 - Creating the key in 1Password and registering its public key (the owner task `Create the apply signing key in 1Password`).
 - A nonce or a typed digest in the browser: an approval made in a browser proves no human act to a same-user agent, and the workflow gate is what does.
 - A signature for a dry run, for the taskrock plan or for an organization that does not set `require_receipt`.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

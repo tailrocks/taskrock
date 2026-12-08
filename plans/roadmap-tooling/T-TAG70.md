@@ -1,6 +1,6 @@
 +++
 key = "T-TAG70"
-title = "Push the tag v0.7.0 and verify the release"
+title = "Verify the release v0.7.0 after the owner pushed its tag"
 type = "Task"
 parent = "E-REL70"
 blocked_by = ["O-TAG70", "T-TAP"]
@@ -21,19 +21,19 @@ review_effort = "medium"
 ## Decisions already made
 
 - This task does not start unless the last comment of the issue `Approve the release v0.7.0` by the owner is `approved`. Anything else, or no comment: give the task back and say which.
-- Only the owner's login can create a `v*` tag (the ruleset `release-tags`). Check first: `gh api user --jq .id` must print `139017`. Any other number: give the task back with the number you saw. Do not look for another way around the ruleset.
-- The task changes no file and opens no pull request. It ends when every Done when command passes, and its last comment on the issue holds their output.
+- The task never pushes a tag and no login of the owner is on the host (review round 6c, A1): the owner pushed the tag in the task `Approve the release v0.7.0`. Check first that `git ls-remote --refs origin refs/tags/v0.7.0` prints one line. No tag: give the task back and say so. Do not look for another way to create it; the ruleset `release-tags` refuses it.
+- The task changes no file and opens no pull request. It ends when every Done when command passes, and its final report holds their output (no agent comments on an issue: R6-D17).
 - Never edit release assets by hand and never push a second tag for the same version.
-- The apply workflow pins the archive for `x86_64-unknown-linux-gnu` (the one whose name ends in `x86_64-unknown-linux-gnu.tar.gz`). When the release has no such archive, give the task back with the output of `gh release view v0.7.0 -R tailrocks/taskrock --json assets --jq '.assets[].name'`. The last comment of this issue also holds one line `pin <archive name> <sha256 of that archive>`, which the owner task `Approve and run the first ChainArgos apply` copies into the workflow and checks against the release.
+- The apply workflow pins the archive for `x86_64-unknown-linux-gnu` (the one whose name ends in `x86_64-unknown-linux-gnu.tar.gz`). When the release has no such archive, give the task back with the output of `gh release view v0.7.0 -R tailrocks/taskrock --json assets --jq '.assets[].name'`. The final report also holds one line `pin <archive name> <sha256 of that archive>`, which the pull request of `pin.json` of the apply gate carries and which the owner checks against the release page in the task `Approve and run the first ChainArgos apply`.
 
 ## Steps
 
 1. Find the merged version pull request: `gh pr list -R tailrocks/taskrock --state merged --base main --search "Version: 0.7.0 in:body" --json number,mergeCommit,headRefName,body`. Require a first body line `Version: 0.7.0`, and set `MERGE` to its merge commit. Require `git show "$MERGE:Cargo.toml"` to hold `version = "0.7.0"`.
 2. Wait until the `Required` job of the push run of `ci.yml` on `main` at `$MERGE` is `success`: `gh run list -R tailrocks/taskrock --workflow ci.yml --event push --branch main --commit "$MERGE" --json databaseId,conclusion`.
-3. Look at the remote tag: `git ls-remote --refs --exit-code origin refs/tags/v0.7.0`. Exit 2 means it is absent: push it with `git push --no-follow-tags origin "$MERGE:refs/tags/v0.7.0"`. The same SHA means go on. Another SHA is a blocker: stop and write it in this issue.
-4. Watch the release: `gh run list -R tailrocks/taskrock --workflow release.yml --event push --branch v0.7.0 --json databaseId`, then `gh run watch <id> -R tailrocks/taskrock --exit-status`. The job `tap` waits for the owner's approval of the Environment `release-tap`: when the run shows `waiting`, comment its address on the issue `Approve the release v0.7.0` and wait for the owner; never approve it yourself and never look for another way to the tap.
+3. Look at the remote tag: `git ls-remote --refs --exit-code origin refs/tags/v0.7.0` must print the SHA of `$MERGE`. Another SHA, or no tag, is a blocker: stop and report it.
+4. Watch the release: `gh run list -R tailrocks/taskrock --workflow release.yml --event push --branch v0.7.0 --json databaseId`, then `gh run watch <id> -R tailrocks/taskrock --exit-status`. The job `tap` waits for the owner's approval of the Environment `release-tap`: when the run shows `waiting`, report the run's address in your final report so that the owner can open it, and wait; never approve it yourself and never look for another way to the tap.
 5. Wait for the pull request `taskrock 0.7.0` of the branch `velnor/formula/taskrock` in `tailrocks/homebrew-tap` to merge: `gh pr list -R tailrocks/homebrew-tap --state all --head velnor/formula/taskrock --json number,title,state,mergedAt`.
-6. Run the Done when commands and write their output, and the `pin` line, in a comment of this issue.
+6. Run the Done when commands and put their output, and the `pin` line, in your final report.
 
 ## Done when
 
@@ -47,3 +47,17 @@ review_effort = "medium"
 
 - Any code change and the version pull request (the task `Release taskrock 0.7.0`).
 - Editing the ruleset, the release workflow or the tap.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["ci-trust"]
+```

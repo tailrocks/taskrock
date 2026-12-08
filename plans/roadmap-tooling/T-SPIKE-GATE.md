@@ -17,7 +17,7 @@ review_effort = "high"
 +++
 ## Outcome
 
-Seven facts about GitHub that the apply gate and the `admin-ops` Environments rely on are measured in scratch repositories of the throwaway accounts, and each is written as one line `RESULT G<n> PASS|FAIL <what was seen>` in `plugins/taskrock/skills/taskrock-plan/docs/gate-spikes.md` under `## Gate`. A `FAIL` means a rule of the plan is wrong: the task is given back with the line and the plan text is changed before the owner creates the gate. The task asks the owner nothing. It blocks the owner tasks `Protect the organization config and the apply gate` and `Create the apply credential`, the workflow task and the first apply, so no owner is asked to build a gate that an agent has not first failed to get around.
+Eight facts about GitHub that the apply gate and the `admin-ops` Environments rely on are measured in scratch repositories of the throwaway accounts, and each is written as one line `RESULT G<n> PASS|FAIL <what was seen>` in `plugins/taskrock/skills/taskrock-plan/docs/gate-spikes.md` under `## Gate`. A `FAIL` means a rule of the plan is wrong: the task is given back with the line and the plan text is changed before the owner creates the gate. The task asks the owner nothing. It uses only the two tokens of the vault `agent-github-scratch` (the items `cred-github-scratch-owner` and `cred-github-scratch-agent`), which the launcher hands to a session that declares that vault and to no other. It blocks the owner tasks `Protect the organization config and the apply gate` and `Create the apply credential`, the workflow task and the first apply, so no owner is asked to build a gate that an agent has not first failed to get around.
 
 ## Decisions already made
 
@@ -30,12 +30,13 @@ Seven facts about GitHub that the apply gate and the `admin-ops` Environments re
 - G5, which permission writes a secret. With the owner token read `X-Accepted-GitHub-Permissions` (`gh api -i`) of `PUT repos/<r>/actions/secrets/<name>`, `PUT repos/<r>/environments/<env>/secrets/<name>` and `PUT repos/<r>/dependabot/secrets/<name>`, and record the permission names. G5 passes when the three headers are read and printed in the line. The result decides whether an App with `Secrets` write can overwrite the Environment secrets of the gate (round 6, F9): the line says `environment secrets need <names>`.
 - G6, App permission changes by API. Read the OpenAPI description of GitHub (`gh api repos/github/rest-api-description/contents/descriptions/api.github.com/api.github.com.json -H "Accept: application/vnd.github.raw"`) and list every path under `/app` and `/app-manifests` and every operation that changes the permissions of an installation or creates or deletes a private key of an App. G6 passes when the list is printed and states `no operation changes the permissions of an App or creates its private key` (a `FAIL` names the operation and the plan changes: `app-permissions` and `app-key-rotate` become admin-ops actions, and the owner steps of `Approve and run the first ChainArgos apply` item 7 and of the ChainArgos plan's N4.60 go).
 - G7, OIDC claims of an Environment job. A public scratch repository has a workflow with `id-token: write` and a job with `environment: gate` that requests the OIDC token and prints the decoded claims `sub`, `job_workflow_ref`, `ref` and `environment`. It runs once from `main` and once from a branch `feat/x` with the Environment's rule widened for the test. G7 passes when the lines record `sub` (the expected form is `repo:<user>/<repo>:environment:gate`), `job_workflow_ref` (`<user>/<repo>/.github/workflows/<file>@refs/heads/main`) and show that `sub` is the same for both refs (so the trust policy of the AWS role must pin `job_workflow_ref` to `refs/heads/main`, not only `sub`).
+- G8, a suspended installation. A scratch GitHub App owned by the throwaway account is installed on a scratch repository with Contents write, and a ruleset blocks direct pushes to `main` for everyone but the owner. With the installation active, the App token can create a file on a new branch. The owner suspends the installation through the API (`PUT /app/installations/<id>/suspended` with the App's JWT; the setting page does the same for an organization owner, and the spike records which of the two exists): an existing installation token must now be refused (`401` or `403`) and a new `POST /app/installations/<id>/access_tokens` must be refused too; after `DELETE /app/installations/<id>/suspended` both work again. G8 passes when the three answers hold. It decides whether the window procedure of the ChainArgos plan (07 N4.76: suspend the Apps, turn the ruleset off, commit, turn it on, unsuspend) really closes the window in which an agent's App could push (review round 6c, N2).
 - Every scratch repository is deleted at the end with the owner token and the script prints `deleted <repo>` for each; tokens come from the environment only and are never written or printed. A run that finds an unexpected result prints `FAIL` and the evidence and does not hide it.
 
 ## Steps
 
 1. Write `gate.test.ts` (it fails while the section `## Gate` is missing).
-2. Write `gate.ts` with seven functions, one per case.
+2. Write `gate.ts` with eight functions, one per case.
 3. Run it with the two tokens and append the output to `gate-spikes.md`.
 4. Run the Done when commands.
 5. When a line is `FAIL`, write in the pull request which sentence of which task of this plan or of the ChainArgos plan (`07-naming.md` N4.76) is wrong, and stop.
@@ -43,8 +44,8 @@ Seven facts about GitHub that the apply gate and the `admin-ops` Environments re
 ## Done when
 
 - [ ] `bun test plugins/taskrock/skills/taskrock-plan/spikes/gate.test.ts` exits 0 and its summary has `1 pass` and `0 fail`
-- [ ] `awk '/^RESULT G/ {print $2 " " $3}' plugins/taskrock/skills/taskrock-plan/docs/gate-spikes.md | paste -sd, -` prints `G1 PASS,G2 PASS,G3 PASS,G4 PASS,G5 PASS,G6 PASS,G7 PASS` (a missing case or a `FAIL` changes the line)
-- [ ] `grep -c '^deleted ' plugins/taskrock/skills/taskrock-plan/docs/gate-spikes.md` prints `12` or more, and `T=$(op read "op://agent-github-scratch/cred-github-scratch-owner/credential"); GH_TOKEN="$T" gh repo list taskrock-scratch-owner --json name --jq length` prints `0`
+- [ ] `awk '/^RESULT G/ {print $2 " " $3}' plugins/taskrock/skills/taskrock-plan/docs/gate-spikes.md | paste -sd, -` prints `G1 PASS,G2 PASS,G3 PASS,G4 PASS,G5 PASS,G6 PASS,G7 PASS,G8 PASS` (a missing case or a `FAIL` changes the line)
+- [ ] `grep -c '^deleted ' plugins/taskrock/skills/taskrock-plan/docs/gate-spikes.md` prints `14` or more, and `T=$(op read "op://agent-github-scratch/cred-github-scratch-owner/credential"); GH_TOKEN="$T" gh repo list taskrock-scratch-owner --json name --jq length` prints `0`
 - [ ] `mise run check` exits 0
 
 ## Out of scope
@@ -52,3 +53,17 @@ Seven facts about GitHub that the apply gate and the `admin-ops` Environments re
 - Any change of `ChainArgos` or `tailrocks`.
 - Writing the workflow, the rulesets or the Environments for real (the tasks `The apply workflow`, `Protect the organization config and the apply gate` and `Create the apply credential`).
 - AWS: the spike reads the claims that GitHub sends; the AWS trust policy is tested by the ChainArgos plan's N4.76 Done when.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = ["agent-github-scratch"]
+external_writes = []
+grants = []
+denies = ["secrets:write"]
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

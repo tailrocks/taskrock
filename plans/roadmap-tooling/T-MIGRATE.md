@@ -59,3 +59,17 @@ The ChainArgos roadmap is one draft on a planning branch of its repository: one 
 - Sizes, the estimate and the story (`T-MIGSIZE`).
 - Giving a milestone a wave, or renaming a milestone: R5-D15 keeps the 13 titles, and the wave is the key of each issue (R5-D21).
 - The schema files, the lineage files and the proto build (`T-MIGSCHEMA`).
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = []
+```

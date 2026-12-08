@@ -68,3 +68,17 @@ A pure function computes, for the scenarios `fast`, `plan` and `slow`, when ever
 
 - Drawing the schedule (the next task).
 - Reading the sizes from the draft: the caller builds the `SchedTask` list.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = []
+```

@@ -49,3 +49,17 @@ The owner can copy every change request and question as one text for the agents.
 
 - Running or scheduling `taskrock apply` from the app.
 - Reading GitHub: the app calls no GitHub API.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = []
+```

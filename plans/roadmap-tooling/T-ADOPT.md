@@ -53,3 +53,17 @@ A rerun of `taskrock apply` adopts an existing issue that holds the marker of a 
 - The workflow that runs the three passes (task `The apply workflow`) and the credentials (the owner task `Create the apply credential`).
 - A signature on the marker: the author test is a mistake guard against a planted or stale marker, not a defence against a caller who holds the credential. A `--journal` file that a caller supplies is trusted by `apply` as written: the protection is where the workflow gets it from (task `The apply workflow`), not a check inside `apply`.
 - Changing the marker text or its place, and the Status rules.
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = ["github-issues:write"]
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```

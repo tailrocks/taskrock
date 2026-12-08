@@ -31,3 +31,17 @@ Create both accounts with a 30-day token and delete the accounts when `Gate spik
 - [ ] `T=$(op read "op://agent-github-scratch/cred-github-scratch-owner/credential") && GH_TOKEN="$T" gh api user --jq .login` prints `taskrock-scratch-owner`, and the same with `cred-github-scratch-agent` prints `taskrock-scratch-agent`
 - [ ] `for i in cred-github-scratch-owner cred-github-scratch-agent; do T=$(op read "op://agent-github-scratch/$i/credential"); GH_TOKEN="$T" gh api user/orgs --jq length; done` prints `0` twice (neither account is in an organization)
 - [ ] `T=$(op read "op://agent-github-scratch/cred-github-scratch-agent/credential"); GH_TOKEN="$T" gh api -i user 2>&1 | grep -i '^github-authentication-token-expiration' | head -1` prints a line whose date is at most 30 days from today (the token expires)
+
+## Capabilities
+
+Declared in the plan and approved with this draft's digest. A builder session gets the service-account token of each vault under `credentials` and no other, and writes outside a pull request only through the protected workflow named in `external_writes`; the launcher reads this block from the approved commit, never from the issue text.
+
+```toml
+credentials = []
+external_writes = []
+grants = []
+denies = []
+owner_login = false
+admin_scope = false
+risk = ["credentials"]
+```
