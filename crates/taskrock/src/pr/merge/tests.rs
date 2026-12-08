@@ -106,6 +106,10 @@ impl Scene {
     }
 
     pub(super) fn gh(&self) -> FakeGh {
+        self.gh_with_rules("[[]]")
+    }
+
+    pub(super) fn gh_with_rules(&self, rules: &str) -> FakeGh {
         let queue = self.queue.then(|| json!({"id": "MQ"}));
         let graph = json!({"data": {"repository": {"mergeQueue": queue, "pullRequest": {
             "mergeQueueEntry": null, "reviewThreads": {
@@ -116,7 +120,7 @@ impl Scene {
             .ok("issues/5/comments", &self.comments())
             .ok("check-runs", &self.check_runs())
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
-            .ok("rules/branches", "[[]]")
+            .ok("rules/branches", rules)
             .ok("pulls/5", &self.pull())
             .ok("graphql", &graph.to_string())
     }

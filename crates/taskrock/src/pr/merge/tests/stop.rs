@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{Kind, OLD, Scene, run, writes};
+use super::{HEAD, Kind, OLD, Scene, run, writes};
 use crate::error::Error;
 
 fn nothing(gh: &crate::gh::FakeGh) {
@@ -88,6 +88,71 @@ fn merge_exits_20_when_the_enqueue_has_a_graphql_error() {
     );
     assert_eq!(done.code, 20);
     assert_eq!(writes(&gh).len(), 1);
+}
+
+#[test]
+fn enqueue_missing_required_check_reports_a_passing_local_snapshot() {
+    let error = r#"{"errors":[{"message":"Required status check \"Required\" is expected."}]}"#;
+    let rules = r#"[[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required"}]}}]]"#;
+    let gh = Scene {
+        queue: true,
+        ..Scene::ready()
+    }
+    .gh_with_rules(rules)
+    .ok("graphql", error);
+    let done = run(&gh).expect("provider refusal");
+    assert_eq!(done.code, 20);
+    assert_eq!(done.report.outcome, super::super::Outcome::Refused);
+    let line = &done.lines[0];
+    assert!(
+        line.starts_with(
+            "GitHub refused the merge: Required status check \"Required\" is expected."
+        )
+    );
+    assert!(line.contains(&format!("head {HEAD}")), "{line}");
+    assert!(
+        line.contains("local snapshot")
+            && line.contains("required check \"Required\"")
+            && line.contains("completed with success"),
+        "{line}"
+    );
+    assert!(
+        line.contains("GitHub says it expects this required check"),
+        "{line}"
+    );
+    assert!(line.contains("Refresh the check state on GitHub"), "{line}");
+    assert!(line.contains("rerun taskrock pr status"), "{line}");
+    assert_eq!(writes(&gh).len(), 1);
+}
+
+#[test]
+fn enqueue_missing_required_check_keeps_the_normal_refusal_unchanged() {
+    let error = r#"{"errors":[{"message":"Required status check \"Required\" is expected."}]}"#;
+    let gh = Scene {
+        queue: true,
+        ..Scene::ready()
+    }
+    .gh()
+    .ok("graphql", error);
+    let done = run(&gh).expect("provider refusal");
+    assert_eq!(
+        done.lines,
+        ["GitHub refused the merge: Required status check \"Required\" is expected."]
+    );
+}
+
+#[test]
+fn merge_does_not_enqueue_when_a_required_check_is_absent() {
+    let gh = Scene {
+        queue: true,
+        check_failed: None,
+        ..Scene::ready()
+    }
+    .gh();
+    let done = run(&gh).expect("wait for check");
+    assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
+    assert_eq!(done.code, 10);
+    nothing(&gh);
 }
 
 fn queued() -> crate::gh::FakeGh {

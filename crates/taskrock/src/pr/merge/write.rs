@@ -114,7 +114,7 @@ fn enqueue(gh: &dyn Gh, snapshot: &PullSnapshot) -> Result<Land, Error> {
                 || Land::Refused(refusal("GitHub returned no merge queue entry")),
                 Land::Queued,
             )),
-        Err(Error::GraphQl { message }) => Ok(Land::Refused(refusal(&message))),
+        Err(Error::GraphQl { message }) => Ok(Land::Refused(enqueue_refusal(&message, snapshot))),
         Err(error) => Err(error),
     }
 }
@@ -133,6 +133,37 @@ fn squash(gh: &dyn Gh, link: &PullLink, snapshot: &PullSnapshot) -> Result<Land,
 
 fn refusal(message: &str) -> String {
     format!("GitHub refused the merge: {message}")
+}
+
+/// Add local evidence when GitHub says a required check is expected despite a passing read.
+fn enqueue_refusal(message: &str, snapshot: &PullSnapshot) -> String {
+    let refusal = refusal(message);
+    let Some(name) = expected_check(message) else {
+        return refusal;
+    };
+    let required = snapshot.required_checks.iter().any(|check| check == name);
+    let passed = snapshot.checks.iter().any(|check| {
+        check.name == name && check.completed && check.conclusion.as_deref() == Some("success")
+    });
+    if !required || !passed {
+        return refusal;
+    }
+    format!(
+        "{refusal}\nThe local snapshot for head {} recorded required check {name:?} as completed with success. GitHub says it expects this required check. Refresh the check state on GitHub, then rerun taskrock pr status for this pull request to inspect it.",
+        snapshot.head_sha
+    )
+}
+
+/// Extract a named check only from GitHub's explicit required-check expectation refusal.
+fn expected_check(message: &str) -> Option<&str> {
+    let (_, rest) = message.split_once("Required status check ")?;
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let rest = &rest[quote.len_utf8()..];
+    let (name, ending) = rest.split_once(quote)?;
+    (ending.starts_with(" is expected") && !name.is_empty()).then_some(name)
 }
 
 /// What GitHub said, without the `gh: ` prefix.
