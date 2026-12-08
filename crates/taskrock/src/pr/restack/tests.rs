@@ -9,6 +9,7 @@ mod review;
 mod state;
 mod support;
 mod windows_components;
+mod worktree_guards;
 #[test]
 fn equal_pairs_push_with_lease() {
     let git = Script::new("1: a = 1: b same", true);

@@ -78,7 +78,7 @@ pub(super) fn isolated() -> Command {
     command
 }
 
-fn git(path: &Path, args: &[&str]) -> bool {
+pub(super) fn git(path: &Path, args: &[&str]) -> bool {
     isolated()
         .arg("-C")
         .arg(path)
@@ -309,13 +309,13 @@ fn shadowing_origin_main_tag_does_not_change_remote_rebase_target() {
     assert_eq!(rev(&repo, "HEAD^"), target);
 }
 
-fn init(path: &Path) {
+pub(super) fn init(path: &Path) {
     assert!(git(path, &["init", "-q"]));
     assert!(git(path, &["config", "user.email", "test@example.com"]));
     assert!(git(path, &["config", "user.name", "Test"]));
 }
 
-fn rev(repo: &Repo, name: &str) -> String {
+pub(super) fn rev(repo: &Repo, name: &str) -> String {
     repo.run(&["rev-parse", name])
         .expect("revision")
         .text

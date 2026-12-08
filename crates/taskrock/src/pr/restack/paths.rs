@@ -50,6 +50,7 @@ pub(super) fn changed_paths(
         git,
         &[
             "log",
+            "--ignore-submodules=none",
             "-z",
             "--name-only",
             "--format=",
@@ -160,14 +161,99 @@ pub(super) fn refuse_ignored_collisions(
     let tracked = command_bytes(git, &["ls-files", "-z"])?;
     let ignored = nul_entries(&ignored);
     let tracked = nul_entries(&tracked);
+    let ignore_case = config_enabled(git, "core.ignorecase")?;
+    let precompose = config_enabled(git, "core.precomposeunicode")?;
     if let Some(path) = paths.iter().find(|path| {
         parent_is_symlink(root, path)
-            || ignored_collision(path, &ignored)
+            || ignored_collision_configured(path, &ignored, ignore_case, precompose)
             || metadata_collision(root, path, &tracked)
     }) {
+        let conservative_unicode = (ignore_case || precompose)
+            && (!path.is_ascii() || ignored.iter().any(|entry| !entry.is_ascii()));
+        let note = if conservative_unicode {
+            " (non-ASCII path comparison is conservative; Unicode normalization is unavailable)"
+        } else {
+            ""
+        };
         return Err(Error::Refused(format!(
-            "ignored files collide with path changed by the target branch: {}",
-            String::from_utf8_lossy(path)
+            "ignored files collide with path changed by the target branch: {}{note}",
+            String::from_utf8_lossy(path),
+        )));
+    }
+    Ok(())
+}
+
+fn config_enabled(git: &dyn Git, key: &str) -> Result<bool, Error> {
+    match git.run_bytes(&["config", "--bool", "--get", key]) {
+        Ok((true, value)) => Ok(value.starts_with(b"true")),
+        Ok((false, _)) => Ok(false),
+        Err(error) => Err(Error::Refused(error)),
+    }
+}
+
+fn ignored_collision_configured(
+    path: &[u8],
+    ignored: &[&[u8]],
+    ignore_case: bool,
+    precompose: bool,
+) -> bool {
+    if ignored_collision(path, ignored) {
+        return true;
+    }
+    ignored.iter().any(|entry| {
+        let trimmed = entry.strip_suffix(b"/").unwrap_or(entry);
+        let unicode = !path.is_ascii() || !trimmed.is_ascii();
+        if unicode && (ignore_case || precompose) {
+            return true;
+        }
+        ignore_case && ignored_collision(&ascii_lowercase(path), &[&ascii_lowercase(trimmed)])
+    })
+}
+
+fn ascii_lowercase(bytes: &[u8]) -> Vec<u8> {
+    bytes.iter().map(u8::to_ascii_lowercase).collect()
+}
+
+pub(super) fn refuse_changed_submodule_edits(
+    git: &dyn Git,
+    parent: &str,
+    old: &str,
+    changed: &[u8],
+) -> Result<(), Error> {
+    let mut gitlinks = Vec::new();
+    for revision in [old, parent] {
+        let tree = command_bytes(git, &["ls-tree", "-r", "-z", revision])?;
+        gitlinks.extend(nul_entries(&tree).into_iter().filter_map(|entry| {
+            let separator = entry.iter().position(|byte| *byte == b'\t')?;
+            entry[..separator]
+                .starts_with(b"160000 commit ")
+                .then(|| entry[separator + 1..].to_vec())
+        }));
+    }
+    for path in nul_entries(changed) {
+        if gitlinks.iter().any(|gitlink| gitlink == path) {
+            refuse_dirty_submodule(git, path)?;
+        }
+    }
+    Ok(())
+}
+
+fn refuse_dirty_submodule(git: &dyn Git, path: &[u8]) -> Result<(), Error> {
+    let path = path_from_bytes(path).into_os_string();
+    let name = path.to_string_lossy().into_owned();
+    let args = [
+        OsString::from("-C"),
+        path,
+        OsString::from("status"),
+        OsString::from("--porcelain"),
+        OsString::from("--ignored=matching"),
+        OsString::from("--ignore-submodules=none"),
+        OsString::from("--untracked-files=all"),
+    ];
+    let (success, status) = git.run_os_bytes(&args).map_err(Error::Refused)?;
+    if !success || !status.is_empty() {
+        return Err(Error::Refused(format!(
+            "submodule {name} has local changes or ignored files"
         )));
     }
     Ok(())

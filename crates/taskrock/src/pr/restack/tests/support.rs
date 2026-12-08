@@ -53,7 +53,9 @@ impl Script {
                         .into(),
                     ok(""),
                 ),
-                ("log -z --name-only".into(), ok("")),
+                ("log --ignore-submodules=none -z --name-only".into(), ok("")),
+                ("ls-tree -r -z".into(), ok("")),
+                ("ls-tree -r -z".into(), ok("")),
                 ("rebase --no-update-refs --onto".into(), outcome(rebase)),
                 ("rebase --abort".into(), ok("")),
                 ("rev-parse HEAD".into(), ok("newhead")),
@@ -125,6 +127,9 @@ impl Git for Script {
         };
         let call = normalized.join(" ");
         self.calls.borrow_mut().push(call.clone());
+        if call.starts_with("config --bool --get core.") {
+            return Ok(outcome(false));
+        }
         let mut replies = self.replies.borrow_mut();
         let longest = replies
             .iter()

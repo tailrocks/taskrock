@@ -116,7 +116,7 @@ impl Git for RealGit {
 }
 
 mod paths;
-use paths::{changed_paths, refuse_ignored_collisions};
+use paths::{changed_paths, refuse_changed_submodule_edits, refuse_ignored_collisions};
 
 /// Rebase, verify with range-diff, and push the pull request branch.
 ///
@@ -163,11 +163,9 @@ pub fn run(
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
-    refuse_ignored_collisions(
-        &root_git,
-        &root_git.root,
-        &changed_paths(&root_git, parent, &old, &default)?,
-    )?;
+    let changed = changed_paths(&root_git, parent, &old, &default)?;
+    refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
+    refuse_changed_submodule_edits(&root_git, parent, &old, &changed)?;
     let rebased = root_git.run(&["rebase", "--no-update-refs", "--onto", &default, parent]);
     if !successful(&rebased) {
         return Err(match root_git.run(&["rebase", "--abort"]) {

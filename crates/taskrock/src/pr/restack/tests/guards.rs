@@ -185,7 +185,7 @@ fn ignored_intermediate_commit_path_refuses_before_rebase() {
         .text = "transient\0".into();
     replies
         .iter_mut()
-        .find(|(call, _)| call == "log -z --name-only")
+        .find(|(call, _)| call == "log --ignore-submodules=none -z --name-only")
         .expect("log reply")
         .1
         .text = "transient\0".into();
