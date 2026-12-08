@@ -4,6 +4,8 @@ use crate::error::Error;
 
 use super::{Git, paths::command_bytes, paths::ignored_collision, paths::invalid_path};
 
+mod conflict_prefix;
+
 pub(super) fn refuse_ignored_collisions(
     git: &dyn Git,
     root: &Path,
@@ -34,7 +36,7 @@ pub(super) fn refuse_ignored_collisions(
     if let Some(path) = paths.iter().find(|path| {
         parent_is_symlink(root, path)
             || ignored_collision_configured(path, &ignored, ignore_case, precompose)
-            || conflict_prefix_collision(path, &ignored)
+            || conflict_prefix::collision(path, &ignored, ignore_case, precompose)
             || metadata_collision(root, path, &tracked)
     }) {
         return Err(Error::Refused(format!(
@@ -43,14 +45,6 @@ pub(super) fn refuse_ignored_collisions(
         )));
     }
     Ok(())
-}
-
-fn conflict_prefix_collision(prefix: &[u8], ignored: &[&[u8]]) -> bool {
-    prefix.ends_with(b"~")
-        && ignored.iter().any(|entry| {
-            let entry = entry.strip_suffix(b"/").unwrap_or(entry);
-            entry.starts_with(prefix)
-        })
 }
 
 pub(super) fn refuse_changed_submodule_edits(

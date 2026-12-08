@@ -1,5 +1,6 @@
 use self::support::{Script, gh, is_command, link};
 use super::Output;
+mod conflict_prefix;
 mod directory_renames;
 mod guards;
 mod hooks;
