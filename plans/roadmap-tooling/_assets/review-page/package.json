@@ -7,8 +7,12 @@
     "start": "bun scripts/build.ts && bun server.ts",
     "dev": "bun server.ts --dev",
     "check": "bunx tsc --noEmit",
-    "test": "bun test",
-    "e2e": "bun test test/journeys"
+    "test": "bun test test/*.test.ts",
+    "test:dom": "bun test test/dom",
+    "e2e": "bun test test/journeys --timeout 60000",
+    "check:all": "bun run check && bun run test && bun run test:dom && bun run e2e",
+    "data-health": "bun scripts/data-health.ts",
+    "live": "bun scripts/build.ts && bun server.ts --config live.config.json --port 4173"
   },
   "dependencies": {
     "dompurify": "3.5.1",
@@ -17,6 +21,7 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
+    "axe-core": "4.10.2",
     "typescript": "7.0.2"
   }
 }

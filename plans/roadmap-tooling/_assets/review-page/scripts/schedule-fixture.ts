@@ -61,5 +61,21 @@ const milestones = proposal.steps.flatMap((s) => {
   };
   return [...s.releases.flatMap((r) => m(r.taskIds, r.label)), ...m(ids, null)];
 });
-await Bun.write(out, JSON.stringify({ assumptions: { "hours per task": 4, contact: "ops@example.com", note: "Fixture: not a real estimate" }, accounts, tasks: plan, milestones }, null, 2) + "\n");
+// Two paces, as the scheduler writes them: the accepted pace is the same plan stretched to twice the days.
+const stretch = (day0: string, stretchBy: number): string => {
+  const first = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const d = new Date(`${day0}T00:00:00`);
+  const n = Math.round((d.getTime() - first.getTime()) / 86_400_000);
+  return day(n * stretchBy);
+};
+const stretched = <T extends { start: string; end: string; p90end: string }>(t: Record<string, T>): Record<string, { start: string; end: string; p90end: string }> =>
+  Object.fromEntries(Object.entries(t).map(([k, v]) => [k, { start: stretch(v.start, 2), end: stretch(v.end, 2), p90end: stretch(v.p90end, 2) }]));
+const paceMilestones = (by: number): typeof milestones => milestones.map((m) => ({ ...m, p50: stretch(m.p50, by), p90: stretch(m.p90, by) }));
+const finishOf = (by: number): { p50: string; p90: string } => ({ p50: stretch(milestones.map((m) => m.p50).sort().at(-1) ?? day(0), by), p90: stretch(milestones.map((m) => m.p90).sort().at(-1) ?? day(0), by) });
+const paces = {
+  agent: { label: "Agent pace", tasks: plan, milestones, doneBy1231: { p10: 0, p50: Object.values(plan).filter((t) => t.end <= `${today.getFullYear()}-12-31`).length, p90: 0, of: tasks.length }, finishAll: finishOf(1) },
+  accepted: { label: "Accepted pace", tasks: stretched(plan), milestones: paceMilestones(2), doneBy1231: { p10: 0, p50: Object.values(stretched(plan)).filter((t) => t.end <= `${today.getFullYear()}-12-31`).length, p90: 0, of: tasks.length }, finishAll: finishOf(2) },
+};
+// `notes` are the plain sentences the page shows under the estimate; `generated` is when it was made (the calendar starts there).
+await Bun.write(out, JSON.stringify({ generated: new Date().toISOString(), assumptions: { "hours per task": 4, contact: "ops@example.com" }, notes: ["Fixture: not a real estimate.", "Each task takes one to three days."], accounts, tasks: plan, milestones, legacyFieldsPace: "agent", paces, range: { note: "Fixture: neither pace is measured." } }, null, 2) + "\n");
 console.log(`${Object.keys(plan).length} tasks, ${milestones.length} milestones -> ${out}`);

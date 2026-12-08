@@ -1,17 +1,19 @@
 import type { Ctx, View } from "./ctx";
-import { html, join, plural, type Raw, num } from "./html";
+import { html, join, plural, type Raw } from "./html";
 import { icon } from "./icons";
 import { wireCanvas, type Edge, type Graph } from "./map-edges";
-import { depths, isOwner, longestChain, mapData, overallTally, waveTally, type MapData, type Release, type Slice, type Wave, waveText } from "./mapdata";
+import { depths, isOwner, longestChain, mapData, sliceState, stateOf, waveState, type MapData, type Release, type Slice, type Wave, waveText } from "./mapdata";
 import type { Issue } from "./model";
-import { clip, refOf, shortTitle } from "./proposal";
+import { clip, labelOf, refOf, shortTitle, taskHref } from "./labels";
+import { summaryOf } from "./summaries";
 import { shortcutsOn } from "./mode";
-import { openReview, partActions, reviewActions } from "./review-ui";
+import { approveIssues, openReview, partActions, reviewActions } from "./review-ui";
 import { hrefs, type MapAt, type Route } from "./router";
+import { partName } from "./names";
 import type { ReviewStatus } from "./schema";
-import { markPill, ring, tallyWords, titleHtml } from "./ui";
+import { groupPill, issueWords, markPill, ring, titleHtml } from "./ui";
 
-// The map (#/ and #/map): the waves as a journey, zoomable into a wave and into a task group.
+// The map (#/map): a picker of the parts, then one part's task groups, then one task group; zoomable level by level.
 // See VISUAL-DESIGN.md for why it looks like this. UX-REVIEW.md lists what changed in the second version.
 
 interface Opts {
@@ -41,10 +43,16 @@ const BOX_CAP = 12;
 let lastCard: string | null = null;
 
 // ---- shared pieces
+/** The derived pill of a part or task group by its ask id; empty for an id that is neither. */
+const groupPillOf = (ctx: Ctx, id: string): Raw => {
+  const st = stateOf(ctx, id);
+  return st ? groupPill(st) : html``;
+};
 const waveTag = (w: Wave): Raw => html`<span class="mp-wtag">${w.id}</span>`;
-/** "W1 Atlas on 3 chains"; a plan whose wave label is its code ("v0.5.3") says it once. */
-export const waveName = (w: Wave): Raw => (w.text.label === w.id ? html`${w.id}` : html`${waveTag(w)}${w.text.label}`);
 const waveChip = (w: Wave): Raw => html`<span class="mp-wchip" data-w="${w.hue}" title="${waveText(w)}">${w.id}</span>`;
+/** What a box needs and unlocks, without the empty lines: a box that has neither says it is independent, once. */
+const relLines = (needs: Raw | null, unlocks: Raw | null): Raw =>
+  needs === null && unlocks === null ? html`<span class="mp-rw"><b>Independent</b></span>` : html`${needs === null ? "" : html`<span class="mp-rw"><b>Needs</b> ${needs}</span>`}${unlocks === null ? "" : html`<span class="mp-rw"><b>Unlocks</b> ${unlocks}</span>`}`;
 const chips = (list: readonly Wave[], none: string): Raw => (list.length > 0 ? join(list.map(waveChip), " ") : html`<span class="muted">${none}</span>`);
 
 function toolbar(D: MapData, at: MapAt, o: Opts, crumbs: readonly { href: string | null; label: string }[], current: Wave | null): Raw {
@@ -62,33 +70,14 @@ function toolbar(D: MapData, at: MapAt, o: Opts, crumbs: readonly { href: string
   </div></div>`;
 }
 
-const crumbBig = (o: Opts, here: boolean): { href: string | null; label: string } => ({ href: here ? null : hrefs.map({ level: 0 }, q({ mine: o.mine })), label: "Big picture" });
-
-/** Where a task lives on the map. */
-export function taskHref(D: MapData, t: Issue): string {
-  const w = D.waveOf.get(t.id);
-  const s = D.sliceOf.get(t.id);
-  if (!w || !s) return hrefs.issue(t);
-  if (w.owner === w.tasks.length) return hrefs.map({ level: 1, wave: w.id }, { t: t.id });
-  return hrefs.map({ level: 2, wave: w.id, epic: s.id }, { t: t.id });
-}
-
-/** A short name for a task: the written label or note of an owner task, else its title. */
-const labels = new WeakMap<Issue, string>();
-export function labelOf(D: MapData, t: Issue): string {
-  const hit = labels.get(t);
-  if (hit !== undefined) return hit;
-  const note = D.ownerNote.get(t.id);
-  const made = D.ownerLabel(t.id) ?? (note ? clip(note.split(/(?<=\.)\s/)[0] ?? note, 70) : shortTitle(t));
-  labels.set(t, made);
-  return made;
-}
+/** The way back up: the overview, then the part (its own page), then the map of its task groups. */
+const crumbsTo = (w: Wave): { href: string | null; label: string }[] => [{ href: hrefs.overview(), label: "Overview" }, { href: hrefs.outcome(w.id), label: waveText(w) }];
 
 /** One line on what a task does: the owner note, or the Outcome without the sentence that repeats the title. */
 function whatItDoes(D: MapData, t: Issue): string {
   const note = D.ownerNote.get(t.id);
   if (note) return note;
-  const outcome = t.summary;
+  const outcome = summaryOf(t.id);
   const title = shortTitle(t).replace(/[.…]+$/, "");
   const rest = outcome.startsWith(title) ? outcome.slice(title.length).replace(/^[.:;,]?\s*/, "") : outcome;
   return clip(rest, 180) || shortTitle(t);
@@ -126,7 +115,7 @@ function card(ctx: Ctx, D: MapData, t: Issue, closeHref: string): Raw {
       <h3 class="mp-card-h3">${icon("arrow-right", 14)}Unlocks</h3>${taskList(D, D.unlocks(t), "Nothing waits for it.")}
       <dl class="mp-facts"><dt>Repo</dt><dd><code>${t.repoFull}</code></dd><dt>ID</dt><dd><code>${refOf(t)}</code></dd></dl>
     </div>
-    <footer class="mp-card-foot">${reviewActions(ctx, t.id, label)}<a class="btn btn-primary mp-full" href="${hrefs.issue(t)}">${icon("issue-open", 14)}Full details</a></footer>
+    <footer class="mp-card-foot">${reviewActions(ctx, t.id, label)}<a class="btn btn-primary mp-full" href="${hrefs.issue(t, { in: w ? `g:${w.slices.find((x) => x.issueIds.includes(t.id))?.reviewId ?? w.reviewId}` : null })}">${icon("issue-open", 14)}Full details</a></footer>
   </aside>`;
 }
 
@@ -152,8 +141,7 @@ function sameStage(at: MapAt, o: Opts, next: Route): boolean {
   if (next.kind !== "map" || next.at.level !== at.level) return false;
   const n = optsOf(next.params);
   if (n.mine !== o.mine || n.r !== o.r || n.all !== o.all || n.open.join(",") !== o.open.join(",")) return false;
-  if (at.level === 0) return true;
-  if (next.at.level === 0 || next.at.wave !== at.wave) return false;
+  if (next.at.wave !== at.wave) return false;
   return at.level !== 2 || (next.at.level === 2 && next.at.epic === at.epic);
 }
 
@@ -179,8 +167,20 @@ function keys(root: HTMLElement, ctx: Ctx, closeHref: string | null, upHref: str
     const status: ReviewStatus | null = e.key === "a" ? "approved" : e.key === "r" ? "change" : e.key === "q" ? "question" : null;
     const id = a.closest<HTMLElement>("[data-node]")?.dataset["reviewId"];
     if (!status || !id || !ctx.reviews.online || !shortcutsOn()) return false;
-    ctx.reviews.setVerdict(id, status);
-    if (status !== "approved") openReview(ctx, id, a.querySelector(".mp-tile-label, .mp-chip-t, .mp-stop-label")?.textContent ?? id);
+    const what = a.querySelector(".mp-tile-label, .mp-chip-t, .mp-stop-label")?.textContent ?? id;
+    // A part or a task group takes an ask (or approves everything in it); an issue takes a verdict.
+    const group = mapData(ctx).groupIssues.get(id);
+    if (group) {
+      if (status === "approved") void approveIssues(ctx, what, group, id);
+      else {
+        ctx.reviews.setAsk(id, status);
+        openReview(ctx, "ask", id, what);
+      }
+    } else if (status === "approved") void approveIssues(ctx, what, [id]);
+    else {
+      ctx.reviews.setVerdict(id, status);
+      openReview(ctx, "mark", id, what);
+    }
     return true;
   };
 }
@@ -195,86 +195,6 @@ function after(g: Graph, o: Opts) {
     if (page) wireCardLinks(page, o.t !== null && root.querySelector(".mp-card") !== null);
     wireCanvas(root, g);
     cardFocus(root, root.querySelector(".mp-card") ? o.t : null);
-  };
-}
-
-/** "Your review": the one progress count, with where to go next. */
-function reviewStrip(ctx: Ctx): Raw {
-  const D = mapData(ctx);
-  const t = overallTally(ctx);
-  const done = t.approved + t.change + t.question;
-  const parts = [t.change > 0 ? plural(t.change, "change asked", "changes asked") : "", t.question > 0 ? plural(t.question, "question") : "", t.stale > 0 ? `${t.stale} out of date` : ""].filter(Boolean);
-  const attention = t.change + t.question + t.stale;
-  return html`<section class="mp-review" id="mp-progress" aria-label="Your review">
-    ${ring(t, 52, tallyWords(t, "task groups"), html`<span>${t.total === 0 ? 0 : Math.round((done / t.total) * 100)}%</span>`)}
-    <div class="mp-review-text"><strong>${done} of ${t.total} task groups reviewed</strong><span class="muted">${parts.length > 0 ? parts.join(" · ") : done === 0 ? `Start at ${D.waves[0]?.id ?? ""}, then open a ${D.words.noun}.` : "Nothing is waiting on you."}</span></div>
-    <a class="btn sm" href="${hrefs.review()}">${attention > 0 ? "See what needs you" : "Open your review"}</a>
-  </section>`;
-}
-
-// ---- level 0: the big picture
-function pathStrip(D: MapData, o: Opts): Raw {
-  if (D.path.length < 2) return html``;
-  return html`<section class="mp-path" aria-labelledby="path-h"><h2 id="path-h">Longest path<span class="muted"> · in order, the way that sets the least time</span></h2>
-    <ol class="mp-path-list">${join(D.path.map((s) => {
-      const name = s.release ? s.release.name : s.wave.text.label;
-      const tag = s.release ? s.release.label : s.wave.id;
-      const href = hrefs.map({ level: 1, wave: s.wave.id }, q({ mine: o.mine, r: s.release?.label ?? null }));
-      return html`<li data-w="${s.wave.hue}"><a href="${href}"><span class="mp-path-name">${name}</span><span class="mp-wtag">${tag}</span></a></li>`;
-    }))}</ol></section>`;
-}
-
-function bigPicture(ctx: Ctx, D: MapData, o: Opts): View {
-  const at: MapAt = { level: 0 };
-  const sizeOf = (w: Wave): number => (o.mine ? w.owner : w.tasks.length);
-  const max = Math.max(1, ...D.waves.map(sizeOf));
-  const links = new Map<string, Map<string, number>>();
-  for (const [k, n] of D.waveLinks) {
-    const [from = "", to = ""] = k.split(">");
-    const row = links.get(from) ?? new Map<string, number>();
-    row.set(to, n);
-    links.set(from, row);
-  }
-  const stops = D.waves.map((w, i) => {
-    const n = sizeOf(w);
-    const wt = waveTally(ctx, w);
-    const needs = D.waveNeeds(w);
-    const unlocks = D.waveUnlocks(w);
-    return html`<li class="mp-stop ${o.mine && n === 0 ? "is-empty" : ""}" data-w="${w.hue}" data-node="${w.id}" data-zoom="${w.reviewId}" data-review-id="${w.reviewId}">
-      <a class="mp-node mp-stop-link" href="${hrefs.map({ level: 1, wave: w.id }, q({ mine: o.mine }))}">
-        <span class="mp-stop-top"><span aria-hidden="true">${ring(wt, 52, "", html`<span class="mp-ic">${icon(w.text.icon, 20)}</span>`)}</span></span>
-        <span class="mp-stop-name">${w.text.label === w.id ? "" : waveTag(w)}<span class="mp-stop-label">${w.text.label}</span></span>
-        <span class="mp-stop-verdict rv-slot" data-for="${w.reviewId}">${markPill(ctx.reviews, w.reviewId)}</span>
-        <span class="mp-goal">${w.text.goal}</span>
-        <span class="mp-size"><span class="mp-meter" aria-hidden="true"><i style="width:${Math.max(n > 0 ? 3 : 0, Math.round((n / max) * 100))}%"></i></span><span class="mp-n">${num(n)}<span class="mp-n-unit">${o.mine ? (n === 1 ? " task for you" : " tasks for you") : n === 1 ? " task" : " tasks"}</span></span>${o.mine ? html`<span class="mp-n-you" aria-hidden="true">${icon("person", 12)}</span>` : ""}${!o.mine && w.owner > 0 ? html`<span class="mp-you">${icon("person", 12)}${w.owner}<span class="visually-hidden"> yours</span></span>` : ""}</span>
-        <span class="mp-rel-words"><span class="mp-rw"><b>Needs</b> ${chips(needs, "nothing")}</span><span class="mp-rw"><b>Unlocks</b> ${chips(unlocks, "nothing")}</span></span>
-        <span class="visually-hidden">${tallyWords(wt, "task groups")}</span>
-      </a>
-      ${i === 0 ? html`<span class="mp-start">${icon("flag", 12)}Start here</span>` : ""}
-    </li>`;
-  });
-  const g: Graph = {
-    base: D.waves.slice(1).map((w, i): Edge => ({ from: D.waves[i]?.id ?? "", to: w.id, kind: "seq" })),
-    links,
-    layout: "flow",
-    selected: null,
-    note: () => html``,
-  };
-  const owner = D.waves.reduce((a, w) => a + w.owner, 0);
-  return {
-    title: "Map",
-    body: html`<div class="mp mp-l0">${toolbar(D, at, o, [crumbBig(o, true)], null)}
-      <div class="mp-page">
-        <header class="mp-hero"><div><h1>${o.mine ? `Your ${owner} tasks, ${D.words.noun} by ${D.words.noun}` : `The roadmap in ${plural(D.waves.length, D.words.noun)}`}</h1><p>Start at <strong>${D.waves[0]?.id ?? ""}</strong>. Open a ${D.words.noun} to look inside.</p></div>
-          <p class="mp-hero-links"><a class="btn" href="${hrefs.map(at, { tour: "1" })}">${icon("flag", 14)}Walk me through it</a><a class="btn-link" href="${hrefs.proposal()}">Read the full plan</a></p></header>
-        ${reviewStrip(ctx)}
-        <div class="mp-canvas mp-journey-wrap"><svg class="mp-edges" aria-hidden="true"></svg><ol class="mp-journey" aria-label="${D.words.Noun}s ${D.words.ordered}">${join(stops)}</ol></div>
-        ${pathStrip(D, o)}
-      </div></div>`,
-    after: after(g, o),
-    onReview: () => true,
-    onKey: keys(document.body, ctx, null, null, hrefs.map(at, q({ mine: !o.mine }))),
-    keep: (next) => sameStage(at, o, next),
   };
 }
 
@@ -296,30 +216,8 @@ const nameList = (names: readonly string[]): string => `${names.slice(0, 2).map(
 /** Code quotes only make sense where the text is styled. */
 const plain = (s: string): string => s.replace(/`/g, "");
 
-function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
-  const at: MapAt = { level: 1, wave: w.id };
-  const rel: Release | null = w.releases.length === 0 || o.r === "all" ? null : (w.releases.find((r) => r.label === o.r) ?? w.releases[0] ?? null);
-  const tasks = w.tasks.filter((t) => (!rel || rel.taskIds.has(t.id)) && (!o.mine || isOwner(t)));
-  const inView = new Set(tasks.map((t) => t.id));
-  const asTasks = w.owner === w.tasks.length;
-  const keep = keepOf(o);
-  const tiles: Tile[] = asTasks
-    ? tasks.map((t) => ({ id: t.id, plan: t.plan, label: labelOf(D, t), line: D.ownerNote.get(t.id) ?? "", tasks: [t], href: hrefs.map(at, q({ ...keep, t: t.id })), reviewId: t.id, task: t }))
-    : w.slices
-        .map((s: Slice): Tile => ({ id: s.id, plan: s.epic.plan, label: s.label, line: s.line, tasks: s.tasks.filter((t) => inView.has(t.id)), href: hrefs.map({ level: 2, wave: w.id, epic: s.id }, q(keep)), reviewId: s.reviewId, task: null }))
-        .filter((tl) => tl.tasks.length > 0);
-  const tileOf = new Map<string, string>();
-  for (const tl of tiles) for (const t of tl.tasks) tileOf.set(t.id, tl.id);
-
-  const depth = depths(tasks, D.needs);
-  const maxD = Math.max(0, ...depth.values());
-  const bandCount = Math.min(4, maxD + 1);
-  const startOf = (tl: Tile): number => {
-    const ds = tl.tasks.map((t) => depth.get(t.id) ?? 0).sort((a, b) => a - b);
-    return ds[Math.floor((ds.length - 1) / 2)] ?? 0;
-  };
-  const rawBand = (tl: Tile): number => Math.min(bandCount - 1, Math.floor((startOf(tl) * bandCount) / (maxD + 1)));
-
+/** Which tiles of the part lead to which: links (from -> to), incoming (to -> from), and the other parts a tile waits for. */
+function tileLinks(D: MapData, w: Wave, tasks: readonly Issue[], tileOf: ReadonlyMap<string, string>): { links: Map<string, Map<string, number>>; incoming: Map<string, Map<string, number>>; external: Map<string, Set<string>> } {
   const links = new Map<string, Map<string, number>>();
   const incoming = new Map<string, Map<string, number>>();
   const external = new Map<string, Set<string>>();
@@ -339,20 +237,13 @@ function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
       }
     }
   }
-  const route: string[] = [];
-  const chain = longestChain(tasks, D.needs);
-  for (const t of chain) {
-    const id = tileOf.get(t.id);
-    if (id && route[route.length - 1] !== id) route.push(id);
-  }
-  const onRoute = new Set(route.length > 1 ? route : []);
-  const byTile = new Map(tiles.map((tl) => [tl.id, tl]));
-  const label = (id: string): string => plain(byTile.get(id)?.label ?? id);
+  return { links, incoming, external };
+}
 
-  // The areas (lanes): the one holding the start of the longest chain first, then by size. Open lanes until about BOX_CAP boxes.
+/** The areas (lanes) to show: the one holding the start of the longest chain first, then by size, until about BOX_CAP boxes; the rest are folded. */
+function chooseLanes(tiles: readonly Tile[], firstPlan: string | undefined, o: Opts): { laneSize: ReadonlyMap<string, number>; shownLanes: string[]; folded: string[]; foldedBoxes: number } {
   const laneSize = new Map<string, number>();
   for (const tl of tiles) laneSize.set(tl.plan, (laneSize.get(tl.plan) ?? 0) + 1);
-  const firstPlan = byTile.get(route[0] ?? "")?.plan;
   const lanes = [...laneSize].sort((a, b) => (a[0] === firstPlan ? -1 : b[0] === firstPlan ? 1 : b[1] - a[1])).map(([plan]) => plan);
   const shownLanes: string[] = [];
   let boxes = 0;
@@ -367,7 +258,92 @@ function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
     }
   }
   const folded = lanes.filter((p) => !shownLanes.includes(p));
-  const foldedBoxes = folded.reduce((a, p) => a + (laneSize.get(p) ?? 0), 0);
+  return { laneSize, shownLanes, folded, foldedBoxes: folded.reduce((a, p) => a + (laneSize.get(p) ?? 0), 0) };
+}
+
+/** The areas that did not fit, as a list with a way to open each, or the way back to fewer. */
+function foldedAreas(i: { D: MapData; at: MapAt; o: Opts; keep: ReturnType<typeof keepOf>; tiles: readonly Tile[]; laneSize: ReadonlyMap<string, number>; folded: readonly string[]; foldedBoxes: number; asTasks: boolean }): Raw | "" {
+  const { D, at, o, keep, tiles, laneSize, folded, foldedBoxes, asTasks } = i;
+  return folded.length > 0
+    ? html`<section class="mp-folded" aria-labelledby="folded-h"><h2 id="folded-h">${plural(foldedBoxes, asTasks ? "more task" : "more task group")} in ${plural(folded.length, "other area")}</h2>
+        <ul>${join(folded.map((plan) => {
+          const p = D.productOf(plan);
+          const mine = tiles.filter((tl) => tl.plan === plan).reduce((a, tl) => a + tl.tasks.filter(isOwner).length, 0);
+          return html`<li><a class="mp-folded-row" href="${hrefs.map(at, q({ ...keep, open: [...o.open, plan] }))}">${icon(p.icon, 16)}<span class="mp-folded-name">${p.name}</span><span class="muted">${plural(laneSize.get(plan) ?? 0, asTasks ? "task" : "task group")}${mine > 0 ? `, ${mine} yours` : ""}</span><span class="mp-folded-act">Show${icon("chevron-down", 12)}</span></a></li>`;
+        }))}</ul>
+        <a class="btn" href="${hrefs.map(at, q({ ...keep, open: [], all: true }))}">Show ${foldedBoxes} more</a></section>`
+    : o.all || o.open.length > 0
+      ? html`<p class="mp-fewer"><a class="btn-link" href="${hrefs.map(at, q({ ...keep, open: [], all: false }))}">Show fewer</a></p>`
+      : "";
+}
+
+/** The boxes of a part: its tasks, when they are all the owner's, else its task groups. */
+function tilesOf(D: MapData, w: Wave, at: MapAt, keep: ReturnType<typeof keepOf>, tasks: readonly Issue[], inView: ReadonlySet<string>, asTasks: boolean): Tile[] {
+  return asTasks
+    ? tasks.map((t) => ({ id: t.id, plan: t.plan, label: labelOf(D, t), line: D.ownerNote.get(t.id) ?? "", tasks: [t], href: hrefs.map(at, q({ ...keep, t: t.id })), reviewId: t.id, task: t }))
+    : w.slices
+        .map((s: Slice): Tile => ({ id: s.id, plan: s.epic.plan, label: s.label, line: s.line, tasks: s.tasks.filter((t) => inView.has(t.id)), href: hrefs.map({ level: 2, wave: w.id, epic: s.id }, q(keep)), reviewId: s.reviewId, task: null }))
+        .filter((tl) => tl.tasks.length > 0);
+}
+
+/** The releases of a part as stepping stones, and the goal of the one shown. */
+function stonesOf(w: Wave, at: MapAt, o: Opts, rel: Release | null): Raw | "" {
+  return w.releases.length > 0
+    ? html`<nav class="mp-stones-wrap" aria-label="${w.id} releases"><ol class="mp-stones">${join(w.releases.map((r) => html`<li><a class="mp-stone" href="${hrefs.map(at, q({ mine: o.mine, r: r.label }))}" ${rel === r ? html`aria-current="true"` : ""}><span class="mp-stone-name">${r.name}</span><span class="mp-stone-tag">${r.label}</span><span class="mp-stone-n">${plural(r.taskIds.size, "task")}${r.ownerIds.length > 0 ? html` <span class="mp-you">+${r.ownerIds.length} from W0</span>` : ""}</span></a></li>`))}<li><a class="mp-stone mp-stone-all" href="${hrefs.map(at, q({ mine: o.mine, r: "all" }))}" ${rel ? "" : html`aria-current="true"`}><span class="mp-stone-name">All of ${w.id}</span><span class="mp-stone-n">${plural(w.tasks.length, "task")}</span></a></li></ol>
+      ${rel ? html`<p class="mp-rel-goal"><strong>${rel.name} (${rel.label}):</strong> ${rel.goal}${rel.ownerIds.length > 0 ? ` It also needs ${plural(rel.ownerIds.length, "of your W0 decisions", "of your W0 decisions")}.` : ""}</p>` : ""}</nav>`
+    : "";
+}
+
+/** The longest path of the part, as words. */
+function chainOf(route: readonly string[], chain: readonly Issue[], byTile: ReadonlyMap<string, Tile>, label: (id: string) => string): Raw | "" {
+  return route.length > 1
+    ? html`<section class="mp-chain" aria-labelledby="chain-h"><h2 id="chain-h">Longest path here<span class="muted"> · ${plural(chain.length, "task")}, each waits for the one before</span></h2>
+        <ol>${join([...new Set(route)].slice(0, 7).map((id) => html`<li><a href="${byTile.get(id)?.href ?? "#"}">${label(id)}</a></li>`))}${new Set(route).size > 7 ? html`<li class="muted">+${new Set(route).size - 7} more</li>` : ""}</ol></section>`
+    : "";
+}
+
+/** What you get, what the part needs and what it needs from you. */
+function partSummary(D: MapData, w: Wave): Raw {
+  const needsW = D.waveNeeds(w);
+  const youText = w.owner === w.tasks.length ? `All ${plural(w.owner, "task")} are yours.` : w.owner > 0 ? `${w.owner} of ${w.tasks.length} tasks ${w.owner === 1 ? "is" : "are"} yours.` : needsW.some((x) => x.n === 0) ? "No task here is yours. W0 holds what it needs from you." : "Nothing here is yours.";
+  return html`<dl class="mp-plain">
+    ${w.text.gets ? html`<div><dt>You get</dt><dd>${w.text.gets}</dd></div>` : ""}
+    <div><dt>It needs</dt><dd>${needsW.length > 0 ? html`${chips(needsW, "")} to finish first` : "Nothing. It can start first."}</dd></div>
+    <div><dt>From you</dt><dd>${youText}</dd></div></dl>`;
+}
+
+function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
+  const at: MapAt = { level: 1, wave: w.id };
+  const rel: Release | null = w.releases.length === 0 || o.r === "all" ? null : (w.releases.find((r) => r.label === o.r) ?? w.releases[0] ?? null);
+  const tasks = w.tasks.filter((t) => (!rel || rel.taskIds.has(t.id)) && (!o.mine || isOwner(t)));
+  const inView = new Set(tasks.map((t) => t.id));
+  const asTasks = w.owner === w.tasks.length;
+  const keep = keepOf(o);
+  const tiles = tilesOf(D, w, at, keep, tasks, inView, asTasks);
+  const tileOf = new Map<string, string>();
+  for (const tl of tiles) for (const t of tl.tasks) tileOf.set(t.id, tl.id);
+
+  const depth = depths(tasks, D.needs);
+  const maxD = Math.max(0, ...depth.values());
+  const bandCount = Math.min(4, maxD + 1);
+  const startOf = (tl: Tile): number => {
+    const ds = tl.tasks.map((t) => depth.get(t.id) ?? 0).sort((a, b) => a - b);
+    return ds[Math.floor((ds.length - 1) / 2)] ?? 0;
+  };
+  const rawBand = (tl: Tile): number => Math.min(bandCount - 1, Math.floor((startOf(tl) * bandCount) / (maxD + 1)));
+
+  const { links, incoming, external } = tileLinks(D, w, tasks, tileOf);
+  const route: string[] = [];
+  const chain = longestChain(tasks, D.needs);
+  for (const t of chain) {
+    const id = tileOf.get(t.id);
+    if (id && route[route.length - 1] !== id) route.push(id);
+  }
+  const onRoute = new Set(route.length > 1 ? route : []);
+  const byTile = new Map(tiles.map((tl) => [tl.id, tl]));
+  const label = (id: string): string => plain(byTile.get(id)?.label ?? id);
+
+  const { laneSize, shownLanes, folded, foldedBoxes } = chooseLanes(tiles, byTile.get(route[0] ?? "")?.plan, o);
   const visible = tiles.filter((tl) => shownLanes.includes(tl.plan));
   const used = [...new Set(visible.map(rawBand))].sort((a, b) => a - b);
   const bandOf = (tl: Tile): number => used.indexOf(rawBand(tl));
@@ -382,9 +358,9 @@ function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
     return html`<div class="mp-tile ${onRoute.has(tl.id) ? "is-route" : ""} ${tl.task && tl.task.id === o.t ? "is-selected" : ""}" data-node="${tl.id}" data-zoom="${tl.id}" data-review-id="${tl.reviewId}">
       <a class="mp-node mp-tile-link" href="${tl.href}" ${tl.task ? html`data-t="${tl.task.id}"` : ""} ${tl.task && tl.task.id === o.t ? html`aria-current="true"` : ""}>
         <span class="mp-tile-label">${tl.task ? titleHtml(tl.label) : tl.label}</span>${blocks}
-        <span class="mp-tile-n">${tl.task ? "1 task" : plural(tl.tasks.length, "task")}${you > 0 && !tl.task ? html` · <span class="mp-you">${icon("person", 12)}${you}<span class="visually-hidden"> yours</span></span>` : ""}${onRoute.has(tl.id) ? html` · <span class="mp-route-tag">longest path</span>` : ""}</span>
-        <span class="mp-tile-rel"><span class="mp-rw"><b>Needs</b> ${needText || html`<span class="muted">nothing here</span>`}</span><span class="mp-rw"><b>Unlocks</b> ${unl.length > 0 ? nameList(unl) : html`<span class="muted">nothing here</span>`}</span></span>
-        <span class="mp-tile-v rv-slot" data-for="${tl.reviewId}">${markPill(ctx.reviews, tl.reviewId)}</span>
+        <span class="mp-tile-n">${tl.task ? "1 task" : plural(tl.tasks.length, "task")}${you > 0 && !tl.task ? html` · <span class="mp-you">${icon("person", 12)}${you}<span class="visually-hidden"> for you</span></span>` : ""}${onRoute.has(tl.id) ? html` · <span class="mp-route-tag">longest path</span>` : ""}</span>
+        <span class="mp-tile-rel">${relLines(needText ? html`${needText}` : null, unl.length > 0 ? html`${nameList(unl)}` : null)}</span>
+        ${tl.task ? html`<span class="mp-tile-v rv-slot" data-for="${tl.reviewId}">${markPill(ctx.reviews, tl.reviewId)}</span>` : html`<span class="mp-tile-v rv-slot" data-group="${tl.reviewId}">${groupPillOf(ctx, tl.reviewId)}</span>`}
       </a>
     </div>`;
   };
@@ -403,17 +379,7 @@ function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
     const p = D.productOf(plan);
     return html`<div class="mp-lane-bg" style="--r:${r + 1}" aria-hidden="true"></div><p class="mp-lane-h" style="--r:${r + 1}" aria-hidden="true">${icon(p.icon, 16)}<span>${p.name}</span></p>`;
   }));
-  const foldedList = folded.length > 0
-    ? html`<section class="mp-folded" aria-labelledby="folded-h"><h2 id="folded-h">${plural(foldedBoxes, asTasks ? "more task" : "more task group")} in ${plural(folded.length, "other area")}</h2>
-        <ul>${join(folded.map((plan) => {
-          const p = D.productOf(plan);
-          const mine = tiles.filter((tl) => tl.plan === plan).reduce((a, tl) => a + tl.tasks.filter(isOwner).length, 0);
-          return html`<li><a class="mp-folded-row" href="${hrefs.map(at, q({ ...keep, open: [...o.open, plan] }))}">${icon(p.icon, 16)}<span class="mp-folded-name">${p.name}</span><span class="muted">${plural(laneSize.get(plan) ?? 0, asTasks ? "task" : "task group")}${mine > 0 ? `, ${mine} yours` : ""}</span><span class="mp-folded-act">Show${icon("chevron-down", 12)}</span></a></li>`;
-        }))}</ul>
-        <a class="btn" href="${hrefs.map(at, q({ ...keep, open: [], all: true }))}">Show ${foldedBoxes} more</a></section>`
-    : o.all || o.open.length > 0
-      ? html`<p class="mp-fewer"><a class="btn-link" href="${hrefs.map(at, q({ ...keep, open: [], all: false }))}">Show fewer</a></p>`
-      : "";
+  const foldedList = foldedAreas({ D, at, o, keep, tiles, laneSize, folded, foldedBoxes, asTasks });
 
   const sel = asTasks && o.t ? tasks.find((t) => t.id === o.t) : undefined;
   const g: Graph = {
@@ -428,31 +394,20 @@ function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
     },
   };
 
-  const stones = w.releases.length > 0
-    ? html`<nav class="mp-stones-wrap" aria-label="${w.id} releases"><ol class="mp-stones">${join(w.releases.map((r) => html`<li><a class="mp-stone" href="${hrefs.map(at, q({ mine: o.mine, r: r.label }))}" ${rel === r ? html`aria-current="true"` : ""}><span class="mp-stone-name">${r.name}</span><span class="mp-stone-tag">${r.label}</span><span class="mp-stone-n">${plural(r.taskIds.size, "task")}${r.ownerIds.length > 0 ? html` <span class="mp-you">+${r.ownerIds.length} from W0</span>` : ""}</span></a></li>`))}<li><a class="mp-stone mp-stone-all" href="${hrefs.map(at, q({ mine: o.mine, r: "all" }))}" ${rel ? "" : html`aria-current="true"`}><span class="mp-stone-name">All of ${w.id}</span><span class="mp-stone-n">${plural(w.tasks.length, "task")}</span></a></li></ol>
-      ${rel ? html`<p class="mp-rel-goal"><strong>${rel.name} (${rel.label}):</strong> ${rel.goal}${rel.ownerIds.length > 0 ? ` It also needs ${plural(rel.ownerIds.length, "of your W0 decisions", "of your W0 decisions")}.` : ""}</p>` : ""}</nav>`
-    : "";
-  const chainStrip = route.length > 1
-    ? html`<section class="mp-chain" aria-labelledby="chain-h"><h2 id="chain-h">Longest path here<span class="muted"> · ${plural(chain.length, "task")}, each waits for the one before</span></h2>
-        <ol>${join([...new Set(route)].slice(0, 7).map((id) => html`<li><a href="${byTile.get(id)?.href ?? "#"}">${label(id)}</a></li>`))}${new Set(route).size > 7 ? html`<li class="muted">+${new Set(route).size - 7} more</li>` : ""}</ol></section>`
-    : "";
-  const needsW = D.waveNeeds(w);
-  const youText = w.owner === w.tasks.length ? `All ${plural(w.owner, "task")} are yours.` : w.owner > 0 ? `${w.owner} of ${w.tasks.length} tasks ${w.owner === 1 ? "is" : "are"} yours.` : needsW.some((x) => x.n === 0) ? "No task here is yours. W0 holds what it needs from you." : "Nothing here is yours.";
-  const summary = html`<dl class="mp-plain">
-    ${w.text.gets ? html`<div><dt>You get</dt><dd>${w.text.gets}</dd></div>` : ""}
-    <div><dt>It needs</dt><dd>${needsW.length > 0 ? html`${chips(needsW, "")} to finish first` : "Nothing. It can start first."}</dd></div>
-    <div><dt>From you</dt><dd>${youText}</dd></div></dl>`;
+  const stones = stonesOf(w, at, o, rel);
+  const chainStrip = chainOf(route, chain, byTile, label);
+  const summary = partSummary(D, w);
   const empty = tiles.length === 0;
-  const tally = waveTally(ctx, w);
-  const bar = toolbar(D, at, o, [crumbBig(o, false), { href: null, label: `${waveText(w)}` }], w);
+  const ws = waveState(ctx, w);
+  const bar = toolbar(D, at, o, [...crumbsTo(w), { href: null, label: "Task groups" }], w);
   const body = html`
     <div class="mp-page">
       <header class="mp-head" data-zoom-head>
-        <span aria-hidden="true">${ring(tally, 64, "", html`<span class="mp-ic mp-ic-lg">${icon(w.text.icon, 24)}</span>`)}</span>
+        <span aria-hidden="true">${ring(ws.counts, 64, "", html`<span class="mp-ic mp-ic-lg">${icon(w.text.icon, 24)}</span>`)}</span>
         <div class="mp-head-text"><p class="mp-kicker">${w.id}</p><h1>${w.text.label}</h1><p class="mp-goal">${w.text.goal}</p>
-          <p class="mp-meta">${plural(tasks.length, o.mine ? "task for you" : "task", o.mine ? "tasks for you" : "tasks")}${asTasks ? "" : ` in ${plural(tiles.length, "task group")}`} · ${plural(laneSize.size, "area")} · <a href="${hrefs.proposal(`step-${w.n}`)}">Read the full text of ${w.id}</a></p></div>
+          <p class="mp-meta">${plural(tasks.length, o.mine ? "task for you" : "task", o.mine ? "tasks for you" : "tasks")}${asTasks ? "" : ` in ${plural(tiles.length, "task group")}`} · ${plural(laneSize.size, "area")}</p></div>
       </header>
-      <div class="mp-split"><aside class="mp-split-side" aria-label="Verdict and summary"><div class="mp-head-rv">${partActions(ctx, { id: w.reviewId, wave: w.id, name: w.id, scope: { ids: w.reviewIds, groups: w.slices.length, tasks: w.tasks.length }, progress: tallyWords(tally, "task groups") })}</div>
+      <div class="mp-split"><aside class="mp-split-side" aria-label="Verdict and summary"><div class="mp-head-rv">${partActions(ctx, { id: w.reviewId, name: partName(ctx, w), issueIds: w.issueIds })}</div>
       ${summary}</aside><div class="mp-split-main">
       ${stones}
       ${chainStrip}
@@ -466,8 +421,12 @@ function waveView(ctx: Ctx, D: MapData, w: Wave, o: Opts): View {
     title: `${waveText(w)} · Map`,
     body: html`<div class="mp mp-l1" data-w="${w.hue}">${frame(bar, body, sel ? card(ctx, D, sel, closeHref) : html``)}</div>`,
     after: after(g, o),
-    onReview: () => true,
-    onKey: keys(document.body, ctx, sel ? closeHref : null, hrefs.map({ level: 0 }, q({ mine: o.mine })), hrefs.map(at, q({ ...keep, mine: !o.mine }))),
+    onReview: () => {
+      const head = document.querySelector(".mp-head > span[aria-hidden]");
+      if (head) head.innerHTML = ring(waveState(ctx, w).counts, 64, "", html`<span class="mp-ic mp-ic-lg">${icon(w.text.icon, 24)}</span>`).value;
+      return false;
+    },
+    onKey: keys(document.body, ctx, sel ? closeHref : null, hrefs.outcome(w.id), hrefs.map(at, q({ ...keep, mine: !o.mine }))),
     keep: (next) => sameStage(at, o, next),
   };
 }
@@ -536,17 +495,17 @@ function epicView(ctx: Ctx, D: MapData, w: Wave, s: Slice, o: Opts): View {
   const needG = groups(D.needs);
   const unlG = groups(D.unlocks);
   const you = tasks.filter(isOwner).length;
-  const bar = toolbar(D, at, o, [crumbBig(o, false), { href: hrefs.map({ level: 1, wave: w.id }, q(keep)), label: `${waveText(w)}` }, { href: null, label: s.label }], w);
-  const marked = ctx.reviews.tally(s.tasks.map((t) => t.id));
+  const bar = toolbar(D, at, o, [...crumbsTo(w), { href: hrefs.map({ level: 1, wave: w.id }, q(keep)), label: "Task groups" }, { href: null, label: s.label }], w);
+  const ss = sliceState(ctx, s);
   const body = html`
     <div class="mp-page">
       <header class="mp-head" data-zoom-head>
         <span class="mp-ic mp-ic-lg" aria-hidden="true">${icon(p.icon, 28)}</span>
         <div class="mp-head-text"><p class="mp-kicker">${w.id} · ${p.name}</p><h1>${s.label}</h1>${s.line ? html`<p class="mp-goal">${titleHtml(s.line)}</p>` : ""}
-          <p class="mp-meta">${plural(tasks.length, "task")} in ${w.id} · ${plural(steps.length, "step")}${you > 0 ? html` · <span class="mp-you">${icon("person", 12)}${you} yours</span>` : ""}${marked.total - marked.left > 0 ? ` · ${marked.approved + marked.change + marked.question} of ${marked.total} tasks have their own mark` : ""}${rel ? ` · dotted tasks are not in ${rel.name}` : ""}</p>
+          <p class="mp-meta">${plural(tasks.length, "task")} in ${w.id} · ${plural(steps.length, "step")}${you > 0 ? html` · <span class="mp-you">${icon("person", 12)}${you} for you</span>` : ""}${ss.counts.total - ss.counts.unmarked > 0 ? html` · <span data-words>${issueWords(ss.counts)}</span>` : ""}${rel ? ` · dotted tasks are not in ${rel.name}` : ""}</p>
           <p class="mp-epic-rel"><span><b>Needs</b> ${groupLinks(needG, "nothing in other task groups")}</span><span><b>Unlocks</b> ${groupLinks(unlG, "nothing in other task groups")}</span></p></div>
       </header>
-      <div class="mp-split"><aside class="mp-split-side" aria-label="Your verdict"><div class="mp-head-rv">${reviewActions(ctx, s.reviewId, s.label)}</div></aside><div class="mp-split-main">
+      <div class="mp-split"><aside class="mp-split-side" aria-label="Your verdict"><div class="mp-head-rv">${partActions(ctx, { id: s.reviewId, name: s.label, issueIds: s.issueIds })}</div></aside><div class="mp-split-main">
       ${tasks.length === 0 ? html`<div class="mp-empty">${icon("person", 28)}<p><strong>Nothing for you in this task group.</strong></p></div>` : html`<div class="mp-canvas mp-steps-wrap"><svg class="mp-edges" aria-hidden="true"></svg>${list}</div><p class="mp-note"></p>`}
       </div></div>
     </div>`;
@@ -555,20 +514,31 @@ function epicView(ctx: Ctx, D: MapData, w: Wave, s: Slice, o: Opts): View {
     title: `${s.label} · ${w.id} · Map`,
     body: html`<div class="mp mp-l2" data-w="${w.hue}">${frame(bar, body, sel ? card(ctx, D, sel, closeHref) : html``)}</div>`,
     after: after(g, o),
-    onReview: () => true,
+    onReview: () => {
+      const meta = document.querySelector(".mp-meta [data-words]");
+      if (meta) meta.textContent = issueWords(sliceState(ctx, s).counts);
+      return false;
+    },
     onKey: keys(document.body, ctx, sel ? closeHref : null, hrefs.map({ level: 1, wave: w.id }, q(keep)), hrefs.map(at, q({ ...keep, mine: !o.mine }))),
     keep: (next) => sameStage(at, o, next),
   };
 }
 
 function lost(what: string): View {
-  return { title: "Not on the map", body: html`<div class="container page-body"><div class="blankslate big">${icon("map", 40)}<h1>Not on the map</h1><p>There is no ${what} here.</p><p><a class="btn btn-primary" href="${hrefs.map({ level: 0 })}">Back to the big picture</a></p></div></div>` };
+  return { title: "Not on the map", body: html`<div class="container page-body"><div class="blankslate big">${icon("map", 40)}<h1>Not on the map</h1><p>There is no ${what} here.</p><p><a class="btn btn-primary" href="${hrefs.overview()}">Go to the overview</a></p></div></div>` };
+}
+
+/** `#/map`: every part as one row that opens its map. The tab in the main navigation lands here. */
+export function mapsView(ctx: Ctx): View {
+  const D = mapData(ctx);
+  const noun = D.words.Noun.toLowerCase();
+  const row = (w: Wave): Raw => html`<li class="mp-pick" data-w="${w.hue}"><a class="row-link" href="${hrefs.map({ level: 1, wave: w.id })}">${waveChip(w)}<span class="mp-pick-name">${w.text.label}</span></a><span class="muted">${plural(w.tasks.length, "task")} in ${plural(w.slices.length, "task group")}</span>${groupPillOf(ctx, w.reviewId)}</li>`;
+  return { title: "Map", body: html`<div class="container page-body"><h1>Map</h1><p class="muted">Pick a ${noun} to see its task groups and what each one waits for.</p><ul class="mp-picks">${join(D.waves.map(row))}</ul></div>` };
 }
 
 export function mapView(ctx: Ctx, at: MapAt, params: URLSearchParams): View {
   const D = mapData(ctx);
   const o = optsOf(params);
-  if (at.level === 0) return bigPicture(ctx, D, o);
   const w = D.waves.find((x) => x.id === at.wave);
   if (!w) return lost(`wave ${at.wave}`);
   if (at.level === 1) return waveView(ctx, D, w, o);
@@ -579,7 +549,7 @@ export function mapView(ctx: Ctx, at: MapAt, params: URLSearchParams): View {
 /** The element that grows into the next view, and the one it becomes, for a one-level zoom. */
 export function mapZoom(prev: Route, next: Route): { readonly from: string; readonly to: string } | null {
   if (prev.kind !== "map" || next.kind !== "map") return null;
-  const key = (at: MapAt): string => (at.level === 1 ? `wave/${at.wave}` : at.level === 2 ? at.epic : "");
+  const key = (at: MapAt): string => (at.level === 1 ? `w:${at.wave}` : at.level === 2 ? at.epic : "");
   const sel = (at: MapAt): string => `[data-zoom="${CSS.escape(key(at))}"]`;
   if (next.at.level === prev.at.level + 1) return { from: sel(next.at), to: "[data-zoom-head]" };
   if (prev.at.level === next.at.level + 1) return { from: "[data-zoom-head]", to: sel(prev.at) };

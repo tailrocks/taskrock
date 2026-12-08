@@ -1,9 +1,10 @@
+import type { ScheduleFacts } from "./facts";
 import type { Raw } from "./html";
 import type { Model } from "./model";
-import type { MatchCtx } from "./query";
+
 import type { ReviewStore } from "./reviews";
 import type { Route } from "./router";
-import type { Content, DatasetInfo, PlanScheduleT, Proposal } from "./schema";
+import type { AppliedViewT, Content, DatasetInfo, PlanHealthT, PlanScheduleT, Proposal } from "./schema";
 
 export interface Ctx {
   readonly model: Model;
@@ -12,9 +13,21 @@ export interface Ctx {
   /** The plan's own words: wave names, products, the story. */
   readonly content: Content;
   readonly dataset: DatasetInfo;
+  /** When the plan's issue file was written (ISO). */
+  readonly generated: string;
+  /** Issues no part holds: they cannot be approved through a part, so the plan is not ready while there are any. */
+  readonly unassigned: readonly string[];
   /** The capacity-based date estimate, when the plan has one. */
   readonly schedule: PlanScheduleT | null;
-  readonly match: MatchCtx;
+  /** The headline numbers of the schedule, computed once (src/facts.ts); null without a schedule. */
+  readonly facts: ScheduleFacts | null;
+  /** What the page may say about the apply result: nothing yet, a result, one that cannot be read, or one about another version of the plan. It changes while the page is open, without the plan being loaded again. */
+  applied: AppliedViewT;
+  /** What the converter's report and the check results say about the plan; empty when the data has none. */
+  readonly health: PlanHealthT;
+  /** The plan digest the apply run prints (`sha256:` and 64 hex); null or absent when there is none to show. */
+  readonly digest?: string | null;
+
 }
 
 export interface View {

@@ -40,7 +40,7 @@ The browser app boots from `GET /api/snapshot`, builds a model of the issues, an
 
 1. Write the fixtures and the tests.
 2. Write `model.ts`, `facts.ts`, `names.ts`, `queue.ts`, `health.ts`.
-3. Write `router.ts`, `focus.ts`, `main.ts`, the two pages and the shell (port `chrome.ts` use from the kept modules).
+3. Write `router.ts`, `focus.ts`, `main.ts`, the two pages and the shell (port the shared helpers from the kept modules).
 4. Run the Done when commands.
 5. List in the pull request each mutation and the test it turned red: count a container as a leaf; count a leaf twice; recount in a view; sort a missing wave first; include link blockers; throw on a bad escape.
 

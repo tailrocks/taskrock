@@ -87,7 +87,7 @@ A journey (A, G) with fixed zoom stops (B). Inside a wave, product lanes by time
 
 ## 7. Self-critique results (2026-12-08)
 
-`bun scripts/shoot-map.ts http://127.0.0.1:4180/` runs against a test server (`REVIEWS_FILE` set to a scratch file). It renders 10 views at 400, 700 and 1280 px, light and dark, into `shots/map-*.png`. It fails on console errors, page exceptions, horizontal overflow, or a big picture taller than 800 px. It also checks a review round trip, the zoom transition and the keys.
+`bun scripts/shoot-v4.ts http://127.0.0.1:4180/` runs against a test server (`bun server.ts --config <config with scratch stores> --port 4180`). It renders every main view at 400, 700, 1280 and 1600 px, light and dark, into `shots/v4/`. It only reads. It fails on console errors, page exceptions, horizontal overflow and targets under 24 px.
 
 | # | First render | Fix |
 |---|---|---|

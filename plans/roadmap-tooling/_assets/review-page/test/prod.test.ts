@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/app";
 import { loadConfig } from "../server/config";
-import { ROOT } from "./fixture";
+import { DATA, ROOT } from "./fixture";
 
 const temp: string[] = [];
 const tmp = (): string => {
@@ -29,7 +29,7 @@ afterEach(() => undefined);
 
 async function prod(dist: string): Promise<(path: string, init?: RequestInit) => Promise<Response>> {
   const dir = tmp();
-  await Bun.write(join(dir, "config.json"), JSON.stringify({ datasets: [{ id: "chainargos", name: "ChainArgos", review: join(ROOT, "review.next.json"), proposal: join(ROOT, "proposal.json"), content: join(ROOT, "content/chainargos.json"), reviews: join(dir, "rv.json") }] }));
+  await Bun.write(join(dir, "config.json"), JSON.stringify({ datasets: [{ id: "demo", name: "demo", review: join(DATA, "review.next.json"), proposal: join(DATA, "proposal.json"), content: join(DATA, "content/demo.json"), reviews: join(dir, "rv.json") }] }));
   const app = await createApp({ config: await loadConfig(join(dir, "config.json")), dev: false, dist, log: () => undefined });
   return (path, init) => app.fetch(new Request(new URL(path, "http://127.0.0.1:4999"), init));
 }

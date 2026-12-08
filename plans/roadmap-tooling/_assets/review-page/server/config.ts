@@ -20,6 +20,10 @@ const DatasetEntry = z.object({
   /** Optional sources gen-proposal reads. */
   waves: z.optional(z.string()),
   plan: z.optional(z.string()),
+  /** Optional: `taskrock check --json` output for this plan. The plan-health strip shows it when present. */
+  check: z.optional(z.string()),
+  /** Optional: the result file `taskrock apply` writes. The review page shows its progress and the key-to-issue map when present. */
+  applied: z.optional(z.string()),
 });
 const ConfigFile = z.object({ datasets: z.array(DatasetEntry).check(z.minLength(1)) });
 
@@ -33,6 +37,8 @@ export interface Dataset {
   readonly schedule: string | null;
   readonly waves: string | null;
   readonly plan: string | null;
+  readonly check: string | null;
+  readonly applied: string | null;
 }
 export interface Config {
   readonly file: string;
@@ -50,9 +56,9 @@ const real = (p: string): string => {
 
 /** A store is rewritten on start and on every mark: it must be a file of its own, never a plan input or another plan's store. */
 function refuseSharedStores(config: string, datasets: readonly Dataset[]): void {
-  const owner = new Map<string, string>();
+  const owner = new Map<string, string>([[real(config), "the config file"]]);
   for (const d of datasets) {
-    for (const [what, p] of [["review", d.review], ["proposal", d.proposal], ["content", d.content], ["schedule", d.schedule], ["waves", d.waves], ["plan", d.plan]] as const) if (p) owner.set(real(p), `the ${what} file of ${d.id}`);
+    for (const [what, p] of [["review", d.review], ["proposal", d.proposal], ["content", d.content], ["schedule", d.schedule], ["waves", d.waves], ["plan", d.plan], ["check", d.check], ["applied", d.applied]] as const) if (p) owner.set(real(p), `the ${what} file of ${d.id}`);
   }
   const stores = new Map<string, string>();
   for (const d of datasets) {
@@ -75,7 +81,7 @@ export async function loadConfig(file: string = DEFAULT_CONFIG): Promise<Config>
   const datasets = raw.datasets.map((d): Dataset => {
     if (ids.has(d.id)) throw new Error(`${path}: plan id ${d.id} is listed twice`);
     ids.add(d.id);
-    return { id: d.id, name: d.name, review: at(d.review), proposal: at(d.proposal), content: d.content ? at(d.content) : null, reviews: at(d.reviews), schedule: d.schedule ? at(d.schedule) : null, waves: d.waves ? at(d.waves) : null, plan: d.plan ? at(d.plan) : null };
+    return { id: d.id, name: d.name, review: at(d.review), proposal: at(d.proposal), content: d.content ? at(d.content) : null, reviews: at(d.reviews), schedule: d.schedule ? at(d.schedule) : null, waves: d.waves ? at(d.waves) : null, plan: d.plan ? at(d.plan) : null, check: d.check ? at(d.check) : null, applied: d.applied ? at(d.applied) : null };
   });
   refuseSharedStores(path, datasets);
   const [first, ...rest] = datasets;

@@ -15,6 +15,8 @@ export interface Browser {
   addInitScript(source: string): Promise<void>;
   /** A real key press (not a synthetic DOM event): `key` as in KeyboardEvent.key, e.g. "Tab". */
   press(key: string, shift?: boolean): Promise<void>;
+  /** A real mouse click (move, press, release through the input pipeline) at the centre of the first element matching `selector`. */
+  mouseClick(selector: string): Promise<void>;
   /** A PNG of the viewport, written to `path`. */
   screenshot(path: string): Promise<void>;
   label: string;
@@ -73,8 +75,17 @@ export async function launch(): Promise<Browser> {
       const k = KEYS[key];
       if (!k) throw new Error(`press: unknown key ${key}`);
       const base = { key, code: k.code, windowsVirtualKeyCode: k.vk, modifiers: shift ? 8 : 0 };
-      await b.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+      // Enter carries text, as a typed key does, so that it activates a focused button the way a real key press does.
+      await b.send("Input.dispatchKeyEvent", key === "Enter" ? { type: "keyDown", text: "\r", ...base } : { type: "rawKeyDown", ...base });
       await b.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    },
+    async mouseClick(selector) {
+      const r = await b.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]); })()`);
+      if (typeof r !== "string") throw new Error(`mouseClick: nothing matches ${selector}`);
+      const [x, y] = JSON.parse(r);
+      await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      await b.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await b.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
     async screenshot(path) {
       const r = await b.send("Page.captureScreenshot", { format: "png" });
@@ -130,7 +141,7 @@ export async function launch(): Promise<Browser> {
 }
 
 /** Width, theme and reduced motion, as a viewer's device would set them. */
-export async function viewport(b: Browser, width: number, theme: "light" | "dark", height = 900): Promise<void> {
+export async function viewport(b: Browser, width: number, theme: "light" | "dark", height = 900, motion = false): Promise<void> {
   await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
-  await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: motion ? "no-preference" : "reduce" }] });
 }

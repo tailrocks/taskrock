@@ -16,6 +16,17 @@
     var m = null;
     try { m = localStorage.getItem("review-mode"); } catch (e) { /* blocked storage */ }
     document.documentElement.dataset.mode = m === "advanced" ? "advanced" : "simple";
+    // Start the two requests the page needs first while its script still loads: the list of plans and the default plan's data (the page fetches them with the same URLs).
+    if (!/[?&]ds=/.test(location.search)) {
+      ["/api/datasets", "/data/plan.json"].forEach(function (u) {
+        var l = document.createElement("link");
+        l.rel = "preload";
+        l.as = "fetch";
+        l.href = u;
+        l.crossOrigin = "anonymous";
+        document.head.appendChild(l);
+      });
+    }
   })();
 </script>
 <link rel="stylesheet" href="/app.css">

@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/app";
 import { loadConfig } from "../server/config";
-import { ReviewFile } from "../src/schema";
+import { PlanPayload, ReviewFile } from "../src/schema";
 
 export const ROOT = join(import.meta.dir, "..");
+/** The plan files the tests run on: a pinned copy, so a plan that is being regenerated elsewhere cannot change a result. */
+export const DATA = join(ROOT, "test/data");
 export const ORIGIN = "http://127.0.0.1:4999";
 
 export interface TestServer {
@@ -20,16 +22,16 @@ export interface TestServer {
 }
 
 /** `copyData` copies the plan files too, so a test can change them. */
-export async function testServer(o: { copyData?: boolean; storeText?: string } = {}): Promise<TestServer> {
+export async function testServer(o: { copyData?: boolean; storeText?: string; applied?: boolean } = {}): Promise<TestServer> {
   const dir = mkdtempSync(join(tmpdir(), "taskrock-review-test-"));
   const data = (f: string): string => {
-    if (!o.copyData) return join(ROOT, f);
-    cpSync(join(ROOT, f), join(dir, f.replace(/\//g, "_")));
+    if (!o.copyData) return join(DATA, f);
+    cpSync(join(DATA, f), join(dir, f.replace(/\//g, "_")));
     return join(dir, f.replace(/\//g, "_"));
   };
   const store = join(dir, "rv.json");
   if (o.storeText !== undefined) await Bun.write(store, o.storeText);
-  const config = { datasets: [{ id: "chainargos", name: "ChainArgos", review: data("review.next.json"), proposal: data("proposal.json"), content: data("content/chainargos.json"), reviews: store }] };
+  const config = { datasets: [{ id: "demo", name: "demo", review: data("review.next.json"), proposal: data("proposal.json"), content: data("content/demo.json"), reviews: store, ...(o.applied ? { applied: join(dir, "applied.json") } : {}) }] };
   await Bun.write(join(dir, "config.json"), JSON.stringify(config));
   const logs: string[] = [];
   const app = await createApp({ config: await loadConfig(join(dir, "config.json")), dev: true, log: (m) => logs.push(m) });
@@ -55,6 +57,15 @@ export const json = (body: unknown, method = "PUT"): RequestInit => ({ method, h
 
 /** The ids of the first `n` issues of the plan file that are tasks. */
 export async function taskIds(n: number): Promise<string[]> {
-  const f = ReviewFile.parse(await Bun.file(join(ROOT, "review.next.json")).json());
+  const f = ReviewFile.parse(await Bun.file(join(DATA, "review.next.json")).json());
   return f.issues.filter((i) => i.type === "Task").slice(0, n).map((i) => `${i.plan}/${i.key}`);
 }
+
+/** The hash the page would show for each issue: from the boot data, as the server sends it. */
+export async function hashesOf(t: TestServer): Promise<Map<string, string>> {
+  const plan = PlanPayload.parse(await (await t.fetch("/data/plan.json")).json());
+  return new Map(plan.issues.map((i) => [`${i.plan}/${i.key}`, i.hash]));
+}
+
+/** A PUT body for a mark, as the page sends it. */
+export const markBody = (status: string, comment: string, seen: string, base: number | null = null): RequestInit => json({ status, comment, seen, base });

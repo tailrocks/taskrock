@@ -65,7 +65,7 @@ export function wireCanvas(root: HTMLElement, g: Graph): void {
       for (const to of unlocks) edges.push({ from: f ?? "", to, kind: "unlock" });
     }
     const lit = new Set([...needs, ...unlocks]);
-    canvas.toggleAttribute("data-focus", f !== null);
+    canvas.toggleAttribute("data-lit", f !== null);
     const fw = f ? nodes.get(f)?.dataset["w"] : undefined;
     if (fw) canvas.style.setProperty("--hue", `var(--w${fw})`);
     else canvas.style.removeProperty("--hue");

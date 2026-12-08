@@ -38,7 +38,7 @@ journeys("core journeys", () => {
 
   test("the map icons are upright and no page scrolls sideways at 400 px in Advanced", async () => {
     const a = app();
-    await a.go("#/map", "advanced");
+    await a.go("#/map/W1", "advanced");
     expect(await a.str(`getComputedStyle(document.querySelector(".mp-ic svg")).transform`)).toBe("none");
     for (const ds of [undefined, "taskrock"] as const) {
       await a.width(400, "light", 800);
@@ -49,11 +49,11 @@ journeys("core journeys", () => {
 
   test("a mode switch keeps your place; Plan keeps its selection", async () => {
     const a = app();
-    const A = "01-atlas/A1-1";
-    await a.go(`#/plan?sel=${encodeURIComponent(`t:${A}`)}&open=${encodeURIComponent("e:W1:01-atlas/A1")}`, "advanced");
+    const A = "01-alpha/A1-1";
+    await a.go(`#/plan?sel=${encodeURIComponent(`t:${A}`)}&open=${encodeURIComponent("e:W1:01-alpha/A1")}`, "advanced");
     await a.click(`[data-act="mode-set"][data-mode="simple"]`);
     await Bun.sleep(400);
-    expect(decodeURIComponent(await a.str("location.hash"))).toContain("sel=a:W1:Atlas");
+    expect(decodeURIComponent(await a.str("location.hash"))).toContain("sel=a:W1:Alpha");
     expect(await a.bool(`!!document.querySelector('.gt-name[aria-pressed="true"]')`)).toBe(true);
     await a.go("#/map/W3", "advanced");
     await a.click(`[data-act="mode-set"][data-mode="simple"]`);
@@ -61,13 +61,14 @@ journeys("core journeys", () => {
     expect(await a.str("location.hash")).toBe("#/outcome/W3");
   });
 
-  test("focus stays on the control after Collapse all and Wide; following a name in the panel focuses its row", async () => {
+  test("focus stays on the control after Collapse all; following a name in the panel focuses its row", async () => {
     const a = app();
     await a.go("#/plan", "advanced");
-    for (const key of ["set:all", "set:z:wide"]) {
-      await a.browser.evaluate(`document.querySelector('[data-key="${key}"]').focus(); document.querySelector('[data-key="${key}"]').click()`);
+    // Collapse all lives in the View menu: after it is used the menu closes and focus is on the menu's own button, not on the page.
+    for (const key of ["set:all"]) {
+      await a.browser.evaluate(`document.querySelector(".gt-view").open = true; document.querySelector('[data-key="${key}"]').focus(); document.querySelector('[data-key="${key}"]').click()`);
       await Bun.sleep(400);
-      expect(await a.str(`document.activeElement?.dataset?.key`)).toBe(key);
+      expect(await a.str(`document.activeElement?.dataset?.key`)).toBe("view-menu");
     }
     await a.go(`#/plan?sel=${encodeURIComponent("s:W2")}`, "simple");
     await a.click(".gt-panel .gt-links .btn-link");
@@ -86,7 +87,7 @@ journeys("core journeys", () => {
     await a.width(400, "light", 800);
     for (const ds of [undefined, "taskrock"] as const) {
       for (const mode of ["simple", "advanced"] as const) {
-        for (const hash of ["#/", "#/plan", "#/review", ...(mode === "advanced" ? ["#/map", "#/proposal", "#/browse"] : [])]) {
+        for (const hash of ["#/", "#/plan", "#/review", "#/cut?off=W3", ...(mode === "advanced" ? ["#/map/W1", "#/milestones"] : [])]) {
           await a.go(hash, mode, ds);
           expect([hash, mode, ds, await a.num("document.documentElement.scrollWidth")]).toEqual([hash, mode, ds, 400]);
         }
@@ -96,8 +97,8 @@ journeys("core journeys", () => {
 
   test("races A, B, C: the later verdict wins, a removed review stays removed, two comments both save", async () => {
     const a = app();
-    const A = "01-atlas/A1-1";
-    await a.go("#/ChainArgos/platform/issues/1", "advanced");
+    const A = "01-alpha/A1-1";
+    await a.go("#/issue/00-workspace-foundation/F0-1", "advanced");
     const id = await a.str(`document.querySelector("[data-review-for]").dataset.reviewFor`);
     await a.click(`.review-box [data-status="change"]`);
     await a.type(`.review-box textarea.rv-comment`, "please change X");
@@ -109,12 +110,12 @@ journeys("core journeys", () => {
     await Bun.sleep(1200);
     expect((await a.marks())[id]).toBeUndefined();
     await a.reset();
-    await a.go(`#/map/W1/01-atlas/A1?t=${encodeURIComponent(A)}`, "advanced");
+    await a.go(`#/map/W1/01-alpha/A1?t=${encodeURIComponent(A)}`, "advanced");
     await a.click(`.mp-card [data-status="change"]`);
     await Bun.sleep(200);
     await a.type(`#pdrawer textarea.rv-comment`, "comment for A");
     await a.browser.evaluate(`document.getElementById("pdrawer").close()`);
-    await a.go("#/ChainArgos/platform/issues/1", "advanced");
+    await a.go("#/issue/00-workspace-foundation/F0-1", "advanced");
     await a.click(`.review-box [data-status="change"]`);
     await a.type(`.review-box textarea.rv-comment`, "comment for B");
     await Bun.sleep(1200);
