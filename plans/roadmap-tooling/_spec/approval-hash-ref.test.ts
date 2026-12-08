@@ -78,3 +78,12 @@ test("part_is_the_wave_and_the_milestone_title_is_hashed", () => {
   expect(none.expected!.every((e) => e.part === null && e.after === null)).toBe(true);
   expect(new Set(none.expected!.map((e) => e.hash)).size).toBe(6);
 });
+
+test("no_unicode_normalisation_composed_and_decomposed_titles_hash_differently", () => {
+  const composed = fromCase("unicode-nfd");
+  const decomposed = fromCase("unicode-nfd-decomposed");
+  expect(composed.issues.find((i) => i.key === "T1")!.title).toBe("Caf\u00e9 task");
+  expect(decomposed.issues.find((i) => i.key === "T1")!.title).toBe("Cafe\u0301 task");
+  expect(decomposed.digest).not.toBe(composed.digest);
+  expect(decomposed.expected!.find((e) => e.key === "T1")!.hash).not.toBe(composed.expected!.find((e) => e.key === "T1")!.hash);
+});

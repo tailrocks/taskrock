@@ -1,0 +1,1529 @@
+{
+  "class_order": [
+    "invisible-character",
+    "html-comment",
+    "link-reference-definition"
+  ],
+  "fields": [
+    "title",
+    "key",
+    "repo",
+    "project",
+    "milestone",
+    "agent",
+    "runtime",
+    "model",
+    "effort",
+    "review_agent",
+    "review_runtime",
+    "review_model",
+    "review_effort",
+    "body"
+  ],
+  "rows": [
+    {
+      "name": "char-soft-hyphen-in-body",
+      "field": "body",
+      "text": "Visible\u00adtext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+00AD invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-combining-grapheme-joiner-in-body",
+      "field": "body",
+      "text": "Visible\u034ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+034F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-arabic-letter-mark-in-body",
+      "field": "body",
+      "text": "Visible\u061ctext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+061C bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-hangul-choseong-filler-in-body",
+      "field": "body",
+      "text": "Visible\u115ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+115F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-hangul-jungseong-filler-in-body",
+      "field": "body",
+      "text": "Visible\u1160text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+1160 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-khmer-inherent-vowel-aq-in-body",
+      "field": "body",
+      "text": "Visible\u17b4text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+17B4 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-mongolian-variation-selector-1-in-body",
+      "field": "body",
+      "text": "Visible\u180btext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+180B invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-mongolian-vowel-separator-in-body",
+      "field": "body",
+      "text": "Visible\u180etext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+180E invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-left-to-right-mark-in-body",
+      "field": "body",
+      "text": "Visible\u200etext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200E bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-right-to-left-mark-in-body",
+      "field": "body",
+      "text": "Visible\u200ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200F bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-function-application-in-body",
+      "field": "body",
+      "text": "Visible\u2061text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2061 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-invisible-times-in-body",
+      "field": "body",
+      "text": "Visible\u2062text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2062 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-invisible-separator-in-body",
+      "field": "body",
+      "text": "Visible\u2063text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2063 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-invisible-plus-in-body",
+      "field": "body",
+      "text": "Visible\u2064text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2064 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-inhibit-symmetric-swapping-in-body",
+      "field": "body",
+      "text": "Visible\u206atext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+206A invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-nominal-digit-shapes-in-body",
+      "field": "body",
+      "text": "Visible\u206ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+206F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-hangul-filler-in-body",
+      "field": "body",
+      "text": "Visible\u3164text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+3164 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-variation-selector-1-in-body",
+      "field": "body",
+      "text": "Visible\ufe00text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+FE00 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-variation-selector-16-in-body",
+      "field": "body",
+      "text": "Visible\ufe0ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+FE0F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-halfwidth-hangul-filler-in-body",
+      "field": "body",
+      "text": "Visible\uffa0text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+FFA0 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-variation-selector-17-in-body",
+      "field": "body",
+      "text": "Visible\udb40\udd00text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+E0100 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-variation-selector-256-in-body",
+      "field": "body",
+      "text": "Visible\udb40\uddeftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+E01EF invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-zero-width-space-in-body",
+      "field": "body",
+      "text": "Visible\u200btext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-zero-width-non-joiner-in-body",
+      "field": "body",
+      "text": "Visible\u200ctext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200C zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-zero-width-joiner-in-body",
+      "field": "body",
+      "text": "Visible\u200dtext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200D zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-word-joiner-in-body",
+      "field": "body",
+      "text": "Visible\u2060text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2060 zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-byte-order-mark-in-body",
+      "field": "body",
+      "text": "Visible\ufefftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+FEFF zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-bidi-embedding-lre-in-body",
+      "field": "body",
+      "text": "Visible\u202atext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+202A bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-bidi-override-rlo-in-body",
+      "field": "body",
+      "text": "Visible\u202etext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+202E bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-bidi-isolate-lri-in-body",
+      "field": "body",
+      "text": "Visible\u2066text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2066 bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-bidi-pop-isolate-in-body",
+      "field": "body",
+      "text": "Visible\u2069text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2069 bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-tag-latin-a-in-body",
+      "field": "body",
+      "text": "Visible\udb40\udc41text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+E0041 Unicode tag character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-tag-cancel-in-body",
+      "field": "body",
+      "text": "Visible\udb40\udc7ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+E007F Unicode tag character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-nul-in-body",
+      "field": "body",
+      "text": "Visible\u0000text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+0000 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-escape-in-body",
+      "field": "body",
+      "text": "Visible\u001btext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+001B invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-delete-in-body",
+      "field": "body",
+      "text": "Visible\u007ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+007F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-next-line-in-body",
+      "field": "body",
+      "text": "Visible\u0085text",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+0085 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-c1-control-in-body",
+      "field": "body",
+      "text": "Visible\u009ftext",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+009F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-soft-hyphen-in-title",
+      "field": "title",
+      "text": "Add the\u00adtable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+00AD invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-combining-grapheme-joiner-in-title",
+      "field": "title",
+      "text": "Add the\u034ftable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+034F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-arabic-letter-mark-in-title",
+      "field": "title",
+      "text": "Add the\u061ctable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+061C bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-hangul-choseong-filler-in-title",
+      "field": "title",
+      "text": "Add the\u115ftable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+115F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-hangul-jungseong-filler-in-title",
+      "field": "title",
+      "text": "Add the\u1160table",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+1160 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-khmer-inherent-vowel-aq-in-title",
+      "field": "title",
+      "text": "Add the\u17b4table",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+17B4 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-mongolian-variation-selector-1-in-title",
+      "field": "title",
+      "text": "Add the\u180btable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+180B invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-mongolian-vowel-separator-in-title",
+      "field": "title",
+      "text": "Add the\u180etable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+180E invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-left-to-right-mark-in-title",
+      "field": "title",
+      "text": "Add the\u200etable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200E bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-right-to-left-mark-in-title",
+      "field": "title",
+      "text": "Add the\u200ftable",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200F bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-function-application-in-title",
+      "field": "title",
+      "text": "Add the\u2061table",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2061 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-invisible-times-in-title",
+      "field": "title",
+      "text": "Add the\u2062table",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2062 invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-on-line-3",
+      "field": "body",
+      "text": "one\ntwo\nthree\u200b",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "name": "char-line-after-crlf",
+      "field": "body",
+      "text": "one\r\ntwo\u200b",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "char-line-after-lone-cr",
+      "field": "body",
+      "text": "one\rtwo\u200b",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "char-first-of-two-is-named",
+      "field": "body",
+      "text": "a\u200bb\udb40\udc41",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-tags-after-visible-text",
+      "field": "body",
+      "text": "Ship\udb40\udc41\udb40\udc42",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+E0041 Unicode tag character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-inside-code-span-is-still-hidden",
+      "field": "body",
+      "text": "Use `a\u200bb` here",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "char-inside-fence-is-still-hidden",
+      "field": "body",
+      "text": "```\na\u200bb\n```",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "zwj-between-emoji",
+      "field": "body",
+      "text": "Done \ud83d\udc68\u200d\ud83d\udcbb",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200D zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "emoji-with-variation-selector",
+      "field": "body",
+      "text": "Warning \u26a0\ufe0f",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+FE0F invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "clean-accent",
+      "field": "body",
+      "text": "Caf\u00e9",
+      "hits": []
+    },
+    {
+      "name": "clean-accent-decomposed",
+      "field": "body",
+      "text": "Cafe\u0301",
+      "hits": []
+    },
+    {
+      "name": "clean-arrow",
+      "field": "body",
+      "text": "A \u2192 B",
+      "hits": []
+    },
+    {
+      "name": "clean-warning-sign-without-selector",
+      "field": "body",
+      "text": "\u26a0",
+      "hits": []
+    },
+    {
+      "name": "clean-tab-lf-cr",
+      "field": "body",
+      "text": "a\tb\nc\r\nd",
+      "hits": []
+    },
+    {
+      "name": "clean-braille-blank",
+      "field": "body",
+      "text": "\u2800",
+      "hits": []
+    },
+    {
+      "name": "clean-object-replacement",
+      "field": "body",
+      "text": "\ufffc",
+      "hits": []
+    },
+    {
+      "name": "clean-emoji",
+      "field": "body",
+      "text": "\ud83d\ude00",
+      "hits": []
+    },
+    {
+      "name": "clean-empty",
+      "field": "body",
+      "text": "",
+      "hits": []
+    },
+    {
+      "name": "title-bidi-override",
+      "field": "title",
+      "text": "Release approved \u202eevil.js\u202c version",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+202E bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "title-zero-width-and-tags",
+      "field": "title",
+      "text": "Ship\u200bit\udb40\udc41\udb40\udc42",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "title-rtl-isolate-zero-width-tag",
+      "field": "title",
+      "text": "RTL isolate \u202etxet detrever\u202c and zero width\u200bspace and tag \udb40\udc41",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+202E bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "title-clean",
+      "field": "title",
+      "text": "Add the table",
+      "hits": []
+    },
+    {
+      "name": "title-comment-is-text",
+      "field": "title",
+      "text": "Add <!-- x --> here",
+      "hits": []
+    },
+    {
+      "name": "title-definition-is-text",
+      "field": "title",
+      "text": "[a]: b",
+      "hits": []
+    },
+    {
+      "name": "milestone-zero-width",
+      "field": "milestone",
+      "text": "W1\u200b First",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "milestone-bidi",
+      "field": "milestone",
+      "text": "W1 \u2067First",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+2067 bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "repo-zero-width",
+      "field": "repo",
+      "text": "acme/\u200bapp",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "agent-tag-character",
+      "field": "agent",
+      "text": "builder\udb40\udc41",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+E0041 Unicode tag character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "model-soft-hyphen",
+      "field": "model",
+      "text": "claude-\u00adsonnet",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+00AD invisible character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "review_agent-bidi",
+      "field": "review_agent",
+      "text": "\u202ereviewer",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+202E bidirectional control",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "key-clean",
+      "field": "key",
+      "text": "T-QUALITY",
+      "hits": []
+    },
+    {
+      "name": "effort-clean",
+      "field": "effort",
+      "text": "high",
+      "hits": []
+    },
+    {
+      "name": "comment-closed",
+      "field": "body",
+      "text": "Visible <!-- SECRET --> end",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-unclosed",
+      "field": "body",
+      "text": "Visible\n<!-- no end\nVisible end.",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "comment-unclosed-on-last-line",
+      "field": "body",
+      "text": "a\nb\n<!--",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "name": "comment-bogus-bang",
+      "field": "body",
+      "text": "Visible <!bogus> end",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-bang-x",
+      "field": "body",
+      "text": "<!x>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-doctype",
+      "field": "body",
+      "text": "<!DOCTYPE SECRET>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-cdata",
+      "field": "body",
+      "text": "<![CDATA[SECRET]]>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-dash-one",
+      "field": "body",
+      "text": "<!-x>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-processing-instruction",
+      "field": "body",
+      "text": "<?pi x ?>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<?",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-php",
+      "field": "body",
+      "text": "<?php SECRET ?>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<?",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-x",
+      "field": "body",
+      "text": "<?x?>",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<?",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-in-heading-line",
+      "field": "body",
+      "text": "## Outcome <!-- x -->\nText",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-after-a-fence-closes",
+      "field": "body",
+      "text": "```\nok\n```\n<!-- x -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "name": "comment-after-a-code-span",
+      "field": "body",
+      "text": "`a` then <!-- x -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-first-wins",
+      "field": "body",
+      "text": "a <?x?>\n\n<!-- y -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<?",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-with-the-marker-and-another",
+      "field": "body",
+      "text": "<!-- x -->\n<!-- taskrock:demo:T01 -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-unmatched-backtick-is-not-a-span",
+      "field": "body",
+      "text": "`<!-- x",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-mismatched-backtick-runs-are-not-a-span",
+      "field": "body",
+      "text": "``<!-- x` y",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-span-cannot-cross-a-blank-line",
+      "field": "body",
+      "text": "`a\n\n<!-- x` y",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "name": "comment-opener-after-an-escaped-backtick",
+      "field": "body",
+      "text": "\\`<!-- x`",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-code-span-can-cross-a-line-break",
+      "field": "body",
+      "text": "`a\n<!-- x`",
+      "hits": []
+    },
+    {
+      "name": "comment-in-closed-code-span",
+      "field": "body",
+      "text": "Write `<!-- x -->` to comment",
+      "hits": []
+    },
+    {
+      "name": "comment-in-double-backtick-span",
+      "field": "body",
+      "text": "Write ``a ` <!-- b`` here",
+      "hits": []
+    },
+    {
+      "name": "comment-unclosed-in-code-span",
+      "field": "body",
+      "text": "Write `<!--` for a start",
+      "hits": []
+    },
+    {
+      "name": "comment-in-fence",
+      "field": "body",
+      "text": "```\n<!-- x -->\n```",
+      "hits": []
+    },
+    {
+      "name": "comment-in-tilde-fence",
+      "field": "body",
+      "text": "~~~\n<!-- x\n~~~",
+      "hits": []
+    },
+    {
+      "name": "comment-in-unclosed-fence",
+      "field": "body",
+      "text": "```\n<!-- x -->\nstill code",
+      "hits": []
+    },
+    {
+      "name": "comment-in-long-fence-with-short-inner-line",
+      "field": "body",
+      "text": "````\n```\n<!-- x -->\n```\n````",
+      "hits": []
+    },
+    {
+      "name": "comment-after-a-short-closing-fence",
+      "field": "body",
+      "text": "````\n```\n````\n<!-- x -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "name": "comment-in-indented-fence",
+      "field": "body",
+      "text": "   ```\n<!-- x -->\n   ```",
+      "hits": []
+    },
+    {
+      "name": "comment-after-a-backtick-fence-with-a-backtick-in-info",
+      "field": "body",
+      "text": "```a`b\n<!-- x -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "comment-escaped-opener-is-text",
+      "field": "body",
+      "text": "Write \\<!-- x",
+      "hits": []
+    },
+    {
+      "name": "comment-the-apply-marker",
+      "field": "body",
+      "text": "Text\n<!-- taskrock:demo:T01 -->",
+      "hits": []
+    },
+    {
+      "name": "comment-the-apply-marker-with-dots",
+      "field": "body",
+      "text": "<!-- taskrock:roadmap.tooling:T-QUALITY -->",
+      "hits": []
+    },
+    {
+      "name": "comment-marker-without-the-key",
+      "field": "body",
+      "text": "<!-- taskrock:demo -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-marker-with-a-space-in-the-key",
+      "field": "body",
+      "text": "<!-- taskrock:demo:T 01 -->",
+      "hits": [
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "comment-the-quality-sentence-in-backticks",
+      "field": "body",
+      "text": "an HTML comment `<!-- ... -->` outside a fenced code block and outside an inline code span, other than the apply marker `<!-- taskrock:<plan id>:<key> -->`",
+      "hits": []
+    },
+    {
+      "name": "comment-the-quality-sentence-with-a-zero-width-space-in-a-span",
+      "field": "body",
+      "text": "an HTML comment `<!--\u200b... -->` outside a fenced code block and outside an inline code span, other than the apply marker `<!-- taskrock:<plan id>:<key> -->`",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "html-script-is-text",
+      "field": "body",
+      "text": "<script>SECRET</script>",
+      "hits": []
+    },
+    {
+      "name": "html-style-is-text",
+      "field": "body",
+      "text": "<style>SECRET</style>",
+      "hits": []
+    },
+    {
+      "name": "html-template-is-text",
+      "field": "body",
+      "text": "<template>SECRET</template>",
+      "hits": []
+    },
+    {
+      "name": "html-dialog-is-text",
+      "field": "body",
+      "text": "<dialog>SECRET</dialog>",
+      "hits": []
+    },
+    {
+      "name": "html-video-is-text",
+      "field": "body",
+      "text": "<video>SECRET</video>",
+      "hits": []
+    },
+    {
+      "name": "html-audio-is-text",
+      "field": "body",
+      "text": "<audio>SECRET</audio>",
+      "hits": []
+    },
+    {
+      "name": "html-canvas-is-text",
+      "field": "body",
+      "text": "<canvas>SECRET</canvas>",
+      "hits": []
+    },
+    {
+      "name": "html-noscript-is-text",
+      "field": "body",
+      "text": "<noscript>SECRET</noscript>",
+      "hits": []
+    },
+    {
+      "name": "html-input-hidden-is-text",
+      "field": "body",
+      "text": "<input type=hidden value=SECRET>",
+      "hits": []
+    },
+    {
+      "name": "html-popover-is-text",
+      "field": "body",
+      "text": "<div popover>SECRET</div>",
+      "hits": []
+    },
+    {
+      "name": "html-map-area-is-text",
+      "field": "body",
+      "text": "<map><area alt=SECRET></map>",
+      "hits": []
+    },
+    {
+      "name": "html-title-attribute-is-text",
+      "field": "body",
+      "text": "<span title=\"SECRET\">visible</span>",
+      "hits": []
+    },
+    {
+      "name": "html-class-attribute-is-text",
+      "field": "body",
+      "text": "<span class=\"visually-hidden\">SECRET</span>",
+      "hits": []
+    },
+    {
+      "name": "html-placeholder-is-text",
+      "field": "body",
+      "text": "Proven: <reason>",
+      "hits": []
+    },
+    {
+      "name": "html-generic-type-is-text",
+      "field": "body",
+      "text": "Option<KratosSession>",
+      "hits": []
+    },
+    {
+      "name": "html-less-than-is-text",
+      "field": "body",
+      "text": "a < b and 1<3",
+      "hits": []
+    },
+    {
+      "name": "markdown-link-title-is-text",
+      "field": "body",
+      "text": "[a](https://example.com \"SECRET\")",
+      "hits": []
+    },
+    {
+      "name": "definition-comment-style",
+      "field": "body",
+      "text": "[//]: # (SECRET)",
+      "hits": [
+        {
+          "class": "link-reference-definition",
+          "what": "[//]:",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "definition-plain",
+      "field": "body",
+      "text": "[a]: https://example.com",
+      "hits": [
+        {
+          "class": "link-reference-definition",
+          "what": "[a]:",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "definition-after-text-on-line-3",
+      "field": "body",
+      "text": "Text\n\n[Label]: <https://example.com> \"t\"",
+      "hits": [
+        {
+          "class": "link-reference-definition",
+          "what": "[Label]:",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "name": "definition-three-space-indent",
+      "field": "body",
+      "text": "   [a]: b",
+      "hits": [
+        {
+          "class": "link-reference-definition",
+          "what": "[a]:",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "definition-footnote-style",
+      "field": "body",
+      "text": "[^1]: SECRET",
+      "hits": [
+        {
+          "class": "link-reference-definition",
+          "what": "[^1]:",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "definition-four-space-indent-is-code",
+      "field": "body",
+      "text": "    [a]: b",
+      "hits": []
+    },
+    {
+      "name": "definition-space-before-colon-is-text",
+      "field": "body",
+      "text": "[a] : b",
+      "hits": []
+    },
+    {
+      "name": "definition-without-a-target-is-text",
+      "field": "body",
+      "text": "[a]:",
+      "hits": []
+    },
+    {
+      "name": "definition-empty-label-is-text",
+      "field": "body",
+      "text": "[]: b",
+      "hits": []
+    },
+    {
+      "name": "definition-in-fence",
+      "field": "body",
+      "text": "```\n[a]: b\n```",
+      "hits": []
+    },
+    {
+      "name": "definition-in-unclosed-fence",
+      "field": "body",
+      "text": "~~~\n[a]: b",
+      "hits": []
+    },
+    {
+      "name": "definition-inline-link-is-text",
+      "field": "body",
+      "text": "[a](b) and [c][d]",
+      "hits": []
+    },
+    {
+      "name": "definition-and-comment-and-character",
+      "field": "body",
+      "text": "[a]: b\n<!-- x -->\n\u200b",
+      "hits": [
+        {
+          "class": "invisible-character",
+          "what": "U+200B zero-width character",
+          "line": 3
+        },
+        {
+          "class": "html-comment",
+          "what": "<!--",
+          "line": 2
+        },
+        {
+          "class": "link-reference-definition",
+          "what": "[a]:",
+          "line": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1997,7 +1997,7 @@
           "file": "T1.md",
           "key": "T1",
           "type": "Task",
-          "title": "Café task",
+          "title": "Café task",
           "repo": "acme/app",
           "project": "https://github.com/orgs/acme/projects/1",
           "parent": "E1",
@@ -2145,7 +2145,7 @@
           "part": "1",
           "after": "E1",
           "owner_gate": false,
-          "hash": "sha256:0d2a5bfe389aa9df775d5d489168b5e579139c3dcad6f3d0dd3da6dc70385ea2"
+          "hash": "sha256:d35205505dc3e9485ca8f505c4089fa0fe530c87635504e7e57a16c9a873f3e8"
         },
         {
           "key": "T2",
@@ -2170,7 +2170,7 @@
         }
       ],
       "plan_hash": "sha256:696217df0eeb1608828b6385c60925c0875792101c5de8e9106d29759b663d8a",
-      "digest": "sha256:09318dd879df7e7726377d4b9208fc1fd1fd15b217baabddbeb55eb78453bb24"
+      "digest": "sha256:f46ebf459ec2dd30a1b668f9608c9e5837f3469d51613f03c13dc7f4d4f49c32"
     },
     {
       "name": "escapes",
