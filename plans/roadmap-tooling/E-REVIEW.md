@@ -10,7 +10,7 @@ milestone = "v0.7.0"
 - The package `packages/taskrock-review` of `tailrocks/taskrock` is a Bun workspace package with its checks in the CI of the repository, seeded from the review page prototype without losing a behavior that the prototype tests.
 - The app reads `taskrock check <draft> --json` through one `SnapshotSource`, binds `127.0.0.1` only, and stores one mark for each issue in `<draft>/.review/marks.json`, tied to the hash the browser saw.
 - It shows the executive view generated from the draft, the issue page by draft key, the milestone list, the plan chart, the dependency map of a milestone and of an epic, the review page with a readiness panel, the decision queue, the plan health strip, what changed since approval, the agent's reply under a question, the export of change requests, and apply progress.
-- Its last step, `Confirm and create`, writes a receipt signed with a 1Password key, and `apply --marks` verifies it. The receipt is a mistake guard. The control is the workflow gate: the first ChainArgos apply runs only as the workflow `taskrock-apply` in the Environment of the same name, and the owner's approval of that deployment on GitHub is the human act (tasks `Create the apply credential` and `The apply workflow`).
+- Its last step, `Confirm and create`, writes a receipt signed with a 1Password key, and `apply --marks` verifies it. The receipt is a mistake guard. The control is the workflow gate: the first ChainArgos apply runs only as the workflow `taskrock-apply` of the gate repository `ChainArgos/taskrock-gate` in the Environment of the same name (`main` only), and the owner's approval of that deployment on GitHub is the human act (tasks `Create the apply credential` and `The apply workflow`).
 
 ## Decisions already made
 
@@ -20,6 +20,7 @@ milestone = "v0.7.0"
 - Train B (the review loop). The first task needs nothing and runs at once; the next ones need `check --json`, then the marks gate. The tasks that are independent of each other run in parallel; the rules of the package (`AGENTS.md`) say who owns each piece of state.
 - Run: `bunx taskrock-review@github:tailrocks/taskrock#<commit> <draft folder>`, where `<commit>` is the 40 hexadecimal characters of the commit that the release tag points to (a tag can be moved by whoever can push it, a commit cannot), or `bun packages/taskrock-review/src/cli.ts <draft folder>` from a clone. An npm package is not part of this plan.
 - Marks file: `<draft>/.review/marks.json`, schema 1, committed on the planning branch as the approval record.
+- Round 6 (R6-D3, R6-D6, R6-D7, R6-D8): the gate is a repository of its own, `ChainArgos/taskrock-gate`, with one workflow and `pin.json`; `Gate spike` measures the GitHub behaviour that its rules rely on before the owner builds it, and blocks the owner tasks `Protect the organization config and the apply gate` and `Create the apply credential`; the workflow reads no journal, marks or result file from the agent's commit.
 
 ## Not yet specified
 

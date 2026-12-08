@@ -9,7 +9,7 @@ agent = "Owner"
 +++
 ## Outcome
 
-A 1Password SSH key `taskrock-apply` exists, 1Password asks for your approval on every request that uses it, and its public key is in the `[apply]` table of the config of the organization whose first apply needs a receipt, with `require_receipt = true`. The receipt is a mistake guard: it records that you used `Confirm and create` on one plan digest and stops a stale approval or a click made on another plan. It is not the control. The control is your approval of the workflow run on GitHub (`Create the apply credential`). The first ChainArgos apply uses the tagged 0.7.0 release binary of `taskrock`, which is the binary that checks this receipt; the 0.6.0 binary does not.
+A 1Password SSH key `taskrock-apply` exists, 1Password asks for your approval on every request that uses it, and its public key is in the `[apply]` table of the config of both organizations (`ChainArgos` and `tailrocks`), with `require_receipt = true` in each. The first pass of the apply workflow writes to `tailrocks`, and a receipt that is required by any owner of the draft is required by every pass, so a `tailrocks` that left it off would let the first pass create issues with no receipt (round 6, F10). The receipt is a mistake guard: it records that you used `Confirm and create` on one plan digest and stops a stale approval or a click made on another plan. It is not the control. The control is your approval of the workflow run on GitHub (`Create the apply credential`). The first ChainArgos apply uses the tagged 0.7.0 release binary of `taskrock`, which is the binary that checks this receipt; the 0.6.0 binary does not.
 
 ## Question
 
@@ -17,8 +17,8 @@ Please create the key and approve the config change. Only you can unlock a key w
 
 1. In 1Password create an SSH key named `taskrock-apply` (type Ed25519). Turn on the 1Password SSH agent in its settings and set it to ask for approval on every request (do not choose "remember until 1Password locks").
 2. Copy the public key (it is not secret) and give it to the agent, for example in the conversation. The agent saves it as the file `~/.config/taskrock/apply.pub`, with no private key anywhere on disk.
-3. The agent opens a pull request in `<organization>/.github` that adds to `taskrock.toml` the table `[apply]` with `signers = ["<public key line>"]` and `require_receipt = true`. The ruleset of `Protect the organization config` requires your approval and the agent's login wrote the change, so read it, approve it and merge it.
-4. When the agent runs the last step of the plan, the review app shows `Confirm and create` and 1Password shows its prompt. The prompt names the key and the application that asks, not the plan. Read the plan on the page first: the counts and the first 8 characters of the digest. Approve the prompt only when they are what you reviewed.
+3. The agent opens a pull request in each of `ChainArgos/.github` and `tailrocks/.github` that adds to `taskrock.toml` the table `[apply]` with `signers = ["<public key line>"]` and `require_receipt = true`. The ruleset of `Protect the organization config and the apply gate` requires your approval, dismisses it when a new commit is pushed and an App of the agent wrote the change, so read the final diff, approve it and merge it.
+4. When the agent runs the last step of the plan, the review app shows `Confirm and create` and 1Password shows its prompt. The prompt names the key and the application that asks, not the plan. Read the plan on the page first: the counts and the digest (the page shows its first 8 characters and copies the whole value). Approve the prompt only when they are what you reviewed.
 
 ## Why it matters
 
@@ -26,10 +26,10 @@ The gate that refuses a stale approval stops an honest mistake. It does not stop
 
 ## Recommended answer
 
-Do the four items in that order. Use one key for all organizations. Leave `require_receipt` off for `tailrocks`: its apply is advisory.
+Do the four items in that order. Use one key for all organizations. Set `require_receipt = true` in both organizations.
 
 ## Done when
 
-- [ ] `gh api -H "Accept: application/vnd.github.raw" repos/<organization>/.github/contents/taskrock.toml | grep -c 'require_receipt = true'` prints `1`
-- [ ] `gh api -H "Accept: application/vnd.github.raw" repos/<organization>/.github/contents/taskrock.toml > "$TMPDIR/taskrock.toml" && taskrock check "$TMPDIR/taskrock.toml"` exits 0
+- [ ] `for o in ChainArgos tailrocks; do gh api -H "Accept: application/vnd.github.raw" repos/$o/.github/contents/taskrock.toml | grep -c 'require_receipt = true'; done` prints `1` twice
+- [ ] `for o in ChainArgos tailrocks; do gh api -H "Accept: application/vnd.github.raw" repos/$o/.github/contents/taskrock.toml > "$TMPDIR/$o.toml" && taskrock check "$TMPDIR/$o.toml" || exit 1; done` exits 0
 - [ ] `test -s ~/.config/taskrock/apply.pub && ! grep -q 'PRIVATE KEY' ~/.config/taskrock/apply.pub` exits 0 (the public key is saved and no private key is on disk)

@@ -16,6 +16,7 @@ milestone = "v0.5.3"
 - The task `The Homebrew tap formula and the job that bumps it on each tag` (R5-D22) adds the formula to `tailrocks/homebrew-tap` and the job that opens its pull request on each tag; the four tag tasks wait for it, because they read that pull request.
 - Only the owner's login can create a `v*` tag (the ruleset `release-tags`). The task `Release taskrock 0.5.3` opens the version pull request, the owner task `Approve the release v0.5.3` is one yes or no, and the agent task `Push the tag v0.5.3 and verify the release` pushes the tag with the owner's `gh` login.
 - A release joins the trains: it waits only for the tasks it ships, and the task `The release workflow: build, checksum and attest the archives of a tag` (R5-D17: no `release.yml` exists, so no tag of this initiative can build a release without it). It adds the workflow file, no feature.
+- Round 6 (R6-D7, R6-D15): the release path is protected before anything is built on it. The owner task `Create two throwaway GitHub accounts for the gate spikes` makes the accounts that the spike `Release path spike` needs; the spike measures what a build attestation, an Environment tag rule and a code-owner ruleset do on GitHub; the owner task `Protect the release path` sets `CODEOWNERS` and a ruleset on the release files, moves the tap credential into the Environment `release-tap` and turns on immutable releases. `The release workflow` and `The Homebrew tap formula` wait for all three.
 
 ## Not yet specified
 

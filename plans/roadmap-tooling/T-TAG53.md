@@ -30,13 +30,14 @@ review_effort = "medium"
 1. Find the merged version pull request: `gh pr list -R tailrocks/taskrock --state merged --base main --search "Version: 0.5.3 in:body" --json number,mergeCommit,headRefName,body`. Require a first body line `Version: 0.5.3`, and set `MERGE` to its merge commit. Require `git show "$MERGE:Cargo.toml"` to hold `version = "0.5.3"`.
 2. Wait until the `Required` job of the push run of `ci.yml` on `main` at `$MERGE` is `success`: `gh run list -R tailrocks/taskrock --workflow ci.yml --event push --branch main --commit "$MERGE" --json databaseId,conclusion`.
 3. Look at the remote tag: `git ls-remote --refs --exit-code origin refs/tags/v0.5.3`. Exit 2 means it is absent: push it with `git push --no-follow-tags origin "$MERGE:refs/tags/v0.5.3"`. The same SHA means go on. Another SHA is a blocker: stop and write it in this issue.
-4. Watch the release: `gh run list -R tailrocks/taskrock --workflow release.yml --event push --branch v0.5.3 --json databaseId`, then `gh run watch <id> -R tailrocks/taskrock --exit-status`.
+4. Watch the release: `gh run list -R tailrocks/taskrock --workflow release.yml --event push --branch v0.5.3 --json databaseId`, then `gh run watch <id> -R tailrocks/taskrock --exit-status`. The job `tap` waits for the owner's approval of the Environment `release-tap`: when the run shows `waiting`, comment its address on the issue `Approve the release v0.5.3` and wait for the owner; never approve it yourself and never look for another way to the tap.
 5. Wait for the pull request `taskrock 0.5.3` of the branch `velnor/formula/taskrock` in `tailrocks/homebrew-tap` to merge: `gh pr list -R tailrocks/homebrew-tap --state all --head velnor/formula/taskrock --json number,title,state,mergedAt`.
 6. Run the Done when commands and write their output in a comment of this issue.
 
 ## Done when
 
 - [ ] `gh release view v0.5.3 -R tailrocks/taskrock --json tagName,isDraft,isPrerelease,isImmutable --jq '[.tagName,.isDraft,.isPrerelease,.isImmutable] | @tsv'` prints `v0.5.3`, `false`, `false` and `true`
+- [ ] `D=$(mktemp -d) && gh release download v0.5.3 -R tailrocks/taskrock -p '*x86_64-unknown-linux-gnu.tar.gz' -p COMMIT -D "$D" && gh attestation verify "$D"/*.tar.gz -R tailrocks/taskrock --signer-workflow tailrocks/taskrock/.github/workflows/release.yml --source-ref refs/tags/v0.5.3 --source-digest "$(tr -d '\n' < "$D/COMMIT")" --deny-self-hosted-runners >/dev/null; r=$?; rm -rf "$D"; test $r -eq 0` exits 0 (the archive carries an attestation made by `release.yml` for the tag `v0.5.3` and the commit in `COMMIT`: an attestation of a pull request build or of another tag is refused)
 - [ ] `gh api repos/tailrocks/taskrock/git/ref/tags/v0.5.3 --jq .object.type` prints `commit`
 - [ ] `gh pr list -R tailrocks/homebrew-tap --state merged --head velnor/formula/taskrock --limit 5 --json title --jq '.[].title'` lists `taskrock 0.5.3`
 - [ ] `gh api -H "Accept: application/vnd.github.raw" repos/tailrocks/homebrew-tap/contents/Formula/taskrock.rb | grep -c 'releases/download/v0.5.3/'` prints `4`

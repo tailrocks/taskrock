@@ -17,6 +17,7 @@ Please approve or refuse the release `v0.8.0`. It is one yes or no. Only your lo
 
 1. Open the version pull request that the task `Release taskrock 0.8.0` merged and read its changelog bullets.
 2. Comment on this issue with the one word `approved`, or with `refused: <the reason>`.
+3. After the agent pushes the tag it comments the address of the `release.yml` run here. Open it and approve the deployment of the Environment `release-tap` (one click): the job `tap` waits for it, and only then opens and merges the formula pull request of the tap.
 
 ## Why it matters
 
