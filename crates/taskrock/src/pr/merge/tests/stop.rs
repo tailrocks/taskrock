@@ -23,7 +23,7 @@ fn merge_does_not_wait_for_unconfigured_codex() {
     assert_eq!(
         writes(&gh),
         [
-            "PUT repos/tailrocks/taskrock/pulls/5/merge {\"merge_method\":\"squash\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}"
+            "PUT repos/tailrocks/taskrock/pulls/5/merge {\"commit_message\":\"Closes #5\\n\\nSigned-off-by: Alexey Zhokhov <alexey@zhokhov.com>\",\"merge_method\":\"squash\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}"
         ]
     );
 }

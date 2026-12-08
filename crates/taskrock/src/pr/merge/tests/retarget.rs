@@ -23,7 +23,8 @@ fn patches() -> [String; 2] {
 }
 
 fn merge() -> String {
-    let body = json!({"merge_method": "squash", "sha": HEAD});
+    let body = json!({"merge_method": "squash", "sha": HEAD,
+        "commit_message": "Closes #5\n\nSigned-off-by: Alexey Zhokhov <alexey@zhokhov.com>"});
     format!("PUT repos/tailrocks/taskrock/pulls/5/merge {body}")
 }
 

@@ -38,7 +38,8 @@ fn merge_squashes_at_the_checked_head_without_a_queue() {
     let done = run(&gh).expect("merged");
     assert_eq!(done.lines, ["merged as abc1234"]);
     assert_eq!(done.code, 0);
-    let body = json!({"merge_method": "squash", "sha": HEAD});
+    let body = json!({"merge_method": "squash", "sha": HEAD,
+        "commit_message": "Closes #5\n\nSigned-off-by: Alexey Zhokhov <alexey@zhokhov.com>"});
     assert_eq!(
         writes(&gh),
         [format!("PUT repos/tailrocks/taskrock/pulls/5/merge {body}")]

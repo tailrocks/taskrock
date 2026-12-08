@@ -121,7 +121,14 @@ fn enqueue(gh: &dyn Gh, snapshot: &PullSnapshot) -> Result<Land, Error> {
 
 fn squash(gh: &dyn Gh, link: &PullLink, snapshot: &PullSnapshot) -> Result<Land, Error> {
     let path = format!("{}/merge", link.api_path());
-    let body = json!({"merge_method": "squash", "sha": snapshot.head_sha});
+    let commits_path = format!("{}/commits", link.api_path());
+    let commits = get_all(gh, &commits_path)?;
+    let messages = commits
+        .iter()
+        .filter_map(|commit| commit["commit"]["message"].as_str());
+    let commit_message = squash_message(&snapshot.body, messages);
+    let body = json!({"merge_method": "squash", "sha": snapshot.head_sha,
+        "commit_message": commit_message});
     match send(gh, "PUT", &path, &body) {
         Ok(answer) => Ok(Land::Merged(answer["sha"].as_str().map(str::to_owned))),
         Err(error) if REFUSED.iter().any(|code| is_status(&error, *code)) => {
@@ -129,6 +136,61 @@ fn squash(gh: &dyn Gh, link: &PullLink, snapshot: &PullSnapshot) -> Result<Land,
         }
         Err(error) => Err(error),
     }
+}
+
+/// Keep the PR body and each distinct commit trailer once, in first-seen order.
+fn squash_message<'a>(body: &str, messages: impl Iterator<Item = &'a str>) -> String {
+    let mut seen = Vec::new();
+    let mut trailers = Vec::new();
+    collect_trailers(body, &mut seen, &mut trailers);
+    for message in messages {
+        collect_trailers(message, &mut seen, &mut trailers);
+    }
+    let mut prose_lines: Vec<_> = body.lines().collect();
+    while prose_lines
+        .last()
+        .is_some_and(|line| line.trim().is_empty())
+    {
+        prose_lines.pop();
+    }
+    while prose_lines.last().is_some_and(|line| is_trailer(line)) {
+        prose_lines.pop();
+    }
+    let prose = prose_lines.join("\n").trim_end().to_owned();
+    if trailers.is_empty() {
+        prose
+    } else if prose.is_empty() {
+        trailers.join("\n")
+    } else {
+        format!("{prose}\n\n{}", trailers.join("\n"))
+    }
+}
+
+fn collect_trailers(message: &str, seen: &mut Vec<String>, trailers: &mut Vec<String>) {
+    for line in message
+        .lines()
+        .rev()
+        .take_while(|line| is_trailer(line))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        if !seen.iter().any(|trailer| trailer == line) {
+            seen.push(line.to_owned());
+            trailers.push(line.to_owned());
+        }
+    }
+}
+
+fn is_trailer(line: &str) -> bool {
+    let Some((key, value)) = line.split_once(':') else {
+        return false;
+    };
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && !value.trim().is_empty()
 }
 
 fn refusal(message: &str) -> String {

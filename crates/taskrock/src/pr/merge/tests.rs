@@ -65,7 +65,7 @@ impl Scene {
         json!({"number": 5, "node_id": "PR_5", "merged": merged, "draft": self.draft,
             "state": if merged { "closed" } else { "open" },
             "merge_commit_sha": "c0ffee0123456789c0ffee0123456789c0ffee01",
-            "body": "Closes #5", "mergeable": true, "mergeable_state": "clean",
+            "body": "Closes #5\n\nSigned-off-by: Alexey Zhokhov <alexey@zhokhov.com>", "mergeable": true, "mergeable_state": "clean",
             "base": {"ref": self.base, "repo": repo("tailrocks/taskrock")},
             "head": {"ref": "feat/issue-5", "sha": HEAD, "repo": repo(head)}})
         .to_string()
@@ -118,6 +118,7 @@ impl Scene {
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", "[[]]")
             .ok("pulls/5", &self.pull())
+            .ok("pulls/5/commits", r#"[[{"commit":{"message":"commit title\n\nSigned-off-by: Alexey Zhokhov <alexey@zhokhov.com>"}}]]"#)
             .ok("graphql", &graph.to_string())
     }
 }
