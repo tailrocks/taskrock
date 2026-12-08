@@ -84,6 +84,59 @@ fn configured_ignorecase_refuses_nfc_nfd_latin_collision() {
 }
 
 #[test]
+fn configured_precompose_refuses_nfc_parent_of_ignored_nfd_child() {
+    let folder = Scratch::new("restack-precompose-prefix").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    assert!(git(&path, &["config", "core.precomposeunicode", "true"]));
+    let listing = IgnoredListing {
+        repo: &repo,
+        entries: "cafe\u{301}/child\0".as_bytes(),
+    };
+    let error = super::super::refuse_ignored_collisions(&listing, &path, "caf\u{e9}\0".as_bytes())
+        .expect_err("NFC parent collides with NFD ignored child");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn configured_ignorecase_refuses_case_folded_parent_of_ignored_child() {
+    let folder = Scratch::new("restack-ignorecase-prefix").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    assert!(git(&path, &["config", "core.ignorecase", "true"]));
+    let listing = IgnoredListing {
+        repo: &repo,
+        entries: b"dir/x\0",
+    };
+    let error = super::super::refuse_ignored_collisions(&listing, &path, b"DIR\0")
+        .expect_err("case-folded parent collides with ignored child");
+    assert!(
+        error.to_string().contains("ignored files collide"),
+        "{error}"
+    );
+}
+
+#[test]
+fn configured_ignorecase_allows_distinct_parent_name() {
+    let folder = Scratch::new("restack-ignorecase-distinct-prefix").expect("scratch folder");
+    let path = folder.path().to_path_buf();
+    let repo = Repo(path.clone());
+    init(&path);
+    assert!(git(&path, &["config", "core.ignorecase", "true"]));
+    let listing = IgnoredListing {
+        repo: &repo,
+        entries: b"dir/x\0",
+    };
+    super::super::refuse_ignored_collisions(&listing, &path, b"dir2\0")
+        .expect("different component names do not collide");
+}
+
+#[test]
 fn distinct_non_ascii_names_are_allowed_with_precompose_enabled() {
     let folder = Scratch::new("restack-distinct-normalized-name").expect("scratch folder");
     let path = folder.path().to_path_buf();

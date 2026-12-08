@@ -237,15 +237,14 @@ fn ignored_collision_configured(
     }
     ignored.iter().any(|entry| {
         let trimmed = entry.strip_suffix(b"/").unwrap_or(entry);
-        if ignore_case && paths_overlap(&ascii_lowercase(path), &ascii_lowercase(trimmed)) {
-            return true;
-        }
-        (ignore_case || precompose)
-            && canonical_latin(path, ignore_case) == canonical_latin(trimmed, ignore_case)
-            && paths_overlap(
+        if ignore_case || precompose {
+            paths_overlap(
                 &canonical_latin(path, ignore_case),
                 &canonical_latin(trimmed, ignore_case),
             )
+        } else {
+            false
+        }
     })
 }
 
