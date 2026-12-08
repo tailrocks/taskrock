@@ -137,6 +137,15 @@ url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.29.0/ca
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/804263304"
 provenance = "github-attestations"
 
+[[tools."cargo:alint"]]
+version = "0.24.0"
+backend = "cargo:alint"
+specifiers = ["0.24.0"]
+
+[tools."cargo:alint".options]
+default-features = "false"
+locked = "true"
+
 [[tools."cargo:https://github.com/tailrocks/velnor-new"]]
 version = "rev:4652dfef59d5f2a3e2a8e963067e4df98aa0bafd"
 backend = "cargo:https://github.com/tailrocks/velnor-new"
@@ -144,53 +153,6 @@ specifiers = ["rev:4652dfef59d5f2a3e2a8e963067e4df98aa0bafd"]
 
 [tools."cargo:https://github.com/tailrocks/velnor-new".options]
 crate = "velnor-gen"
-
-[[tools."github:asamarts/alint"]]
-version = "0.24.0"
-backend = "github:asamarts/alint"
-specifiers = ["v0.24.0"]
-
-[tools."github:asamarts/alint"."platforms.linux-arm64"]
-checksum = "sha256:50e72fd78a630fc8f12619666869f40cf9501ce9a010ce8129cfdc4d42f6a129"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303223"
-provenance = "github-attestations"
-
-[tools."github:asamarts/alint"."platforms.linux-arm64-musl"]
-checksum = "sha256:50e72fd78a630fc8f12619666869f40cf9501ce9a010ce8129cfdc4d42f6a129"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303223"
-provenance = "github-attestations"
-
-[tools."github:asamarts/alint"."platforms.linux-x64"]
-checksum = "sha256:8ce7767b2d3da8dcdb932813b2017968403028c67ef4e31bf31b288171a0d5dd"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303258"
-provenance = "github-attestations"
-
-[tools."github:asamarts/alint"."platforms.linux-x64-musl"]
-checksum = "sha256:8ce7767b2d3da8dcdb932813b2017968403028c67ef4e31bf31b288171a0d5dd"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303258"
-provenance = "github-attestations"
-
-[tools."github:asamarts/alint"."platforms.macos-arm64"]
-checksum = "sha256:76b2c380ac3c4ceaaf4855d8d8242fb313b4cc8e045823054014f86c92527bac"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303209"
-provenance = "github-attestations"
-
-[tools."github:asamarts/alint"."platforms.macos-x64"]
-checksum = "sha256:1a2329ed537fa4130d218ee61b542ccc9e6041ab460777ad5b9e96a21a991930"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303221"
-provenance = "github-attestations"
-
-[tools."github:asamarts/alint"."platforms.windows-x64"]
-checksum = "sha256:e799ecca6aafd0336d17249a6f17c1c852425ae40f329f43558fee82efe3b3fd"
-url = "https://github.com/asamarts/alint/releases/download/v0.24.0/alint-v0.24.0-x86_64-pc-windows-msvc.tar.gz"
-url_api = "https://api.github.com/repos/asamarts/alint/releases/assets/820303220"
-provenance = "github-attestations"
 
 [[tools."github:bnjbvr/cargo-machete"]]
 version = "0.10.1"
