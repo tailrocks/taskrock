@@ -179,7 +179,18 @@ pub fn run(
             _ => Error::Refused("rebase failed; abort failed; inspect git status".to_owned()),
         });
     }
-    verify_and_push(&root_git, parent, &default, &old, &branch)
+    match verify_and_push(&root_git, parent, &default, &old, &branch) {
+        Ok(code) => Ok(code),
+        Err(error) => {
+            if restore_if_clean(&root_git, &old) {
+                Err(Error::Refused(format!("{error}; branch restored")))
+            } else {
+                Err(Error::Refused(format!(
+                    "{error}; branch was NOT restored to {old}; rollback failed; inspect git status"
+                )))
+            }
+        }
+    }
 }
 
 fn verify_and_push(
@@ -197,31 +208,18 @@ fn verify_and_push(
         &format!("{default}..{new}"),
     ]);
     if !range.is_ok_and(|out| equal_pairs(&out)) {
-        let restored = restore_if_clean(git, old);
-        return Err(Error::Refused(if restored {
-            "range-diff found changed commits; branch restored".to_owned()
-        } else {
-            format!("range-diff found changed commits; branch was NOT restored to {old}")
-        }));
+        return Err(Error::Refused(
+            "range-diff found changed commits".to_owned(),
+        ));
     }
     if !same_commit_patches(git, parent, old, default, &new) {
-        let restored = restore_if_clean(git, old);
-        return Err(Error::Refused(if restored {
-            "commit patches changed; branch restored".to_owned()
-        } else {
-            format!("commit patches changed; branch was NOT restored to {old}")
-        }));
+        return Err(Error::Refused("commit patches changed".to_owned()));
     }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
     let pushed = git.run(&rebase::push_args(&lease, &refspec));
     if !successful(&pushed) {
-        let restored = restore_if_clean(git, old);
-        return Err(Error::Refused(if restored {
-            "push failed; branch restored".to_owned()
-        } else {
-            format!("push failed; branch was NOT restored to {old}")
-        }));
+        return Err(Error::Refused("push failed".to_owned()));
     }
     println!("{new}");
     Ok(0)

@@ -39,6 +39,27 @@ fn equal_pairs_push_with_lease() {
     assert!(calls.iter().any(|call| call == "-c core.hooksPath=/dev/null push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
 }
 #[test]
+fn post_rebase_head_failure_restores_before_push() {
+    let git = Script::new("1: a = 1: b same", true);
+    git.replies
+        .borrow_mut()
+        .iter_mut()
+        .filter(|(call, _)| call == "rev-parse HEAD")
+        .nth(1)
+        .expect("post-rebase HEAD reply")
+        .1
+        .success = false;
+
+    let error =
+        super::run(&gh(), &link(), Some("parent"), &git).expect_err("post-rebase HEAD failure");
+    assert!(error.to_string().contains("git rev-parse HEAD failed"));
+    let calls = git.calls.borrow();
+    assert!(calls.iter().any(|call| {
+        call == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead"
+    }));
+    assert!(!calls.iter().any(|call| is_command(call, "push")));
+}
+#[test]
 fn differing_pair_restores_without_push() {
     let git = Script::new("1: a ! 1: b changed", true);
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
