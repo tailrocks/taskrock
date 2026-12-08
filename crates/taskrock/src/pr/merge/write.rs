@@ -138,7 +138,8 @@ fn refusal(message: &str) -> String {
 /// Add local evidence when GitHub says a required check is expected despite a passing read.
 fn enqueue_refusal(message: &str, snapshot: &PullSnapshot) -> String {
     let refusal = refusal(message);
-    let Some(name) = expected_check(message) else {
+    let comparable = message.trim_end_matches(|character: char| character.is_ascii_whitespace());
+    let Some(name) = expected_check(comparable) else {
         return refusal;
     };
     let required = snapshot.required_checks.iter().any(|check| check == name);

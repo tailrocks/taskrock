@@ -148,6 +148,8 @@ fn enqueue_only_adds_context_for_the_exact_locally_passing_required_check() {
         "Required status check \"Required\" is expected. extra",
         "Required status check \"Required\" is expected. Required status check \"Required\" is expected.",
         "Required status check \"Other\" is expected.",
+        "Required status check \"Bad\\\"Name\" is expected.",
+        "Required status check \"Bad\\\\Name\" is expected.",
     ];
     for refusal in refusals {
         let error = json!({"errors": [{"message": refusal}]}).to_string();
@@ -164,6 +166,26 @@ fn enqueue_only_adds_context_for_the_exact_locally_passing_required_check() {
             Some(format!("GitHub refused the merge: {refusal}"))
         );
     }
+}
+
+#[test]
+fn enqueue_refusal_with_trailing_newline_adds_context_and_keeps_the_line() {
+    let refusal = "Required status check \"Required\" is expected.\n";
+    let error = json!({"errors": [{"message": refusal}]}).to_string();
+    let gh = Scene {
+        queue: true,
+        ..Scene::ready()
+    }
+    .gh_with_rules(r#"[[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required"}]}}]]"#)
+    .ok("graphql", &error);
+    let done = run(&gh).expect("provider refusal");
+    assert_eq!(done.code, 20);
+    assert!(done.lines[0].starts_with(&format!("GitHub refused the merge: {refusal}")));
+    assert!(
+        done.lines[0].contains("local snapshot"),
+        "{}",
+        done.lines[0]
+    );
 }
 
 #[test]
