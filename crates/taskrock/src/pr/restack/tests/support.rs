@@ -59,7 +59,7 @@ impl Script {
                 ),
                 ("rev-list --merges".into(), ok("")),
                 (
-                    "fetch origin +refs/heads/main:refs/remotes/origin/main".into(),
+                    "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main".into(),
                     ok(""),
                 ),
                 ("ls-files -z --others".into(), ok("")),
@@ -103,10 +103,10 @@ impl Script {
                     ok("src/lib.rs\0"),
                 ),
                 (
-                    "reset --hard --no-recurse-submodules oldhead".into(),
+                    "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead".into(),
                     ok(""),
                 ),
-                ("push".into(), ok("")),
+                ("-c core.hooksPath=/dev/null push".into(), ok("")),
             ]),
             calls: RefCell::new(Vec::new()),
             invocations: RefCell::new(Vec::new()),

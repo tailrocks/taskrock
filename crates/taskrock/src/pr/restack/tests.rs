@@ -26,7 +26,7 @@ fn equal_pairs_push_with_lease() {
     let calls = git.calls.borrow();
     let fetch = calls
         .iter()
-        .position(|call| call == "fetch origin +refs/heads/main:refs/remotes/origin/main")
+        .position(|call| call == "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main")
         .expect("fetch");
     let rebase = calls
         .iter()
@@ -35,7 +35,7 @@ fn equal_pairs_push_with_lease() {
         })
         .expect("rebase");
     assert!(fetch < rebase);
-    assert!(calls.iter().any(|call| call == "push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
+    assert!(calls.iter().any(|call| call == "-c core.hooksPath=/dev/null push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
 }
 #[test]
 fn differing_pair_restores_without_push() {
@@ -43,9 +43,8 @@ fn differing_pair_restores_without_push() {
     assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
     let calls = git.calls.borrow();
     assert!(
-        calls
-            .iter()
-            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+        calls.iter().any(|call| call
+            == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead")
     );
     assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
@@ -79,9 +78,8 @@ fn unmatched_range_pair_restores_and_never_pushes() {
     assert!(error.to_string().contains("branch restored"), "{error}");
     let calls = git.calls.borrow();
     assert!(
-        calls
-            .iter()
-            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+        calls.iter().any(|call| call
+            == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead")
     );
     assert!(!calls.iter().any(|call| is_command(call, "push")));
 }

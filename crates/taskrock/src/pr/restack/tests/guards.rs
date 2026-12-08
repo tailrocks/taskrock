@@ -56,7 +56,7 @@ fn command_detection_skips_leading_git_config_options() {
         assert!(is_command(call, "rebase"), "{call}");
     }
     assert!(!is_command(
-        "-c submodule.recurse=false reset --hard oldhead",
+        "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead",
         "rebase"
     ));
 }
@@ -150,11 +150,8 @@ fn ignored_path_changed_by_target_refuses_before_rebase() {
         "{error}"
     );
     let calls = git.calls.borrow();
-    assert!(
-        calls
-            .iter()
-            .any(|call| call == "fetch origin +refs/heads/main:refs/remotes/origin/main")
-    );
+    assert!(calls.iter().any(|call| call
+        == "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main"));
     assert!(!calls.iter().any(|call| is_command(call, "rebase")));
     assert!(!calls.iter().any(|call| is_command(call, "reset")));
 }
@@ -229,9 +226,8 @@ fn filter_free_patch_mismatch_restores_without_push() {
     assert!(error.to_string().contains("branch restored"), "{error}");
     let calls = git.calls.borrow();
     assert!(
-        calls
-            .iter()
-            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+        calls.iter().any(|call| call
+            == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead")
     );
     assert!(!calls.iter().any(|call| is_command(call, "push")));
 }
@@ -330,9 +326,8 @@ fn a_changed_blob_fails_verification_and_rollback_checks_only_the_endpoints() {
         .expect("rebase");
     assert!(!calls[rebase..].iter().any(|call| is_command(call, "log")));
     assert!(
-        calls
-            .iter()
-            .any(|call| call == "reset --hard --no-recurse-submodules oldhead")
+        calls.iter().any(|call| call
+            == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead")
     );
     assert!(!calls.iter().any(|call| is_command(call, "push")));
 }

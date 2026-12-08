@@ -163,7 +163,7 @@ pub fn run(
     preflight(&root_git, link, parent, &old)?;
     let default = format!("refs/remotes/origin/{}", pull.default_branch);
     let branch_ref = format!("+refs/heads/{}:{default}", pull.default_branch);
-    let fetched = root_git.run(&["fetch", "origin", &branch_ref]);
+    let fetched = root_git.run(&rebase::fetch_args(&branch_ref));
     if !successful(&fetched) {
         return Err(Error::Refused("fetch of default branch failed".to_owned()));
     }
@@ -212,14 +212,7 @@ fn verify_and_push(
     }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
-    let pushed = git.run(&[
-        "push",
-        "--no-follow-tags",
-        "--recurse-submodules=no",
-        &lease,
-        "origin",
-        &refspec,
-    ]);
+    let pushed = git.run(&rebase::push_args(&lease, &refspec));
     if !successful(&pushed) {
         let restored = restore_if_clean(git, old);
         return Err(Error::Refused(if restored {
@@ -377,7 +370,7 @@ fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
     {
         return false;
     }
-    matches!(git.run(&["reset", "--hard", "--no-recurse-submodules", old]), Ok(out) if out.success)
+    matches!(git.run(&rebase::reset_args(old)), Ok(out) if out.success)
 }
 
 #[cfg(test)]
