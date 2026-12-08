@@ -1,6 +1,8 @@
 //! The sections of an issue body, checked against a format of the config.
 
 #[cfg(test)]
+mod fence_tests;
+#[cfg(test)]
 mod tests;
 
 /// The text of section `name`, trimmed, or None when the heading is missing.
@@ -119,10 +121,11 @@ fn fence_transition(line: &str, active: Option<(u8, usize)>) -> Option<(u8, usiz
         return active;
     }
     match active {
-        Some((open, open_length)) => {
-            (marker != open || length < open_length || !rest[length..].trim().is_empty())
-                .then_some((open, open_length))
-        }
+        Some((open, open_length)) => (marker != open
+            || length < open_length
+            || !rest[length..].bytes().all(|byte| byte == b' '))
+        .then_some((open, open_length)),
+        None if marker == b'`' && rest[length..].contains('`') => None,
         None => Some((marker, length)),
     }
 }

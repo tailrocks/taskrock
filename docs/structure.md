@@ -81,6 +81,7 @@ There are three kinds of tests.
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`
   - `src/draft/check/title_tests.rs`
+  - `src/format/fence_tests.rs`
   - `src/github/items/project_tests.rs`
   - `src/link/pull_tests.rs`
   - `src/pr/snapshot/case_tests.rs`
