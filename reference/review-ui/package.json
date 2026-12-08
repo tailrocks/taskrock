@@ -1,0 +1,28 @@
+{
+  "name": "taskrock-review-reference",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "check": "bunx tsc --noEmit",
+    "data-health": "bun scripts/data-health.ts",
+    "serve": "bun scripts/build.ts && bun server.ts --config reference.config.json --port 4185",
+    "shoot": "bun scripts/shoot-reference.ts"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@xyflow/react": "13.0.3",
+    "dompurify": "3.5.1",
+    "marked": "18.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.10.2",
+    "typescript": "7.0.2"
+  }
+}
