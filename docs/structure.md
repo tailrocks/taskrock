@@ -145,6 +145,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/discovery.rs`
   - `src/pr/restack/tests/hostile_config.rs`
   - `src/pr/restack/tests/hostile_spellings.rs`
+  - `src/pr/restack/tests/git_floor.rs`
   - `src/pr/restack/tests/identity.rs`
   - `src/pr/restack/tests/identity_layouts.rs`
   - `src/pr/restack/tests/identity_roots.rs`

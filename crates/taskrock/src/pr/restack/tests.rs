@@ -7,6 +7,7 @@ mod env_allowlist;
 mod env_network;
 mod forward_keys;
 mod forward_rules;
+mod git_floor;
 mod git_unit;
 mod guards;
 mod hooks;
