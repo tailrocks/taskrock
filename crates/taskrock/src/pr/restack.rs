@@ -10,6 +10,7 @@ use crate::{
     pr::snapshot::{self, PullState},
 };
 
+mod alternates;
 mod command;
 mod git;
 mod landing;

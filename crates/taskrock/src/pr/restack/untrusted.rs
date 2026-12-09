@@ -231,12 +231,20 @@ fn common_dir(git_dir: &Path) -> Result<PathBuf, String> {
         .ok_or_else(refuse)
 }
 
-/// The only line of `text`: one `\n` or `\r\n` ends it, and it holds no NUL or other break.
+/// Whether `text` holds neither a NUL nor a carriage return: the bytes on which Git's C-string
+/// reading and a path resolver part ways. `.git`, `commondir`, a linked tree's `gitdir` and
+/// `objects/info/alternates` all start from this one rule.
+pub(super) fn is_plain(text: &str) -> bool {
+    !text.contains(['\0', '\r'])
+}
+
+/// The only line of `text`: one `\n` or `\r\n` ends it, and it is [`is_plain`] and holds no
+/// other break.
 fn one_line(text: &str) -> Option<&str> {
     let line = text
         .strip_suffix("\r\n")
         .or_else(|| text.strip_suffix('\n'))?;
-    (!line.contains(['\0', '\n', '\r'])).then_some(line)
+    (is_plain(line) && !line.contains('\n')).then_some(line)
 }
 
 /// The text of `file`, `None` when it is missing.

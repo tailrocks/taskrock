@@ -13,7 +13,7 @@ use super::wrappers::assert_rows;
 
 /// A fixture whose alternates file holds `text`, with an object store in the tree
 /// (`<tree>/vendor/objects`) and another outside it (`<out>/store/objects`).
-fn with_alternates(text: &str) -> Fixture {
+fn with_alternates(text: impl AsRef<[u8]>) -> Fixture {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
     for dir in [
         fx.path().join("vendor/objects/pack"),
@@ -41,8 +41,8 @@ fn al4_a_relative_alternate_that_leaves_the_tree_is_served() {
     assert_rows(vec![row]);
 }
 
-/// AL5: a line written with a leading or trailing blank, a trailing carriage return, or only a
-/// blank, is refused whatever it resolves to: Git would read the blank as part of the name.
+/// AL5: a line written with a leading or trailing blank, or only a blank, is refused whatever
+/// it resolves to: Git would read the blank as part of the name.
 #[test]
 fn al5_a_line_with_whitespace_is_refused() {
     let rows = [
@@ -55,7 +55,6 @@ fn al5_a_line_with_whitespace_is_refused() {
             " ../../vendor/objects\n",
         ),
         ("AL5 trailing space", "../../../store/objects \n"),
-        ("AL5 trailing carriage return", "../../../store/objects\r\n"),
         ("AL5 a blank line", " \n"),
         ("AL5 a leading tab", "\t../../../store/objects\n"),
     ]
@@ -82,6 +81,7 @@ fn al6_a_nul_or_cr_in_the_file_is_refused() {
         ("AL6 NUL at the end of a path", "../../vendor/objects\0\n"),
         ("AL6 NUL in a comment", "# note\0\n../../../store/objects\n"),
         ("AL6 CR in a comment", "# note\r\n../../../store/objects\n"),
+        ("AL6 CRLF after a path", "../../../store/objects\r\n"),
     ]
     .into_iter()
     .map(|(name, text)| {
@@ -97,18 +97,51 @@ fn al6_a_nul_or_cr_in_the_file_is_refused() {
 /// it is refused whether the target is in the tree or outside it.
 #[test]
 fn al7_a_primary_store_that_is_a_link_is_refused() {
-    let rows = ["vendor/objects-real", "../store-real"]
+    let rows = ["tree", "outside"]
         .into_iter()
-        .map(|target| {
+        .map(|place| {
             let fx = with_alternates("");
-            let real = fx.path().join(target);
+            let real = match place {
+                "tree" => fx.path().join("vendor/objects-real"),
+                _ => fx.out.path().join("store-real"),
+            };
             let objects = fx.path().join(".git/objects");
             fs::create_dir_all(real.parent().expect("parent")).expect("parent");
             fs::rename(&objects, &real).expect("move the store");
             symlink(&real, &objects).expect("link");
-            let name = format!("AL7 .git/objects is a link to {target}");
+            let name = format!("AL7 .git/objects is a link to a store {place} the tree");
             refused_row(&fx, &name, fx.path(), "object directory")
         })
         .collect();
+    assert_rows(rows);
+}
+
+/// AL8 (round 11): a quoted line and a file that is not UTF-8 are refused whatever they would
+/// resolve to. Git unquotes the first and reads the second as raw bytes; restack does neither.
+#[test]
+fn al8_a_quoted_or_non_utf8_alternates_file_is_refused() {
+    let rows = [
+        (
+            "AL8 quoted line outside the tree",
+            b"\"../../../store/objects\"\n".to_vec(),
+            "quoted",
+        ),
+        (
+            "AL8 quoted line into the tree",
+            b"\"../../vendor/objects\"\n".to_vec(),
+            "quoted",
+        ),
+        (
+            "AL8 path that is not UTF-8",
+            b"../../../store/objects\xff\n".to_vec(),
+            "UTF-8",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, bytes, named)| {
+        let fx = with_alternates(bytes);
+        refused_row(&fx, name, fx.path(), named)
+    })
+    .collect();
     assert_rows(rows);
 }
