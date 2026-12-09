@@ -114,10 +114,12 @@ pub fn run(
     Ok(0)
 }
 
-/// What restack prints once the pushed branch differs from the operator's local one.
+/// What restack prints once the pushed branch differs from the operator's local one. The branch
+/// name comes from the pull request, so the ref is single-quoted for a shell.
 fn update_hint(branch: &str) -> String {
+    let quoted = format!("origin/{branch}").replace('\'', "'\\''");
     format!(
-        "local branch unchanged; to update it run: git fetch origin && git reset --keep origin/{branch}"
+        "local branch unchanged; to update it run: git fetch origin && git reset --keep '{quoted}'"
     )
 }
 

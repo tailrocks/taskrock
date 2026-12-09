@@ -108,13 +108,14 @@ pub struct PullSnapshot {
     pub threads_unread: Vec<String>,
 }
 
-/// Read only the REST pull request metadata needed by `pr restack`.
+/// Read only the REST pull request metadata needed by `pr restack`, from `github.com`: restack
+/// fetches and pushes there, so a `GH_HOST` elsewhere must not move this read.
 ///
 /// # Errors
 ///
 /// Returns the error of the read of `pulls/<n>`.
 pub fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
-    rest::pull(gh, link)
+    rest::pull(gh, link, Some("github.com"))
 }
 
 /// Read the pull request: six REST reads and one GraphQL query.
@@ -124,7 +125,7 @@ pub fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
 /// Returns the error of the read of `pulls/<n>`. Every other read that fails
 /// adds one sentence to `problems` instead.
 pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
-    let mut snapshot = rest::pull(gh, link)?;
+    let mut snapshot = rest::pull(gh, link, None)?;
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = Vec::new();
     let runs = rest::check_runs(gh, link, &head, &mut problems);

@@ -42,22 +42,27 @@ fn tree_holding(path: &Path) -> Option<PathBuf> {
 }
 
 /// Every alternate of `objects`, and theirs, outside every work tree.
+///
+/// A line is read as Git reads it: a path as written, so nothing is trimmed (a blank at either
+/// end is part of the name, and the line is refused), an empty line and a line that starts with
+/// `#` are skipped, and a relative path is relative to `objects`. A path is judged canonical.
 fn alternates(objects: &Path, trees: &[PathBuf], depth: usize) -> Result<(), String> {
     let file = objects.join("info/alternates");
     let Some(text) = read_text(&file)? else {
         return Ok(());
     };
-    for line in text.lines().map(str::trim) {
+    for line in text.split('\n') {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if line.starts_with('"') {
-            return Err(format!(
-                "{} holds a quoted alternate; restack refuses it",
-                file.display()
-            ));
+        let refuse = |why: &str| format!("{} holds {why}; restack refuses it", file.display());
+        if line.starts_with(char::is_whitespace) || line.ends_with(char::is_whitespace) {
+            return Err(refuse("a line with leading or trailing whitespace"));
         }
-        let path = objects.join(line);
+        if line.starts_with('"') {
+            return Err(refuse("a quoted alternate"));
+        }
+        let path = canonical(&objects.join(line));
         let tree = tree_holding(&path).or_else(|| {
             trees
                 .iter()
@@ -67,7 +72,7 @@ fn alternates(objects: &Path, trees: &[PathBuf], depth: usize) -> Result<(), Str
         if let Some(tree) = tree {
             return Err(format!(
                 "the alternate object directory {} is inside the work tree {}; restack refuses it",
-                canonical(&path).display(),
+                path.display(),
                 tree.display()
             ));
         }

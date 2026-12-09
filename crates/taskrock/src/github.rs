@@ -18,6 +18,16 @@ pub fn get(gh: &dyn Gh, path: &str) -> Result<serde_json::Value, Error> {
     parse(&stdout)
 }
 
+/// `gh api --hostname <host> <path>`: like [`get`], on `host` whatever `GH_HOST` says.
+///
+/// # Errors
+///
+/// Returns [`Error::Gh`] when `gh` fails, [`Error::Json`] when the output is not JSON.
+pub fn get_on(gh: &dyn Gh, host: &str, path: &str) -> Result<serde_json::Value, Error> {
+    let stdout = gh.run(&["api", "--hostname", host, path], None)?;
+    parse(&stdout)
+}
+
 /// `gh api --paginate --slurp <path>`. GitHub returns one array per page.
 /// This returns the items of all pages as one list.
 ///

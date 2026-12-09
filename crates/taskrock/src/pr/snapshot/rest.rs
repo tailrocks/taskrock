@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
-use crate::github::{get, get_all, is_status};
+use crate::github::{get, get_all, get_on, is_status};
 use crate::link::PullLink;
 
 mod codex_status;
@@ -127,8 +127,17 @@ fn decode_all<T: DeserializeOwned>(values: Vec<serde_json::Value>) -> Result<Vec
 }
 
 /// Read 1: `pulls/<n>`. The lists of the snapshot are empty.
-pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
-    let pull: Pull = decode(get(gh, &link.api_path())?)?;
+pub(super) fn pull(
+    gh: &dyn Gh,
+    link: &PullLink,
+    host: Option<&str>,
+) -> Result<PullSnapshot, Error> {
+    let path = link.api_path();
+    let value = match host {
+        Some(host) => get_on(gh, host, &path)?,
+        None => get(gh, &path)?,
+    };
+    let pull: Pull = decode(value)?;
     let base = pull
         .base
         .repo
