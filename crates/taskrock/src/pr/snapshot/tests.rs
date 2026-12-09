@@ -43,18 +43,6 @@ fn snapshot_a_403_on_the_rules_means_no_required_checks() {
 }
 
 #[test]
-fn snapshot_check_runs_that_the_pages_do_not_deliver_are_a_problem() {
-    let mut case = Case::recorded(2963);
-    case.checks =
-        r#"{"total_count":101,"check_runs":[{"id":1,"name":"a","status":"queued"}]}"#.to_owned();
-    let empty = r#"{"total_count":101,"check_runs":[]}"#;
-    let snapshot =
-        read(&case.gh().ok("check-runs", empty), &case.link()).expect("the pull is read");
-    assert_eq!(snapshot.checks.len(), 1);
-    assert!(!snapshot.checks[0].completed && snapshot.problems[0].contains("101 check runs"));
-}
-
-#[test]
 fn snapshot_maps_commit_statuses_to_checks() {
     let mut case = Case::recorded(2963);
     case.status = r#"{"total_count":3,"statuses":[{"context":"a","state":"success"},{"context":"b","state":"error"},{"context":"c","state":"pending"}]}"#.to_owned();

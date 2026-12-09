@@ -131,9 +131,9 @@ fn snapshot_keeps_only_the_newest_run_of_a_check_name() {
     assert_eq!(checks[0].0, "Required");
 }
 
-/// A head with 150 check runs on two pages of 100 and 50, judged by `status`. Page 2 is `second`.
-/// `Required` fails on page 1 and passes on page 2, so only the latest run of it passes.
-fn judged_two_pages(second: Result<(), &str>) -> (super::PullSnapshot, Vec<String>, Vec<String>) {
+/// One page of check runs for ids `ids`, of a head that says it has `total`. `Required` fails at
+/// id 5 and passes at id 140, so only its latest run passes.
+fn runs_page(total: u64, ids: std::ops::RangeInclusive<u64>) -> String {
     let run = |id: u64| {
         let (name, conclusion) = match id {
             5 => ("Required".to_owned(), "failure"),
@@ -142,51 +142,73 @@ fn judged_two_pages(second: Result<(), &str>) -> (super::PullSnapshot, Vec<Strin
         };
         json!({"id": id, "name": name, "status": "completed", "conclusion": conclusion})
     };
-    let page = |ids: std::ops::RangeInclusive<u64>| {
-        json!({"total_count": 150, "check_runs": ids.map(run).collect::<Vec<_>>()}).to_string()
-    };
+    json!({"total_count": total, "check_runs": ids.map(run).collect::<Vec<_>>()}).to_string()
+}
+
+/// What `status` made of a head whose check-run pages answer `pages` in turn.
+struct Paged {
+    snapshot: super::PullSnapshot,
+    codes: Vec<String>,
+    requests: Vec<String>,
+}
+
+fn judged_pages(pages: &[Result<String, &str>]) -> Paged {
     let mut case = Case::recorded(2963);
-    case.checks = page(1..=100);
+    case.checks = pages[0].clone().expect("the first page is read");
     case.status = r#"{"total_count":0,"statuses":[]}"#.to_owned();
     let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
-    let gh = match second {
-        Ok(()) => gh.ok("check-runs", &page(101..=150)),
+    let gh = pages[1..].iter().fold(gh, |gh, page| match page {
+        Ok(body) => gh.ok("check-runs", body),
         Err(stderr) => gh.fail("check-runs", stderr),
-    };
+    });
     let (snapshot, judged) = status::verdict(&gh, &case.link()).expect("the pull is judged");
     let codes = judged
         .findings
         .iter()
         .map(|f| f.code.as_str().to_owned())
         .collect();
-    let paths = gh
+    let requests = gh
         .calls()
         .into_iter()
         .map(|(call, _)| call)
         .filter(|call| call.contains("check-runs"))
         .collect();
-    (snapshot, codes, paths)
+    Paged {
+        snapshot,
+        codes,
+        requests,
+    }
+}
+
+fn is_unknown(paged: &Paged) -> bool {
+    paged.codes.iter().any(|code| code == "unknown_state")
 }
 
 #[test]
 fn snapshot_reads_every_check_run_across_pages_and_judges_the_latest_per_name() {
-    let (snapshot, codes, _) = judged_two_pages(Ok(()));
-    assert_eq!(snapshot.checks.len(), 149, "150 runs, one name twice");
-    let required = snapshot.checks.iter().find(|c| c.name == "Required");
+    let paged = judged_pages(&[Ok(runs_page(150, 1..=100)), Ok(runs_page(150, 101..=150))]);
+    assert_eq!(paged.snapshot.checks.len(), 149, "150 runs, one name twice");
+    let required = paged.snapshot.checks.iter().find(|c| c.name == "Required");
     assert_eq!(
         required.and_then(|c| c.conclusion.as_deref()),
         Some("success")
     );
-    assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
     assert!(
-        !codes.contains(&"unknown_state".to_owned()) && !codes.contains(&"check_failed".to_owned()),
-        "{codes:?}"
+        paged.snapshot.problems.is_empty(),
+        "{:?}",
+        paged.snapshot.problems
+    );
+    assert!(
+        !is_unknown(&paged) && !paged.codes.iter().any(|c| c == "check_failed"),
+        "{:?}",
+        paged.codes
     );
 }
 
 #[test]
 fn snapshot_follows_the_check_run_pages_until_done() {
-    let (_, _, calls) = judged_two_pages(Ok(()));
+    let paged = judged_pages(&[Ok(runs_page(150, 1..=100)), Ok(runs_page(150, 101..=150))]);
+    let calls = paged.requests;
     assert_eq!(calls.len(), 2, "{calls:?}");
     assert!(
         calls[0].contains("page=1") && calls[1].contains("page=2"),
@@ -196,12 +218,75 @@ fn snapshot_follows_the_check_run_pages_until_done() {
 
 #[test]
 fn snapshot_an_error_on_the_second_check_run_page_is_unknown_state() {
-    let (snapshot, codes, _) = judged_two_pages(Err("gh: Bad Gateway (HTTP 502)"));
+    let paged = judged_pages(&[
+        Ok(runs_page(150, 1..=100)),
+        Err("gh: Bad Gateway (HTTP 502)"),
+    ]);
     assert!(
-        snapshot
+        paged
+            .snapshot
             .problems
             .iter()
             .any(|p| p.contains("check runs could not be read"))
     );
-    assert!(codes.contains(&"unknown_state".to_owned()), "{codes:?}");
+    assert!(is_unknown(&paged), "{:?}", paged.codes);
+}
+
+#[test]
+fn snapshot_a_shifted_check_run_offset_is_unknown_state() {
+    // A run appeared between the reads: page 2 repeats id 100 and says 151, and run 151 is unread.
+    let paged = judged_pages(&[Ok(runs_page(150, 1..=100)), Ok(runs_page(151, 100..=150))]);
+    let problems = &paged.snapshot.problems;
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("changed from 150 to 151")),
+        "{problems:?}"
+    );
+    assert!(is_unknown(&paged), "{:?}", paged.codes);
+}
+
+#[test]
+fn snapshot_a_check_run_page_that_adds_no_new_run_is_unknown_state() {
+    // The API ignored `page`: page 2 is page 1 again.
+    let paged = judged_pages(&[Ok(runs_page(150, 1..=100)), Ok(runs_page(150, 1..=100))]);
+    let problems = &paged.snapshot.problems;
+    assert!(
+        problems.iter().any(|p| p.contains("only 100 were read")),
+        "{problems:?}"
+    );
+    assert!(is_unknown(&paged), "{:?}", paged.codes);
+    assert_eq!(paged.requests.len(), 2, "{:?}", paged.requests);
+}
+
+#[test]
+fn snapshot_an_empty_check_run_page_before_the_total_is_unknown_state() {
+    let paged = judged_pages(&[
+        Ok(runs_page(101, 1..=1)),
+        Ok(r#"{"total_count":101,"check_runs":[]}"#.to_owned()),
+    ]);
+    let problems = &paged.snapshot.problems;
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("101 check runs and only 1 were read")),
+        "{problems:?}"
+    );
+    assert!(paged.requests[1].contains("page=2"), "{:?}", paged.requests);
+    assert!(is_unknown(&paged));
+}
+
+#[test]
+fn snapshot_stops_after_the_page_cap_and_says_so() {
+    let answers: Vec<_> = (0..11)
+        .map(|n| Ok(runs_page(5000, n * 100 + 1..=n * 100 + 100)))
+        .collect();
+    let paged = judged_pages(&answers);
+    assert_eq!(paged.requests.len(), 10, "{:?}", paged.requests);
+    let problems = &paged.snapshot.problems;
+    assert!(
+        problems.iter().any(|p| p.contains("more than 10 pages")),
+        "{problems:?}"
+    );
+    assert!(is_unknown(&paged));
 }

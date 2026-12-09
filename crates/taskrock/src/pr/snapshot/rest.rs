@@ -1,5 +1,7 @@
 //! The six REST reads of a snapshot.
 
+use std::collections::HashSet;
+
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -13,6 +15,8 @@ mod codex_status;
 
 /// The size of one page of a read that returns an object, so `get_all` cannot page it.
 const PAGE: u64 = 100;
+/// How many pages of check runs are read.
+const MAX_PAGES: usize = 10;
 /// The start of the line that names the reviewer in the review of the manager.
 const REVIEWER: &str = "Reviewer:";
 
@@ -180,28 +184,44 @@ pub(super) fn check_runs(
     problems: &mut Vec<String>,
 ) -> Result<Vec<CheckFact>, Error> {
     // The answer is an object, so `get_all` cannot page it: follow `page` until every run is read.
-    // An error on any page fails the whole read, so a partial list is never judged.
-    let mut all = Vec::new();
-    for page in 1.. {
-        let path = format!(
-            "{}/commits/{head}/check-runs?per_page={PAGE}&page={page}",
-            link.repo_path()
-        );
-        let runs: Runs = decode(get(gh, &path)?)?;
-        let empty = runs.check_runs.is_empty();
-        all.extend(runs.check_runs);
-        if all.len() as u64 >= runs.total_count {
-            break;
+    // A run is counted once, by id, so a shifted or ignored `page` cannot pass for a full read. An
+    // error on any page fails the whole read, so a partial list is never judged.
+    let mut all: Vec<Run> = Vec::new();
+    let mut ids = HashSet::new();
+    let mut total = None;
+    let unread = 'pages: {
+        for page in 1..=MAX_PAGES {
+            let path = format!(
+                "{}/commits/{head}/check-runs?per_page={PAGE}&page={page}",
+                link.repo_path()
+            );
+            let runs: Runs = decode(get(gh, &path)?)?;
+            let first = *total.get_or_insert(runs.total_count);
+            if first != runs.total_count {
+                break 'pages Some(format!(
+                    "The check runs of the head changed from {first} to {} while they were read, and only {} were read.",
+                    runs.total_count,
+                    ids.len()
+                ));
+            }
+            let before = ids.len();
+            all.extend(runs.check_runs.into_iter().filter(|run| ids.insert(run.id)));
+            if ids.len() as u64 >= first {
+                break 'pages None;
+            }
+            if ids.len() == before {
+                break 'pages Some(format!(
+                    "The head commit has {first} check runs and only {} were read.",
+                    ids.len()
+                ));
+            }
         }
-        if empty {
-            problems.push(format!(
-                "The head commit has {} check runs and only {} were read.",
-                runs.total_count,
-                all.len()
-            ));
-            break;
-        }
-    }
+        Some(format!(
+            "The head commit has more than {MAX_PAGES} pages of check runs and only {} were read.",
+            ids.len()
+        ))
+    };
+    problems.extend(unread);
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
     // second check suite, so a name can come back more than once. Only its newest run, the one
     // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
