@@ -12,7 +12,7 @@ use std::{fs, os::unix::fs::symlink};
 
 use crate::error::Error;
 
-use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, path_with};
+use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, path_with};
 
 fn repo_text(fx: &Fixture, tail: &str) -> String {
     format!("{}{tail}", fx.path().display())
@@ -111,6 +111,7 @@ fn control_global_include_of_a_file_outside_the_work_tree_still_applies() {
     let global = fx.global(&format!("[include]\n\tpath = {}\n", included.display()));
     let result = fx.run(&[global], false);
     assert!(matches!(result, Ok(0)), "{result:?}");
+    fx.assert_pushed_by(COMMITTER);
     let seen = fs::read_to_string(fx.marker()).expect("wrapper ran");
     assert!(
         seen.contains("git-upload-pack") && seen.contains("git-receive-pack"),
@@ -211,6 +212,7 @@ fn control_operator_path_entry_outside_the_work_tree_still_provides_ssh() {
         .to_string();
     let result = fx.run(&[global, path_with(&dir)], false);
     assert!(matches!(result, Ok(0)), "{result:?}");
+    fx.assert_pushed_by(COMMITTER);
     let seen = fs::read_to_string(fx.marker()).expect("shim ran");
     assert!(
         seen.contains("git-upload-pack") && seen.contains("git-receive-pack"),
@@ -229,6 +231,7 @@ fn exec_path_from_the_environment_does_not_reach_a_network_command() {
         "tracked git-upload-pack ran: {result:?}"
     );
     assert!(matches!(result, Ok(0)), "{result:?}");
+    fx.assert_pushed_by(COMMITTER);
 }
 
 #[test]
@@ -255,9 +258,9 @@ fn scrubbed_variables_do_not_redirect_git() {
             _ => fx.out.path().join("idx").display().to_string(),
         };
         let result = fx.run(&[(name, value)], true);
-        let moved = fx.pushed() != fx.old;
-        if !matches!(result, Ok(0)) || !moved || fx.marker().exists() {
-            failing.push(format!("{name}: {result:?}"));
+        let pushed = super::wrappers::pushed_by(&fx, COMMITTER);
+        if !matches!(result, Ok(0)) || pushed.is_err() || fx.marker().exists() {
+            failing.push(format!("{name}: {result:?} {pushed:?}"));
         }
     }
     assert!(

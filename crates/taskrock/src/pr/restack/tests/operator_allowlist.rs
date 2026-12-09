@@ -8,7 +8,7 @@ use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
 
 use crate::error::Error;
 
-use super::operator_git::{FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH, path_with};
+use super::operator_git::{COMMITTER, FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH, path_with};
 use super::real_git::{Repo, git};
 
 const MERGE: &str = "f merge=x\n";
@@ -34,7 +34,7 @@ fn exclude(fx: &Fixture, name: &str) {
 fn assert_unaffected(fx: &Fixture, result: &Result<u8, Error>) {
     assert!(!fx.marker().exists(), "a program ran: {result:?}");
     assert!(matches!(result, Ok(0)), "{result:?}");
-    assert_ne!(fx.pushed(), fx.old, "the branch was restacked");
+    fx.assert_pushed_by(COMMITTER);
 }
 
 // The repository-local guard reads `config.worktree` too.
@@ -330,6 +330,7 @@ fn control_ssh_variant_reaches_the_network_command() {
     let result = fx.run(&[global], false);
     let seen = fs::read_to_string(fx.marker()).expect("wrapper ran");
     assert!(matches!(result, Ok(0)), "{result:?}");
+    fx.assert_pushed_by(COMMITTER);
     assert!(
         !seen.contains("SendEnv"),
         "variant auto reached the wrapper: {seen}"
@@ -344,8 +345,5 @@ fn control_global_identity_names_the_restacked_committer() {
     let global = fx.global("[user]\n\tname = Op Erator\n\temail = op@example.com\n");
     let result = fx.run(&[global], true);
     assert!(matches!(result, Ok(0)), "{result:?}");
-    let committer = Repo(fx.bare())
-        .run(&["log", "-1", "--format=%ce", "refs/heads/feat/child"])
-        .expect("log");
-    assert_eq!(committer.text.trim(), "op@example.com");
+    fx.assert_pushed_by("op@example.com");
 }

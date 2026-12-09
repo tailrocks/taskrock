@@ -11,9 +11,11 @@ use std::{
 
 use crate::{error::Error, scratch::Scratch};
 
-use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, commit, rev};
+use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH, commit, rev};
 use super::real_git::{Repo, git};
-use super::wrappers::{assert_rows, check_served, executable, logging_ssh, served, ssh_config};
+use super::wrappers::{
+    assert_rows, check_served, executable, logging_ssh, pushed_by, served, ssh_config,
+};
 
 /// HEAD, the refs, the index flags, the status and the bytes of every watched file.
 fn snapshot(fx: &Fixture, watched: &[PathBuf]) -> Vec<String> {
@@ -175,10 +177,12 @@ fn operator_repository_is_never_written() {
             Err(format!("written: {before:?} -> {after:?}"))
         } else if *pushes {
             check_served(&fx, &result)
-        } else if matches!(result, Ok(0) | Err(Error::Refused(_))) {
-            Ok(())
         } else {
-            Err(format!("{result:?}"))
+            match result {
+                Ok(0) => pushed_by(&fx, COMMITTER),
+                Err(Error::Refused(_)) => Ok(()),
+                other => Err(format!("{other:?}")),
+            }
         };
         ((*name).to_owned(), outcome)
     });

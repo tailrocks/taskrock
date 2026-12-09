@@ -33,6 +33,9 @@ pub(super) struct Fixture {
     pub(super) old: String,
 }
 
+/// The committer every fixture's repository config names.
+pub(super) const COMMITTER: &str = "t@example.com";
+
 impl Fixture {
     pub(super) fn new(prog_body: &str, attributes: &str, origin: &str) -> Self {
         let (repo, out) = (scratch("repo"), scratch("out"));
@@ -40,7 +43,7 @@ impl Fixture {
         let origin_dir = out.path().join("origin.git");
         let marker = out.path().join("marker");
         assert!(git(&path, &["init", "-q", "-b", "main"]));
-        assert!(git(&path, &["config", "user.email", "t@example.com"]));
+        assert!(git(&path, &["config", "user.email", COMMITTER]));
         assert!(git(&path, &["config", "user.name", "T"]));
         write(&path, "f", "line\n");
         commit(&path, &["f"], "base");

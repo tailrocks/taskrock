@@ -6,9 +6,9 @@ use std::fs;
 
 use crate::error::Error;
 
-use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH};
+use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH};
 use super::real_git::{Repo, git};
-use super::wrappers::{check_served, served};
+use super::wrappers::{check_served, check_served_as, pushed_by, served};
 
 #[test]
 fn moved_remote_head_refuses() {
@@ -50,6 +50,7 @@ fn rerun_after_push_is_a_no_op() {
     assert!(log.contains("git-upload-pack"), "never fetched: {log}");
     assert!(!log.contains("git-receive-pack"), "pushed again: {log}");
     assert_eq!(fx.pushed(), new);
+    pushed_by(&fx, COMMITTER).expect("the first push stays");
 }
 
 #[test]
@@ -60,7 +61,7 @@ fn identity_from_environment_only() {
     let mut ambient = served(&fx);
     ambient.push(("GIT_COMMITTER_NAME", "Env Committer".to_owned()));
     ambient.push(("GIT_COMMITTER_EMAIL", "env@example.com".to_owned()));
-    check_served(&fx, &fx.run(&ambient, false)).expect("served");
+    check_served_as(&fx, &fx.run(&ambient, false), "env@example.com").expect("served");
     let log = Repo(fx.bare()).run(&["log", "-1", "--format=%cn <%ce>", "refs/heads/feat/child"]);
     assert_eq!(
         log.expect("log").text.trim(),

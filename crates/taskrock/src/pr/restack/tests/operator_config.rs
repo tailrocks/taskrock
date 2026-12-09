@@ -8,7 +8,7 @@ use std::{fs, os::unix::fs::PermissionsExt};
 
 use crate::error::Error;
 
-use super::operator_git::{FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH};
+use super::operator_git::{COMMITTER, FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH};
 use super::real_git::git;
 
 #[test]
@@ -184,7 +184,7 @@ fn control_global_ssh_program_outside_the_work_tree_serves_fetch_and_push() {
         seen.contains("git-receive-pack"),
         "push skipped the operator program: {seen}"
     );
-    assert_ne!(fx.pushed(), fx.old, "the branch was restacked");
+    fx.assert_pushed_by(COMMITTER);
 }
 
 #[test]
@@ -209,6 +209,6 @@ fn control_plain_repository_restacks() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     let result = fx.run(&[], true);
     assert!(matches!(result, Ok(0)), "{result:?}");
-    assert_ne!(fx.pushed(), fx.old);
+    fx.assert_pushed_by(COMMITTER);
     assert!(!fx.marker().exists());
 }

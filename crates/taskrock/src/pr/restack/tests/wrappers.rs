@@ -10,13 +10,19 @@ use std::{
 
 use crate::error::Error;
 
-use super::operator_git::{Fixture, commit, rev};
+use super::operator_git::{COMMITTER, Fixture, commit, rev};
 use super::real_git::{Repo, git, isolated};
 
 impl Fixture {
     /// The bare origin still holds the head the pull request had before the run.
     pub(super) fn assert_not_pushed(&self) {
         assert_eq!(self.pushed(), self.old, "the run pushed");
+    }
+
+    /// The origin holds a restacked head that `email` committed.
+    pub(super) fn assert_pushed_by(&self, email: &str) {
+        let outcome = pushed_by(self, email);
+        assert!(outcome.is_ok(), "{outcome:?}");
     }
 
     /// The program never ran and no rebase was left running. The run may push or be refused, and
@@ -116,12 +122,22 @@ pub(super) fn served(fx: &Fixture) -> Vec<(&'static str, String)> {
     vec![ssh_config(fx, &ssh.display().to_string())]
 }
 
-/// The run pushed a restacked head through the logging ssh, and no tracked program ran.
+/// The run pushed a restacked head that the fixture's committer committed through the logging
+/// ssh, and no tracked program ran.
 pub(super) fn check_served(fx: &Fixture, result: &Result<u8, Error>) -> Result<(), String> {
+    check_served_as(fx, result, COMMITTER)
+}
+
+/// `check_served`, with the head committed by `email`.
+pub(super) fn check_served_as(
+    fx: &Fixture,
+    result: &Result<u8, Error>,
+    email: &str,
+) -> Result<(), String> {
     let ran = fx.marker().exists();
     let log = fx.ssh_log();
-    let committer = committer(fx);
-    let pushed = fx.pushed() != fx.old && log.contains("git-receive-pack");
+    let committer = pushed_by(fx, email);
+    let pushed = log.contains("git-receive-pack");
     if matches!(result, Ok(0)) && !ran && pushed && committer.is_ok() {
         Ok(())
     } else {
@@ -131,19 +147,16 @@ pub(super) fn check_served(fx: &Fixture, result: &Result<u8, Error>) -> Result<(
     }
 }
 
-/// The pushed head's committer email is the one the operator's repository config names, when it
-/// names one.
-pub(super) fn committer(fx: &Fixture) -> Result<(), String> {
-    let wanted = Repo(fx.path()).run(&["config", "user.email"]);
-    let Ok(wanted) = wanted.map(|out| out.success.then_some(out.text)) else {
-        return Err("cannot read user.email".to_owned());
-    };
+/// The origin holds a restacked head (not the one the pull request had) that `email` committed.
+pub(super) fn pushed_by(fx: &Fixture, email: &str) -> Result<(), String> {
+    if fx.pushed() == fx.old {
+        return Err("the branch was not restacked".to_owned());
+    }
     let got = Repo(fx.bare()).run(&["log", "-1", "--format=%ce", "refs/heads/feat/child"]);
     let got = got.map_or_else(|_| String::new(), |out| out.text);
-    match wanted {
-        Some(wanted) if wanted.trim() != got.trim() => Err(format!("{got:?}, not {wanted:?}")),
-        _ => Ok(()),
-    }
+    (got.trim() == email)
+        .then_some(())
+        .ok_or_else(|| format!("committer {:?}, not {email:?}", got.trim()))
 }
 
 /// Fail with every row that `check` rejected, so the red log names each row.

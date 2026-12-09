@@ -34,13 +34,14 @@ pub(super) struct Context<'a> {
 /// Characters a forwarded command may not hold: the shell would expand or split on them.
 const BANNED: &str = "$`*?[;|&<>\\{}\n\r";
 
-/// `path` with symlinks and `..` resolved. A missing tail is kept after its nearest existing
-/// ancestor.
+/// `path` with symlinks and `..` resolved by `std::fs::canonicalize`, which on Windows also
+/// resolves 8.3 names and case. A missing tail cannot run or be read, so it is kept as spelled
+/// after its nearest existing ancestor.
 pub(super) fn canonical(path: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut head = path;
     loop {
-        if let Ok(resolved) = head.canonicalize() {
+        if let Ok(resolved) = std::fs::canonicalize(head) {
             return tail
                 .iter()
                 .rev()
@@ -145,10 +146,7 @@ fn program_word(word: &str, prefix: &str, context: &Context<'_>) -> Result<(), S
     if !(Path::new(word).is_absolute() || word.starts_with("~/")) {
         return Err(format!("{word} is a relative path"));
     }
-    let resolved = expand(word, context)?
-        .canonicalize()
-        .map_err(|error| format!("{word}: {error}"))?;
-    if inside_any(&resolved, context.roots) {
+    if inside_any(&expand(word, context)?, context.roots) {
         return Err(format!("{word} is inside the work tree"));
     }
     Ok(())

@@ -12,7 +12,7 @@ use std::{
 use crate::error::Error;
 
 use super::operator_git::{
-    FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, path_with, rev,
+    COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, path_with, rev,
 };
 use super::real_git::git;
 
@@ -25,7 +25,7 @@ fn assert_pushed(fx: &Fixture, result: &Result<u8, Error>) {
     assert!(matches!(result, Ok(0)), "{result:?}");
     let seen = fs::read_to_string(fx.marker()).expect("the wrapper ran");
     assert!(seen.contains("git-receive-pack"), "{seen}");
-    assert_ne!(fx.pushed(), fx.old, "the branch was restacked");
+    fx.assert_pushed_by(COMMITTER);
 }
 
 /// Operator settings that let the `ssh` on `PATH` (a wrapper outside the tree) serve the origin.
