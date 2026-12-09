@@ -110,10 +110,15 @@ pub fn run(
     let push = rebase::push_args(&remote.url, branch, &old, &new);
     network_outcome(run_owned(git, network, &push), "push failed")?;
     println!("{new}");
-    eprintln!(
-        "local branch unchanged; to update it run: git fetch origin && git reset --keep origin/{branch}"
-    );
+    eprintln!("{}", update_hint(branch));
     Ok(0)
+}
+
+/// What restack prints once the pushed branch differs from the operator's local one.
+fn update_hint(branch: &str) -> String {
+    format!(
+        "local branch unchanged; to update it run: git fetch origin && git reset --keep origin/{branch}"
+    )
 }
 
 /// Check out `old` in the private repository, rebase it onto `default` and verify that every
