@@ -145,6 +145,21 @@ fn runs_page(total: u64, ids: std::ops::RangeInclusive<u64>) -> String {
     json!({"total_count": total, "check_runs": ids.map(run).collect::<Vec<_>>()}).to_string()
 }
 
+/// One page of check runs: `(id, name, conclusion)` for each, of a head that says it has `total`.
+fn listed_page(total: u64, runs: &[(u64, &str, &str)]) -> String {
+    let runs: Vec<_> = runs
+        .iter()
+        .map(|(id, name, conclusion)| json!({"id": id, "name": name, "status": "completed", "conclusion": conclusion}))
+        .collect();
+    json!({"total_count": total, "check_runs": runs}).to_string()
+}
+
+/// The two reads of a stable head of 150 check runs: the pages of one read, twice.
+fn stable_reads() -> Vec<Result<String, &'static str>> {
+    let read = [Ok(runs_page(150, 1..=100)), Ok(runs_page(150, 101..=150))];
+    read.iter().cloned().chain(read.iter().cloned()).collect()
+}
+
 /// What `status` made of a head whose check-run pages answer `pages` in turn.
 struct Paged {
     snapshot: super::PullSnapshot,
@@ -154,13 +169,18 @@ struct Paged {
 
 fn judged_pages(pages: &[Result<String, &str>]) -> Paged {
     let mut case = Case::recorded(2963);
-    case.checks = pages[0].clone().expect("the first page is read");
     case.status = r#"{"total_count":0,"statuses":[]}"#.to_owned();
-    let gh = case.gh().fail("taskrock.toml", "gh: Not Found (HTTP 404)");
-    let gh = pages[1..].iter().fold(gh, |gh, page| match page {
-        Ok(body) => gh.ok("check-runs", body),
-        Err(stderr) => gh.fail("check-runs", stderr),
-    });
+    // `gh_reading` takes the bodies; an error page is added after them, in order.
+    let bodies: Vec<_> = pages.iter().map_while(|page| page.clone().ok()).collect();
+    let gh = case
+        .gh_reading(&bodies)
+        .fail("taskrock.toml", "gh: Not Found (HTTP 404)");
+    let gh = pages[bodies.len()..]
+        .iter()
+        .fold(gh, |gh, page| match page {
+            Ok(body) => gh.ok("check-runs", body),
+            Err(stderr) => gh.fail("check-runs", stderr),
+        });
     let (snapshot, judged) = status::verdict(&gh, &case.link()).expect("the pull is judged");
     let codes = judged
         .findings
@@ -186,7 +206,7 @@ fn is_unknown(paged: &Paged) -> bool {
 
 #[test]
 fn snapshot_reads_every_check_run_across_pages_and_judges_the_latest_per_name() {
-    let paged = judged_pages(&[Ok(runs_page(150, 1..=100)), Ok(runs_page(150, 101..=150))]);
+    let paged = judged_pages(&stable_reads());
     assert_eq!(paged.snapshot.checks.len(), 149, "150 runs, one name twice");
     let required = paged.snapshot.checks.iter().find(|c| c.name == "Required");
     assert_eq!(
@@ -207,13 +227,11 @@ fn snapshot_reads_every_check_run_across_pages_and_judges_the_latest_per_name() 
 
 #[test]
 fn snapshot_follows_the_check_run_pages_until_done() {
-    let paged = judged_pages(&[Ok(runs_page(150, 1..=100)), Ok(runs_page(150, 101..=150))]);
-    let calls = paged.requests;
-    assert_eq!(calls.len(), 2, "{calls:?}");
-    assert!(
-        calls[0].contains("page=1") && calls[1].contains("page=2"),
-        "{calls:?}"
-    );
+    let calls = judged_pages(&stable_reads()).requests;
+    assert_eq!(calls.len(), 4, "two reads of two pages: {calls:?}");
+    for (call, page) in calls.iter().zip(["page=1", "page=2", "page=1", "page=2"]) {
+        assert!(call.contains(page), "{calls:?}");
+    }
 }
 
 #[test]
@@ -289,4 +307,71 @@ fn snapshot_stops_after_the_page_cap_and_says_so() {
         "{problems:?}"
     );
     assert!(is_unknown(&paged));
+}
+
+/// Page 1 of the first read of the case in which a rerun replaces run 5 under the reader.
+fn first_page_before_the_replacement() -> String {
+    let runs: Vec<_> = (1..=100)
+        .map(|id| (id, if id == 5 { "Required" } else { "other" }, "success"))
+        .collect();
+    listed_page(150, &runs)
+}
+
+#[test]
+fn snapshot_a_run_replaced_while_the_pages_are_read_is_unknown_state() {
+    // Run 5 (`Required`, success) is replaced by run 151 (`Required`, failure), which sorts ahead
+    // of the offset. The count stays 150, so only the second read can see the change.
+    let mut after: Vec<_> = (1..=100).map(|id| (id, "other", "success")).collect();
+    after[4] = (151, "Required", "failure");
+    let paged = judged_pages(&[
+        Ok(first_page_before_the_replacement()),
+        Ok(runs_page(150, 101..=150)),
+        Ok(listed_page(150, &after)),
+        Ok(runs_page(150, 101..=150)),
+    ]);
+    let problems = &paged.snapshot.problems;
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("changed while they were read")),
+        "{problems:?}"
+    );
+    assert!(is_unknown(&paged), "{:?}", paged.codes);
+}
+
+#[test]
+fn snapshot_a_total_that_changes_on_the_second_read_is_unknown_state() {
+    // The same ids, but the head now says 149: only the totals differ.
+    let paged = judged_pages(&[
+        Ok(runs_page(150, 1..=100)),
+        Ok(runs_page(150, 101..=150)),
+        Ok(runs_page(149, 1..=100)),
+        Ok(runs_page(149, 101..=150)),
+    ]);
+    let problems = &paged.snapshot.problems;
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("a total of 150 the first time")),
+        "{problems:?}"
+    );
+    assert!(is_unknown(&paged), "{:?}", paged.codes);
+}
+
+#[test]
+fn snapshot_a_second_read_that_does_not_complete_is_unknown_state() {
+    let paged = judged_pages(&[
+        Ok(runs_page(150, 1..=100)),
+        Ok(runs_page(150, 101..=150)),
+        Ok(runs_page(150, 1..=100)),
+        Err("gh: Bad Gateway (HTTP 502)"),
+    ]);
+    assert!(
+        paged
+            .snapshot
+            .problems
+            .iter()
+            .any(|p| p.contains("check runs could not be read"))
+    );
+    assert!(is_unknown(&paged), "{:?}", paged.codes);
 }

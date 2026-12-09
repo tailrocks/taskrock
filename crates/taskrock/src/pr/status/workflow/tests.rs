@@ -50,6 +50,7 @@ fn fake_rules(
         .ok("pulls/5/reviews", &reviews.to_string())
         .ok("issues/5/comments", "[[]]")
         .ok(&format!("commits/{HEAD}/check-runs?"), &checks_json)
+        .ok(&format!("commits/{HEAD}/check-runs?"), &checks_json)
         .ok("/status", status)
         .ok("pulls/5", &pull.to_string())
         .ok("graphql", &graph.to_string());
@@ -97,3 +98,17 @@ fn codes(gh: &FakeGh) -> Vec<String> {
 
 mod boundary;
 mod cases;
+
+#[test]
+fn merged_checks_joins_every_page_and_keeps_the_first_total() {
+    let page = |total: u64, ids: &[u64]| {
+        let runs: Vec<_> = ids
+            .iter()
+            .map(|id| json!({"id": id, "name": "n"}))
+            .collect();
+        json!({"total_count": total, "check_runs": runs}).to_string()
+    };
+    let pages = std::collections::BTreeMap::from([(1, page(3, &[1, 2])), (2, page(3, &[3]))]);
+    let merged = super::merged_checks(&pages).expect("both pages parse");
+    assert_eq!((merged.total_count, merged.check_runs.len()), (3, 3));
+}

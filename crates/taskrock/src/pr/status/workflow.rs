@@ -7,13 +7,15 @@ use crate::link::PullLink;
 use crate::pr::snapshot::{CheckFact, PullSnapshot};
 use serde::Deserialize;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
 
 pub(super) struct Capture<'a> {
     gh: &'a dyn Gh,
-    checks: RefCell<Option<String>>,
+    /// The newest body of each page of the check runs, by page number.
+    checks: RefCell<BTreeMap<u64, String>>,
     rules: RefCell<Option<String>>,
 }
 
@@ -21,7 +23,7 @@ impl<'a> Capture<'a> {
     pub(super) fn new(gh: &'a dyn Gh) -> Self {
         Self {
             gh,
-            checks: RefCell::new(None),
+            checks: RefCell::new(BTreeMap::new()),
             rules: RefCell::new(None),
         }
     }
@@ -33,7 +35,11 @@ impl Gh for Capture<'_> {
         if args.iter().any(|arg| arg.contains("/check-runs?"))
             && let Ok(body) = &result
         {
-            *self.checks.borrow_mut() = Some(body.clone());
+            let page = args
+                .iter()
+                .find_map(|arg| arg.split("page=").nth(1)?.parse().ok())
+                .unwrap_or(1);
+            self.checks.borrow_mut().insert(page, body.clone());
         }
         if args.iter().any(|arg| arg.contains("/rules/branches/"))
             && let Ok(body) = &result
@@ -112,15 +118,24 @@ fn required_app(rules: &str, name: &str, id: Option<u64>) -> Option<bool> {
     id.map(|id| pins.contains(&Some(id)))
 }
 
+/// The check runs of every page read, as one answer. The total is the one of the first page.
+fn merged_checks(pages: &BTreeMap<u64, String>) -> Option<Checks> {
+    let mut merged: Option<Checks> = None;
+    for body in pages.values() {
+        let page: Checks = serde_json::from_str(body).ok()?;
+        match merged.as_mut() {
+            Some(merged) => merged.check_runs.extend(page.check_runs),
+            None => merged = Some(page),
+        }
+    }
+    merged
+}
+
 pub(super) fn veto(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapshot) {
     if snapshot.required_checks.is_empty() {
         return;
     }
-    let body = gh.checks.borrow();
-    let Some(checks): Option<Checks> = body
-        .as_ref()
-        .and_then(|body| serde_json::from_str(body).ok())
-    else {
+    let Some(checks) = merged_checks(&gh.checks.borrow()) else {
         snapshot
             .problems
             .push("The check sources could not be read.".into());
