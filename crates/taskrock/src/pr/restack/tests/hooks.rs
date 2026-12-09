@@ -79,7 +79,6 @@ fn setup_hook_repo() -> (
     );
     create_hook_base(&path);
     let parent = rev(&repo, "HEAD");
-    assert!(git(&path, &["config", "core.hooksPath", ".githooks"]));
     create_target(&path, &repo, &parent);
     create_pr_branch(&path, &parent);
     assert!(git(
@@ -129,21 +128,25 @@ fn create_pr_branch(path: &Path, base: &str) {
 }
 
 fn create_pr_hooks(path: &Path) {
+    // Absolute: a network command runs from an empty directory, not from the work tree.
+    let marker = path.join("marker").display().to_string();
     fs::write(
         path.join(".githooks/post-rewrite"),
-        "#!/bin/sh\nrm -f ignored-data\nprintf ran > marker\n",
+        format!("#!/bin/sh\nrm -f ignored-data\nprintf ran > '{marker}'\n"),
     )
     .expect("PR hook");
     executable(&path.join(".githooks/post-rewrite"));
     fs::write(
         path.join(".githooks/pre-push"),
-        "#!/bin/sh\nprintf pre-push >> marker\n",
+        format!("#!/bin/sh\nprintf pre-push >> '{marker}'\n"),
     )
     .expect("PR pre-push hook");
     executable(&path.join(".githooks/pre-push"));
     fs::write(
         path.join(".githooks/reference-transaction"),
-        "#!/bin/sh\nprintf reference-transaction >> marker\n",
+        format!(
+            "#!/bin/sh\n# The local bare origin reads the same operator config; only the sender counts.\n[ -d objects ] && exit 0\nprintf reference-transaction >> '{marker}'\n"
+        ),
     )
     .expect("PR reference transaction hook");
     executable(&path.join(".githooks/reference-transaction"));

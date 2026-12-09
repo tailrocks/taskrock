@@ -126,7 +126,7 @@ impl Git for HardenedGit<'_> {
     }
 
     fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
-        self.git.operator_os(args)
+        self.git.operator_os(&hardened(args))
     }
 }
 

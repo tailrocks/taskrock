@@ -9,6 +9,7 @@ use crate::{
 
 mod collision;
 mod command;
+mod config_guard;
 mod git;
 mod paths;
 mod rebase;
@@ -46,6 +47,7 @@ pub fn run(
             "fork pull requests are not supported; restack from the head repository".to_owned(),
         ));
     }
+    config_guard::refuse_repository_programs(git)?;
     let clean = git.run(&["status", "--porcelain", "--ignore-submodules=none"]);
     if !matches!(clean, Ok(Output { success: true, ref text }) if text.is_empty()) {
         return Err(Error::Refused("working tree must be clean".to_owned()));
@@ -69,7 +71,8 @@ pub fn run(
     symlink_ranges::refuse_symlink_ancestors(&root_git, parent, &old, &default)?;
     refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
     refuse_changed_submodule_edits(&root_git, parent, &old, &default, &changed)?;
-    let rebased = rebase::run(&root_git, &default, parent);
+    let identity = rebase::identity(&root_git);
+    let rebased = rebase::run(&root_git, &default, parent, &identity);
     if !successful(&rebased) {
         return Err(match rebase::abort(&root_git) {
             Ok(out) if out.success => Error::Refused("rebase failed; branch restored".to_owned()),

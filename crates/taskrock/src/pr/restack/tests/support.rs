@@ -59,6 +59,10 @@ impl Script {
                 ),
                 ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
                 ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
+                (
+                    "config --show-origin --null --list".into(),
+                    ok(""),
+                ),
                 ("rev-list --merges".into(), ok("")),
                 (
                     "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main".into(),
