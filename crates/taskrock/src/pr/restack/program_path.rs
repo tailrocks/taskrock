@@ -1,8 +1,10 @@
 //! Whether an operator value (a program, a command line or a file path) stays out of every
-//! guarded root: the work tree, and the private repository once it exists.
+//! guarded root: the work trees and Git directories of the repository, and the private
+//! repository once it exists.
 //!
-//! A value is checked as the shell that Git starts would read it, and then passed on unchanged,
-//! so a program keeps the name it was given (a multicall binary dispatches on it).
+//! Every path is compared after [`canonical`] follows each link in it, so one resolver judges
+//! `PATH` entries, programs, files and the paths a command names. A command is plain words that
+//! need no shell reading; anything else is refused rather than interpreted.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -31,13 +33,60 @@ pub(super) struct Context<'a> {
     pub(super) exec_path: &'a [PathBuf],
 }
 
-/// Characters a forwarded command may not hold: the shell would expand or split on them.
-const BANNED: &str = "$`*?[;|&<>\\{}\n\r";
+/// The most links followed in one path, as the kernel limits a lookup.
+const MAX_LINKS: usize = 40;
 
-/// `path` with symlinks and `..` resolved by `std::fs::canonicalize`, which on Windows also
-/// resolves 8.3 names and case. A missing tail cannot run or be read, so it is kept as spelled
-/// after its nearest existing ancestor.
+/// The characters a word of a forwarded command may hold. Words are separated by spaces.
+fn plain(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "_./:@=,+-".contains(c)
+}
+
+/// `path` as the system would reach it: every link followed, at every component and at the
+/// last one even when its target does not exist yet, relative targets read from the link's
+/// directory and `..` applied after the link before it. Then `std::fs::canonicalize` settles
+/// the existing prefix (on Windows it also resolves 8.3 names and case); a missing tail is kept
+/// as spelled. A relative `path` is only canonicalized.
 pub(super) fn canonical(path: &Path) -> PathBuf {
+    canonical_prefix(&follow_links(path))
+}
+
+fn follow_links(path: &Path) -> PathBuf {
+    if !path.is_absolute() {
+        return path.to_path_buf();
+    }
+    let parts = |path: &Path| -> Vec<PathBuf> {
+        path.components()
+            .rev()
+            .map(|part| PathBuf::from(part.as_os_str()))
+            .collect()
+    };
+    let (mut done, mut rest, mut hops) = (PathBuf::new(), parts(path), 0);
+    while let Some(part) = rest.pop() {
+        match part.components().next() {
+            Some(Component::ParentDir) => {
+                done.pop();
+            }
+            Some(Component::CurDir) | None => {}
+            Some(Component::Normal(_)) => {
+                let next = done.join(&part);
+                match std::fs::read_link(&next) {
+                    Ok(target) if hops < MAX_LINKS => {
+                        hops += 1;
+                        if target.is_absolute() {
+                            done = PathBuf::new();
+                        }
+                        rest.extend(parts(&target));
+                    }
+                    _ => done = next,
+                }
+            }
+            Some(Component::RootDir | Component::Prefix(_)) => done.push(&part),
+        }
+    }
+    done
+}
+
+fn canonical_prefix(path: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut head = path;
     loop {
@@ -66,13 +115,21 @@ pub(super) fn is_inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root) || canonical(path).starts_with(canonical(root))
 }
 
-fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
+pub(super) fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| is_inside(path, root))
 }
 
-/// `name` on `dirs` as it was found (not canonical), refused when its canonical path lies inside
-/// one of `roots`.
-pub(super) fn find_in(name: &str, dirs: &[PathBuf], roots: &[PathBuf]) -> Result<PathBuf, String> {
+/// A program found on `PATH`: where it was found, and the canonical file it was checked at.
+/// It is started by `resolved`, with `found` as its `argv[0]`, so a link swapped after the
+/// check changes nothing and a multicall binary still sees its name.
+#[derive(Debug, Clone)]
+pub(super) struct Program {
+    pub(super) found: PathBuf,
+    pub(super) resolved: PathBuf,
+}
+
+/// `name` on `dirs`, refused when its canonical path lies inside one of `roots`.
+pub(super) fn find_in(name: &str, dirs: &[PathBuf], roots: &[PathBuf]) -> Result<Program, String> {
     let found = dirs
         .iter()
         .map(|dir| dir.join(name))
@@ -87,7 +144,7 @@ pub(super) fn find_in(name: &str, dirs: &[PathBuf], roots: &[PathBuf]) -> Result
             resolved.display()
         ));
     }
-    Ok(found)
+    Ok(Program { found, resolved })
 }
 
 /// `~` and `~/…` expanded with the sealed `HOME`; a relative path read from the empty cwd.
@@ -143,7 +200,7 @@ fn program_word(word: &str, prefix: &str, context: &Context<'_>) -> Result<(), S
         }
         return find_in(&format!("{prefix}{word}"), &dirs, context.roots).map(drop);
     }
-    if !(Path::new(word).is_absolute() || word.starts_with("~/")) {
+    if !Path::new(word).is_absolute() {
         return Err(format!("{word} is a relative path"));
     }
     if inside_any(&expand(word, context)?, context.roots) {
@@ -152,67 +209,44 @@ fn program_word(word: &str, prefix: &str, context: &Context<'_>) -> Result<(), S
     Ok(())
 }
 
-/// The words of `text` after quote removal, as the shell splits them. Unbalanced quotes fail.
-fn words(text: &str) -> Result<Vec<String>, String> {
-    let (mut words, mut word, mut quote, mut open) = (Vec::new(), String::new(), None, false);
-    for c in text.chars() {
-        match (quote, c) {
-            (None, '\'' | '"') => (quote, open) = (Some(c), true),
-            (Some(q), _) if c == q => quote = None,
-            (None, _) if c.is_whitespace() => {
-                if open || !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-                open = false;
-            }
-            _ => word.push(c),
-        }
-    }
-    if quote.is_some() {
-        return Err(format!("{text:?} has an unbalanced quote"));
-    }
-    if open || !word.is_empty() {
-        words.push(word);
-    }
-    Ok(words)
-}
-
 /// A command line Git runs through the shell (`core.sshCommand`, `GIT_SSH_COMMAND`, a credential
 /// helper). With `bang`, a leading `!` is allowed; `prefix` names a bare helper
-/// (`git-credential-<name>`). The program must resolve outside every root, every path an
-/// argument names must lie outside them, and no root may be spelled in the text.
+/// (`git-credential-<name>`).
+///
+/// The command must be words of [`plain`] characters separated by spaces, so the shell reads it
+/// exactly as split here: no quote, expansion, glob, comment or redirection. The program must
+/// resolve outside every root, every path a word names (the part after `=` and an attached
+/// option letter included) must lie outside them, and no root may be spelled in the text.
 pub(super) fn check_command(
     value: &str,
     bang: bool,
     prefix: &str,
     context: &Context<'_>,
 ) -> Result<(), String> {
-    if let Some(bad) = value.chars().find(|c| BANNED.contains(*c)) {
-        return Err(format!(
-            "{value:?} uses shell syntax ({bad:?}); give a plain command"
-        ));
-    }
     let (prefix, body) = match value.strip_prefix('!') {
         Some(rest) if bang => ("", rest),
         _ => (prefix, value),
     };
-    let words = words(body)?;
+    if let Some(bad) = body.chars().find(|c| *c != ' ' && !plain(*c)) {
+        return Err(format!(
+            "{value:?} uses {bad:?}; a forwarded command is plain words of [A-Za-z0-9_./:@=,+-], \
+             so put what it needs in a script outside the work tree and name that script \
+             (for ssh, GIT_SSH=<script>)"
+        ));
+    }
+    let words: Vec<&str> = body.split(' ').filter(|word| !word.is_empty()).collect();
     let (first, rest) = words.split_first().ok_or("the program is empty")?;
     program_word(first, prefix, context)?;
     for word in rest {
         for part in word.split('=') {
             let part = operand(part);
-            if part.contains('/') || part.starts_with('~') {
-                let path = expand(part, context)?;
-                if inside_any(&path, context.roots) {
-                    return Err(format!("{part} in {word} is inside the work tree"));
-                }
+            if part.contains('/') && inside_any(&expand(part, context)?, context.roots) {
+                return Err(format!("{part} in {word} is inside the work tree"));
             }
         }
     }
-    let text = words.join(" ");
     for root in context.roots {
-        if text.contains(&*root.to_string_lossy()) {
+        if body.contains(&*root.to_string_lossy()) {
             return Err(format!("{value:?} names the work tree"));
         }
     }
@@ -237,7 +271,7 @@ fn operand(part: &str) -> &str {
     match part.strip_prefix('-') {
         Some(rest) if !rest.starts_with('-') => rest
             .get(1..)
-            .filter(|tail| tail.contains('/') || tail.starts_with('~'))
+            .filter(|tail| tail.contains('/'))
             .unwrap_or(part),
         _ => part,
     }

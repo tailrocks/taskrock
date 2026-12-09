@@ -13,6 +13,7 @@ use crate::{error::Error, scratch::Scratch};
 
 use super::super::network_config::{Setting, forward};
 use super::super::program_path::{Context, canonical};
+use super::super::untrusted::Roots;
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path};
 use super::wrappers::{assert_rows, check_served, executable, logging_ssh, served};
 
@@ -22,7 +23,7 @@ fn system(key: &str, value: &str) -> Vec<Setting> {
     vec![Setting {
         origin: "file:/etc/gitconfig".to_owned(),
         key: key.to_owned(),
-        value: value.to_owned(),
+        value: Some(value.to_owned()),
     }]
 }
 
@@ -34,6 +35,8 @@ fn forward_takes_system_values_and_checks_them() {
     );
     let env = vec![(OsString::from("PATH"), absolute_path())];
     let roots = vec![canonical(tree.path())];
+    let mut untrusted = Roots::default();
+    untrusted.set_top(tree.path());
     let out = Command::new("git")
         .arg("--exec-path")
         .output()
@@ -45,10 +48,14 @@ fn forward_takes_system_values_and_checks_them() {
         cwd: empty.path(),
         exec_path: &exec_path,
     };
-    let store = forward(&system("credential.helper", "store"), &context).expect("store");
-    assert_eq!(store.network, ["credential.helper=store"]);
+    let store =
+        forward(&system("credential.helper", "store"), &context, &untrusted).expect("store");
+    assert_eq!(
+        store.network,
+        [("credential.helper".to_owned(), "store".to_owned())]
+    );
     let prog = format!("{}/prog", tree.path().display());
-    let refused = forward(&system("core.sshcommand", &prog), &context);
+    let refused = forward(&system("core.sshcommand", &prog), &context, &untrusted);
     assert!(
         matches!(&refused, Err(text) if text.contains("core.sshcommand")),
         "{refused:?}"
@@ -84,31 +91,49 @@ fn name(path: &Path) -> String {
 
 type Value = fn(&Fixture, &Path, &Path) -> String;
 
+/// Round 6, decision 3: a quote or `~` is refused in both halves, by the character
+/// (`grammar`), before any path is read. The other rows refuse the work tree and serve the
+/// outside twin.
 #[test]
 fn forwarded_values_are_unquoted_before_the_check() {
     // Each builder gets the wrapper and a directory: the work tree, or its outside twin.
-    let rows: [(&str, Value); 4] = [
-        ("quote inside the path", |_, w, dir| {
-            format!("{} -F {}/cfg", w.display(), quoted(dir))
-        }),
+    let rows: [(&str, Value, Option<&str>); 5] = [
+        (
+            "quote inside the path",
+            |_, w, dir| format!("{} -F {}/cfg", w.display(), quoted(dir)),
+            Some("uses '\\''"),
+        ),
         // The empty cwd and the work tree are siblings in the temporary directory.
-        ("relative path from the empty cwd", |_, w, dir| {
-            format!("{} -F ../{}/cfg", w.display(), name(dir))
-        }),
-        ("~/.. in an argument", |_, w, dir| {
-            format!("{} -F ~/../{}/cfg", w.display(), name(dir))
-        }),
-        ("~/.. into a sibling", |fx, w, dir| {
-            let tail = if dir == fx.path() {
-                "prog".to_owned()
-            } else {
-                format!("bin/{}", name(w))
-            };
-            format!("~/../{}/{tail}", name(dir))
-        }),
+        (
+            "relative path from the empty cwd",
+            |_, w, dir| format!("{} -F ../{}/cfg", w.display(), name(dir)),
+            None,
+        ),
+        (
+            "absolute path",
+            |_, w, dir| format!("{} -F {}/cfg", w.display(), dir.display()),
+            None,
+        ),
+        (
+            "~/.. in an argument",
+            |_, w, dir| format!("{} -F ~/../{}/cfg", w.display(), name(dir)),
+            Some("uses '~'"),
+        ),
+        (
+            "~/.. into a sibling",
+            |fx, w, dir| {
+                let tail = if dir == fx.path() {
+                    "prog".to_owned()
+                } else {
+                    format!("bin/{}", name(w))
+                };
+                format!("~/../{}/{tail}", name(dir))
+            },
+            Some("uses '~'"),
+        ),
     ];
     let mut outcomes = Vec::new();
-    for (row, value) in rows {
+    for (row, value, grammar) in rows {
         for inside in [true, false] {
             let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
             let wrapper = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
@@ -120,19 +145,23 @@ fn forwarded_values_are_unquoted_before_the_check() {
             let value = value(&fx, &wrapper, &dir);
             let text = format!("[core]\n\tsshCommand = {value}\n[ssh]\n\tvariant = simple\n");
             let result = fx.run(&[fx.global(&text)], false);
-            let outcome = if inside {
-                let named =
-                    matches!(&result, Err(Error::Refused(t)) if t.contains("core.sshcommand"));
-                (named && !fx.marker().exists())
-                    .then_some(())
-                    .ok_or(format!("{result:?}"))
-            } else {
-                check_served(&fx, &result)
+            let outcome = match (grammar, inside) {
+                (Some(reason), _) => refused_named(&fx, &result, reason),
+                (None, true) => refused_named(&fx, &result, "inside the work tree"),
+                (None, false) => check_served(&fx, &result),
             };
             outcomes.push((format!("{row}, inside={inside}: {value}"), outcome));
         }
     }
     assert_rows(outcomes);
+}
+
+/// Refused for `core.sshcommand` naming `reason`, and the tracked program never ran.
+fn refused_named(fx: &Fixture, result: &Result<u8, Error>, reason: &str) -> Result<(), String> {
+    let named = matches!(result, Err(Error::Refused(t)) if t.contains("core.sshcommand") && t.contains(reason));
+    (named && !fx.marker().exists())
+        .then_some(())
+        .ok_or(format!("{result:?}"))
 }
 
 // Test review A2: the operator's global config, read through `GIT_CONFIG_GLOBAL` or from

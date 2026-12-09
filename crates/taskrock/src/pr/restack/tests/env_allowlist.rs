@@ -5,6 +5,7 @@
 
 use std::{
     ffi::OsString,
+    fs,
     os::unix::fs::symlink,
     path::{Path, PathBuf},
 };
@@ -126,6 +127,7 @@ fn sealed_env_is_an_allowlist() {
         Scratch::new("allow-root").expect("root"),
         Scratch::new("allow-out").expect("out"),
     );
+    fs::create_dir(root.path().join(".git")).expect("a work tree");
     let inside = root.path().join("x").display().to_string();
     let kept = kept(out.path());
     let mut pairs: Vec<(&str, String)> =
@@ -155,6 +157,7 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
         Scratch::new("kept-root").expect("root"),
         Scratch::new("kept-out").expect("out"),
     );
+    fs::create_dir(root.path().join(".git")).expect("a work tree");
     let raw = root.path().to_path_buf();
     let canonical = raw.canonicalize().expect("canonical");
     let link = out.path().join("link");
@@ -207,6 +210,7 @@ fn sealed_env_accepts_a_path_that_does_not_exist() {
         Scratch::new("missing-root").expect("root"),
         Scratch::new("missing-out").expect("out"),
     );
+    fs::create_dir(root.path().join(".git")).expect("a work tree");
     let missing = out.path().join("missing");
     let text = |path: PathBuf| path.display().to_string();
     let rows: Vec<(&str, String)> = vec![

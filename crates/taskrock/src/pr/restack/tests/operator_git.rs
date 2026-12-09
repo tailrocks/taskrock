@@ -223,9 +223,9 @@ impl Fixture {
             env.retain(|(have, _)| have != name);
             env.push((name.into(), value.into()));
         }
-        let root = cwd.map_or_else(|| Some(self.path()), super::super::sealed::work_tree_of);
+        let cwd = cwd.map_or_else(|| self.path(), Path::to_path_buf);
         let operator = OperatorGit {
-            real: RealGit::with_env(env, root),
+            real: RealGit::with_env(env, Some(cwd)),
             origin: self.origin.clone(),
             target: target.or_else(|| bare.map(|bare| bare.display().to_string())),
         };

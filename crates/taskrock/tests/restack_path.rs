@@ -95,7 +95,13 @@ impl Setup {
             command.env("TMPDIR", tmpdir);
         }
         command
-            .args(["pr", "restack", "o/r#5", "--onto-from", "abc"])
+            .args([
+                "pr",
+                "restack",
+                "o/r#5",
+                "--onto-from",
+                "0123456789abcdef0123456789abcdef01234567",
+            ])
             .current_dir(cwd)
             .env("PATH", format!("{path_head}:{}:{real}", bin.display()))
             .output()
@@ -204,7 +210,13 @@ fn restack_runs_gh_without_the_variables_that_redirect_git() -> io::Result<()> {
     let real = std::env::var("PATH").unwrap_or_default();
     let bin = setup.out.path().join("bin");
     Command::new(env!("CARGO_BIN_EXE_taskrock"))
-        .args(["pr", "restack", "o/r#5", "--onto-from", "abc"])
+        .args([
+            "pr",
+            "restack",
+            "o/r#5",
+            "--onto-from",
+            "0123456789abcdef0123456789abcdef01234567",
+        ])
         .current_dir(setup.root.path())
         .env("PATH", format!("{}:{real}", bin.display()))
         .env("GIT_DIR", "/nonexistent")

@@ -1,4 +1,4 @@
-use self::support::{Script, gh, link};
+use self::support::{PARENT, Script, gh, link};
 use super::Output;
 mod command_grammar;
 mod env_allowlist;
@@ -32,7 +32,7 @@ mod wrappers;
 #[test]
 fn differing_pair_pushes_nothing() {
     let git = Script::new("1: a ! 1: b changed", true);
-    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("changed pair");
+    let error = super::run(&gh(), &link(), Some(PARENT), &git).expect_err("changed pair");
     assert!(error.to_string().contains("nothing was pushed"), "{error}");
     assert!(!git.ran("push"));
 }
@@ -40,7 +40,7 @@ fn differing_pair_pushes_nothing() {
 #[test]
 fn conflict_pushes_nothing() {
     let git = Script::new("", false);
-    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("conflict");
+    let error = super::run(&gh(), &link(), Some(PARENT), &git).expect_err("conflict");
     assert!(error.to_string().contains("rebase failed"), "{error}");
     assert!(!git.ran("push"));
 }
@@ -48,14 +48,14 @@ fn conflict_pushes_nothing() {
 #[test]
 fn subject_containing_pair_marker_does_not_accept_changed_pair() {
     let git = Script::new("1: a ! 1: b subject = has equals", true);
-    assert!(super::run(&gh(), &link(), Some("parent"), &git).is_err());
+    assert!(super::run(&gh(), &link(), Some(PARENT), &git).is_err());
     assert!(!git.ran("push"));
 }
 
 #[test]
 fn unmatched_range_pair_never_pushes() {
     let git = Script::new("1: a < -: -------", true);
-    let error = super::run(&gh(), &link(), Some("parent"), &git).expect_err("unmatched pair");
+    let error = super::run(&gh(), &link(), Some(PARENT), &git).expect_err("unmatched pair");
     assert!(error.to_string().contains("range-diff"), "{error}");
     assert!(!git.ran("push"));
 }

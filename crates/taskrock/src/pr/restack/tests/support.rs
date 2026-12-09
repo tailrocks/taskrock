@@ -4,8 +4,11 @@ use crate::{gh::FakeGh, link::PullLink};
 
 use super::super::{Git, Output, Place, Query};
 
+/// The `--onto-from` of every scripted run: a full lowercase object id.
+pub(super) const PARENT: &str = "1111111111111111111111111111111111111111";
+
 /// A scripted Git. Each call is recorded as `<place>: <args>` (`operator`, `private`,
-/// `network`) and answered by the reply with the longest matching prefix, which is then used up.
+/// `network`), without `--end-of-options`, and answered by the reply with the longest matching prefix, which is then used up.
 pub(super) struct Script {
     pub(super) replies: RefCell<Vec<(String, Output)>>,
     pub(super) calls: RefCell<Vec<String>>,
@@ -39,17 +42,18 @@ impl Script {
                 "private: rev-parse --verify --quiet refs/remotes/origin/feat/child^{commit}",
                 ok("oldhead\n"),
             ),
+            (
+                "private: merge-base --is-ancestor 1111111111111111111111111111111111111111 oldhead",
+                outcome(true),
+            ),
             ("private: merge-base --is-ancestor", outcome(false)),
             ("private: rev-list --merges", ok("")),
             ("private: checkout -q --detach oldhead", ok("")),
-            (
-                "private: -c merge.directoryRenames=false rebase --no-update-refs --onto",
-                outcome(rebase),
-            ),
+            ("private: rebase --no-update-refs --onto", outcome(rebase)),
             ("private: rev-parse HEAD", ok("newhead\n")),
             ("private: range-diff", ok(range)),
             (
-                "private: rev-list --reverse parent..oldhead",
+                "private: rev-list --reverse 1111111111111111111111111111111111111111..oldhead",
                 ok("oldcommit\n"),
             ),
             (
@@ -57,11 +61,11 @@ impl Script {
                 ok("newcommit\n"),
             ),
             (
-                "private: -c core.quotePath=true diff-tree --no-commit-id -r",
+                "private: diff-tree --no-commit-id -r",
                 ok(":100644 100644 aaa bbb M\ta\n"),
             ),
             (
-                "private: -c core.quotePath=true diff-tree --no-commit-id -r",
+                "private: diff-tree --no-commit-id -r",
                 ok(":100644 100644 aaa bbb M\ta\n"),
             ),
             ("network: push", ok("")),
@@ -164,6 +168,11 @@ impl Git for Script {
             Place::Private => "private",
             Place::Network => "network",
         };
+        let args: Vec<&str> = args
+            .iter()
+            .copied()
+            .filter(|arg| *arg != "--end-of-options")
+            .collect();
         self.answer(&format!("{place}: {}", args.join(" ")))
     }
 }

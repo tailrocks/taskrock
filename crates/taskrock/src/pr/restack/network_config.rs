@@ -1,22 +1,28 @@
 //! The operator settings that reach `fetch`, `push` and the rebase.
 //!
 //! A network command runs on the private repository with no system or global config. Only the
-//! keys below are passed on, each as a `-c` value, after its check; every other operator
-//! setting is dropped, so `remote.*`, `url.*`, `hook.*`, `gpg.*`, `core.hooksPath` and any key
-//! this list misses have no effect. A listed key read from a file inside the work tree (outside
-//! its `.git`) is refused, whatever its value. `user.name` and `user.email` are the committer
+//! keys below are passed on, each as a `GIT_CONFIG_KEY_<n>`/`GIT_CONFIG_VALUE_<n>` pair after
+//! its check, so a key and its value never run together and no value shows in a command line.
+//! A key whose subsection holds `=` or a newline is refused, and a bare boolean key is passed
+//! as `true`, as Git reads it. Every other operator setting is dropped, so `remote.*`, `url.*`, `hook.*`, `gpg.*`, `core.hooksPath` and any key
+//! this list misses have no effect. A listed key read from a file inside a work tree (outside
+//! every Git directory) is refused, whatever its value. `user.name` and `user.email` are the committer
 //! identity of the rebase.
 
 use std::path::Path;
 
-use super::program_path::{Context, canonical, check_command, check_file, is_inside};
+use super::{
+    program_path::{Context, check_command, check_file, inside_any},
+    untrusted::Roots,
+};
 
 /// One setting of a Git config listing: where it was read, its name and its value.
 pub(super) struct Setting {
     pub(super) origin: String,
     /// Lowercased by Git, except for the middle (subsection) part.
     pub(super) key: String,
-    pub(super) value: String,
+    /// `None` for a bare key (`[http] sslVerify`), which Git reads as true.
+    pub(super) value: Option<String>,
 }
 
 /// Parse `git config --show-origin --null --list` output.
@@ -25,21 +31,27 @@ pub(super) fn parse_listing(bytes: &[u8]) -> Vec<Setting> {
     let mut settings = Vec::new();
     while let (Some(origin), Some(entry)) = (parts.next(), parts.next()) {
         let entry = String::from_utf8_lossy(entry);
-        let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+        let (key, value) = match entry.split_once('\n') {
+            Some((key, value)) => (key, Some(value.to_owned())),
+            None => (&*entry, None),
+        };
         settings.push(Setting {
             origin: String::from_utf8_lossy(origin).into_owned(),
             key: key.to_owned(),
-            value: value.to_owned(),
+            value,
         });
     }
     settings
 }
 
-/// The checked settings: `-c` values for network commands, and the committer identity.
+/// A config key and its value, passed through `GIT_CONFIG_*`.
+pub(super) type Pair = (String, String);
+
+/// The checked settings: those of network commands, and the committer identity.
 #[derive(Debug, Default)]
 pub(super) struct Forwarded {
-    pub(super) network: Vec<String>,
-    pub(super) identity: Vec<String>,
+    pub(super) network: Vec<Pair>,
+    pub(super) identity: Vec<Pair>,
 }
 
 /// What a setting needs before it is passed on.
@@ -82,40 +94,54 @@ fn check(value: &str, rule: &Rule, context: &Context<'_>) -> Result<(), String> 
                 ["http", "https", "socks4", "socks4a", "socks5", "socks5h"].contains(&scheme)
             }))
         .then_some(())
-        .ok_or_else(|| format!("{value:?} is not a proxy URL with an allowed scheme")),
+        .ok_or_else(|| "the value is not a proxy URL with an allowed scheme".to_owned()),
         Rule::File => check_file(value, context),
         Rule::Plain | Rule::Identity => Ok(()),
     }
 }
 
+/// Whether the subsection of `key` (between its first and last dot) holds `=` or a newline.
+fn odd_subsection(key: &str) -> bool {
+    match (key.find('.'), key.rfind('.')) {
+        (Some(first), Some(last)) if first < last => key[first + 1..last].contains(['=', '\n']),
+        _ => false,
+    }
+}
+
 /// The settings to pass on, or the refusal for the first listed setting that fails its check
-/// or is read from a file inside the work tree. `context.roots[0]` is the work tree.
-pub(super) fn forward(settings: &[Setting], context: &Context<'_>) -> Result<Forwarded, String> {
-    let root = context.roots.first().ok_or("no work tree")?;
-    let git_dir = canonical(root).join(".git");
+/// or is read from a file inside a work tree of `roots`. A relative origin is read from the top
+/// of the work tree, where Git reads it.
+pub(super) fn forward(
+    settings: &[Setting],
+    context: &Context<'_>,
+    roots: &Roots,
+) -> Result<Forwarded, String> {
+    let base = roots.top().ok_or("Git found no work tree")?;
     let mut forwarded = Forwarded::default();
     for setting in settings {
+        let refuse =
+            |why: String| format!("{} ({}) is refused: {why}", setting.key, setting.origin);
         let Some(rule) = rule(&setting.key) else {
             continue;
         };
-        let refuse =
-            |why: String| format!("{} ({}) is refused: {why}", setting.key, setting.origin);
+        if odd_subsection(&setting.key) {
+            return Err(refuse(
+                "its subsection holds '=' or a newline, which no forwarded key may".to_owned(),
+            ));
+        }
         if let Some(file) = setting.origin.strip_prefix("file:") {
             let file = Path::new(file);
-            let file = if file.is_absolute() {
-                file.to_path_buf()
-            } else {
-                root.join(file)
-            };
-            if is_inside(&file, root) && !canonical(&file).starts_with(&git_dir) {
+            let file = base.join(file);
+            if inside_any(&file, roots.trees()) && !inside_any(&file, roots.git_dirs()) {
                 return Err(refuse(format!(
                     "it is read from {}, inside the work tree",
                     file.display()
                 )));
             }
         }
-        check(&setting.value, &rule, context).map_err(refuse)?;
-        let pair = format!("{}={}", setting.key, setting.value);
+        let value = setting.value.as_deref().unwrap_or("true");
+        check(value, &rule, context).map_err(refuse)?;
+        let pair = (setting.key.clone(), value.to_owned());
         match rule {
             Rule::Identity => forwarded.identity.push(pair),
             _ => forwarded.network.push(pair),

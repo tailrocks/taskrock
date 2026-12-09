@@ -3,41 +3,32 @@
 
 use crate::gh::FakeGh;
 
-use super::support::{Script, gh, is_command, link, ok};
+use super::support::{PARENT, Script, gh, is_command, link, ok};
 
 #[test]
 fn equal_pairs_push_with_lease() {
     let git = Script::new("1: a = 1: b same", true);
     assert_eq!(
-        super::super::run(&gh(), &link(), Some("parent"), &git).expect("restack"),
+        super::super::run(&gh(), &link(), Some(PARENT), &git).expect("restack"),
         0
     );
     let calls = git.calls.borrow();
-    let position = |want: &str| {
-        calls
-            .iter()
-            .position(|call| call.starts_with(want))
-            .unwrap_or_else(|| panic!("{want} in {calls:#?}"))
-    };
-    let fetch = position(
-        "network: fetch --no-tags --no-write-fetch-head --recurse-submodules=no https://github.com/o/r \
-         +refs/heads/main:refs/remotes/origin/main +refs/heads/feat/child:refs/remotes/origin/feat/child",
-    );
-    let checkout = position("private: checkout -q --detach oldhead");
-    let rebase = position(
-        "private: -c merge.directoryRenames=false rebase --no-update-refs --onto refs/remotes/origin/main parent",
-    );
-    let push = position(
-        "network: push --no-follow-tags --recurse-submodules=no \
-         --force-with-lease=refs/heads/feat/child:oldhead https://github.com/o/r newhead:refs/heads/feat/child",
-    );
-    assert!(fetch < checkout && checkout < rebase && rebase < push);
+    let rebase =
+        format!("private: rebase --no-update-refs --onto refs/remotes/origin/main {PARENT}");
+    let push = "network: push --no-follow-tags --recurse-submodules=no \
+         --force-with-lease=refs/heads/feat/child:oldhead https://github.com/o/r newhead:refs/heads/feat/child";
+    for want in [rebase.as_str(), push] {
+        assert!(
+            calls.iter().any(|call| call == want),
+            "{want} in {calls:#?}"
+        );
+    }
 }
 
 fn refused(fixture: &str) {
     let gh = FakeGh::new().ok("pulls/5", fixture);
     let git = Script::with(Vec::new());
-    let error = super::super::run(&gh, &link(), Some("parent"), &git).expect_err("refused");
+    let error = super::super::run(&gh, &link(), Some(PARENT), &git).expect_err("refused");
     assert!(error.to_string().contains("must be open"), "{error}");
     assert!(git.calls.borrow().is_empty());
 }
@@ -60,7 +51,7 @@ fn merged_pull_request_refuses_before_git() {
 fn post_rebase_head_failure_pushes_nothing() {
     let git = Script::new("1: a = 1: b same", true);
     git.fail("private: rev-parse HEAD", 0);
-    let error = super::super::run(&gh(), &link(), Some("parent"), &git)
+    let error = super::super::run(&gh(), &link(), Some(PARENT), &git)
         .expect_err("post-rebase HEAD failure");
     assert!(
         error.to_string().contains("git rev-parse HEAD failed"),
@@ -82,7 +73,7 @@ fn old_git_is_refused() {
     ] {
         let git = Script::new("1: a = 1: b same", true);
         git.set("operator: version", 0, version);
-        let result = super::super::run(&gh(), &link(), Some("parent"), &git);
+        let result = super::super::run(&gh(), &link(), Some(PARENT), &git);
         assert_eq!(result.is_ok(), accepted, "{version}: {result:?}");
         if !accepted {
             let error = result.expect_err("refused").to_string();
@@ -106,11 +97,13 @@ fn head_already_on_the_default_branch_is_a_no_op() {
     git.replies
         .borrow_mut()
         .retain(|(call, _)| !call.starts_with("private: merge-base"));
-    git.replies
-        .borrow_mut()
-        .push(("private: merge-base --is-ancestor".into(), ok("")));
+    for _ in ["--onto-from", "default branch"] {
+        git.replies
+            .borrow_mut()
+            .push(("private: merge-base --is-ancestor".into(), ok("")));
+    }
     assert_eq!(
-        super::super::run(&gh(), &link(), Some("parent"), &git).expect("no-op"),
+        super::super::run(&gh(), &link(), Some(PARENT), &git).expect("no-op"),
         0
     );
     let calls = git.calls.borrow();

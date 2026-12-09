@@ -1,13 +1,14 @@
 //! Round 5: the operator settings that fetch and push forward. A value that names a file in the
 //! work tree is refused, and every other spelling the operator uses keeps working: a multicall
-//! symlink keeps its name, `~` and quotes are allowed, and a tracked file named like a bare word
-//! does not veto it.
+//! symlink keeps its name, a plain absolute path stands in for `~` and quotes (refused since
+//! round 6), and a tracked file named like a bare word does not veto it.
 #![cfg(unix)]
 
 use std::{fs, os::unix::fs::symlink};
 
 use crate::error::Error;
 
+use super::layouts::refused_with;
 use super::operator_git::{FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH, path_with};
 use super::wrappers::{assert_rows, check_served, executable, logging_ssh, served, ssh_config};
 
@@ -95,30 +96,55 @@ fn multicall_ssh_symlink_keeps_its_name() {
     assert_rows(rows);
 }
 
-// Interrogate 8: `~` and quotes in operator values, and an include through `~`.
+// Interrogate 8, then round 6 decision 3: `~` and quotes in a forwarded command are refused
+// (the shell would read them), and each accepted half keeps working spelled plainly: an
+// absolute `-i`, an unquoted `-o`, an absolute `--file`. An include through `~` is Git's own
+// reading and still works.
 
 #[test]
 fn tilde_and_quotes_in_operator_values() {
     control();
     let mut rows = Vec::new();
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
-    let value = format!("{} -i ~/.ssh/id_work -o IdentitiesOnly=yes", ssh.display());
-    let result = fx.run(&[ssh_config(&fx, &value)], false);
-    rows.push(("sshCommand ~".to_owned(), check_served(&fx, &result)));
-
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
-    let quoted = format!("{} -o 'StrictHostKeyChecking=accept-new'", ssh.display());
-    let ambient = [
-        fx.global("[ssh]\n\tvariant = simple\n"),
-        ("GIT_SSH_COMMAND", quoted),
-    ];
-    let result = fx.run(&ambient, false);
-    rows.push((
-        "GIT_SSH_COMMAND quotes".to_owned(),
-        check_served(&fx, &result),
-    ));
+    for (row, words, refused) in [
+        (
+            "sshCommand ~",
+            "-i ~/.ssh/id_work -o IdentitiesOnly=yes",
+            Some("uses '~'"),
+        ),
+        (
+            "sshCommand absolute -i",
+            "-i {out}/.ssh/id_work -o IdentitiesOnly=yes",
+            None,
+        ),
+    ] {
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+        let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
+        let words = words.replace("{out}", &fx.out.path().display().to_string());
+        let value = format!("{} {words}", ssh.display());
+        let result = fx.run(&[ssh_config(&fx, &value)], false);
+        rows.push((row.to_owned(), outcome(&fx, &result, refused)));
+    }
+    for (row, option, refused) in [
+        (
+            "GIT_SSH_COMMAND quotes",
+            "'StrictHostKeyChecking=accept-new'",
+            Some("uses '\\''"),
+        ),
+        (
+            "GIT_SSH_COMMAND unquoted",
+            "StrictHostKeyChecking=accept-new",
+            None,
+        ),
+    ] {
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+        let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
+        let ambient = [
+            fx.global("[ssh]\n\tvariant = simple\n"),
+            ("GIT_SSH_COMMAND", format!("{} -o {option}", ssh.display())),
+        ];
+        let result = fx.run(&ambient, false);
+        rows.push((row.to_owned(), outcome(&fx, &result, refused)));
+    }
 
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
@@ -131,22 +157,56 @@ fn tilde_and_quotes_in_operator_values() {
     let result = fx.run(&[], false);
     rows.push(("include.path ~".to_owned(), check_served(&fx, &result)));
 
-    let proxy = Proxy::start();
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let helper = logging_helper(&fx, "helper", "cred");
-    let global = fx.global(&format!(
-        "[http]\n\tproxy = {}\n[credential]\n\thelper = {} --file ~/.git-credentials\n",
-        proxy.url(),
-        helper.display()
-    ));
-    let result = fx.run(&[global], false);
-    let log = helper_log(&fx);
-    let consulted = log
-        .contains("--file")
-        .then_some(())
-        .ok_or(format!("{result:?}"));
-    rows.push(("credential.helper ~".to_owned(), consulted));
+    rows.extend(credential_file_rows());
     assert_rows(rows);
+}
+
+/// A credential helper with `--file` through `~` (refused) and as an absolute path.
+fn credential_file_rows() -> Vec<(String, Result<(), String>)> {
+    let mut rows = Vec::new();
+    for (row, file, refused) in [
+        (
+            "credential.helper ~",
+            "~/.git-credentials",
+            Some("uses '~'"),
+        ),
+        (
+            "credential.helper absolute --file",
+            "{out}/.git-credentials",
+            None,
+        ),
+    ] {
+        let proxy = Proxy::start();
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
+        let helper = logging_helper(&fx, "helper", "cred");
+        let file = file.replace("{out}", &fx.out.path().display().to_string());
+        let global = fx.global(&format!(
+            "[http]\n\tproxy = {}\n[credential]\n\thelper = {} --file {file}\n",
+            proxy.url(),
+            helper.display()
+        ));
+        let result = fx.run(&[global], false);
+        let consulted = helper_log(&fx).contains("--file");
+        let outcome = match refused {
+            Some(reason) => refused_with(&result, &[reason])
+                .and_then(|()| (!consulted).then_some(()).ok_or("consulted".to_owned())),
+            None => consulted.then_some(()).ok_or(format!("{result:?}")),
+        };
+        rows.push((row.to_owned(), outcome));
+    }
+    rows
+}
+
+/// Served, or refused naming `reason` with nothing pushed.
+fn outcome(fx: &Fixture, result: &Result<u8, Error>, refused: Option<&str>) -> Result<(), String> {
+    match refused {
+        None => check_served(fx, result),
+        Some(reason) => refused_with(result, &[reason, "outside the work tree"]).and_then(|()| {
+            (fx.pushed() == fx.old)
+                .then_some(())
+                .ok_or("the run pushed".to_owned())
+        }),
+    }
 }
 
 // Interrogate 9: a tracked file named like a bare word of an operator value.

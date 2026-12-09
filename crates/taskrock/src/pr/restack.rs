@@ -12,13 +12,18 @@ use crate::{
 
 mod command;
 mod git;
+mod launch;
 mod network_config;
 mod program_path;
 mod rebase;
 mod sealed;
+mod untrusted;
 pub use command::RealGit;
 pub use git::{Git, Output, Place, Query};
 pub use sealed::Sealed;
+
+/// Ends the options of a Git command: every word after it is a revision or a path.
+const EOO: &str = "--end-of-options";
 
 /// The first Git release with `GIT_ATTR_SOURCE`, which keeps the pull request's
 /// `.gitattributes` out of the rebase.
@@ -37,6 +42,7 @@ pub fn run(
     git: &dyn Git,
 ) -> Result<u8, Error> {
     let parent = onto_from.ok_or_else(|| Error::Refused("pass --onto-from <sha>".to_owned()))?;
+    check_object_id(parent)?;
     let pull = snapshot::pull(gh, link)?;
     if pull.state != PullState::Open {
         return Err(Error::Refused(
@@ -60,16 +66,25 @@ pub fn run(
     let fetch = rebase::fetch_args(&url, &pull.default_branch, branch);
     network_outcome(run_owned(git, Place::Network, &fetch), "fetch failed")?;
     let head = format!("refs/remotes/origin/{branch}^{{commit}}");
-    let old = required(git, &["rev-parse", "--verify", "--quiet", &head])?;
+    let old = required(git, &["rev-parse", "--verify", "--quiet", EOO, &head])?;
     if old != pull.head_sha {
         return Err(Error::Refused(format!(
             "the pull request head moved from {} to {old}; rerun",
             pull.head_sha
         )));
     }
+    let descends = git.run(
+        Place::Private,
+        &["merge-base", "--is-ancestor", EOO, parent, &old],
+    );
+    if !matches!(descends, Ok(Output { success: true, .. })) {
+        return Err(Error::Refused(format!(
+            "--onto-from {parent} is not an ancestor of the pull request head {old}"
+        )));
+    }
     let based = git.run(
         Place::Private,
-        &["merge-base", "--is-ancestor", &default, &old],
+        &["merge-base", "--is-ancestor", EOO, &default, &old],
     );
     if matches!(based, Ok(Output { success: true, .. })) {
         println!("{old}");
@@ -77,7 +92,7 @@ pub fn run(
     }
     let merges = git.run(
         Place::Private,
-        &["rev-list", "--merges", &format!("{parent}..{old}")],
+        &["rev-list", "--merges", EOO, &format!("{parent}..{old}")],
     );
     if !matches!(merges, Ok(Output { success: true, ref text }) if text.is_empty()) {
         return Err(Error::Refused(
@@ -100,7 +115,7 @@ pub fn run(
 /// Check out `old` in the private repository, rebase it onto `default` and verify that every
 /// commit kept its patch. Returns the new head.
 fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<String, Error> {
-    output(git, &["checkout", "-q", "--detach", old])?;
+    output(git, &["checkout", "-q", "--detach", EOO, old])?;
     let rebased = git.run(Place::Private, &rebase::rebase_args(default, parent));
     if !matches!(rebased, Ok(Output { success: true, .. })) {
         return Err(Error::Refused(
@@ -114,6 +129,7 @@ fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<Strin
             "range-diff",
             "--no-color",
             "--no-textconv",
+            EOO,
             &format!("{parent}..{old}"),
             &format!("{default}..{new}"),
         ],
@@ -154,12 +170,44 @@ fn origin_urls(git: &dyn Git, link: &PullLink) -> Result<(String, Vec<String>), 
     let push_urls = query(git, Query::PushUrls)?;
     let push: Vec<String> = push_urls.lines().map(str::to_owned).collect();
     if !repository_url(&url, link) || push.iter().any(|push_url| !repository_url(push_url, link)) {
+        let shown: Vec<String> = push.iter().map(|push_url| redact(push_url)).collect();
         return Err(Error::Refused(format!(
-            "origin and every push URL must be {}/{}; they are {url} and {push_urls}",
-            link.owner, link.repo
+            "origin and every push URL must be {}/{}; they are {} and {}",
+            link.owner,
+            link.repo,
+            redact(&url),
+            shown.join("\n")
         )));
     }
     Ok((url, push))
+}
+
+/// `url` with any user name and password replaced by `***`.
+fn redact(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@') {
+        Some(at) if !scheme.is_empty() => format!("{scheme}://***{}", &rest[at..]),
+        _ => url.to_owned(),
+    }
+}
+
+/// `--onto-from` must name one object exactly: a full SHA-1 or SHA-256 id in lowercase hex,
+/// never an abbreviation, a revision expression or an option.
+fn check_object_id(parent: &str) -> Result<(), Error> {
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    if matches!(parent.len(), 40 | 64) && parent.chars().all(hex) {
+        return Ok(());
+    }
+    let hint = if parent.chars().any(|c| c.is_ascii_uppercase()) {
+        "; write it in lowercase"
+    } else {
+        ""
+    };
+    Err(Error::Refused(format!(
+        "--onto-from must be a full lowercase hex object id of 40 or 64 characters, \
+         not {parent:?}{hint}"
+    )))
 }
 
 fn repository_url(url: &str, link: &PullLink) -> bool {
@@ -181,8 +229,8 @@ fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, ne
     let old_range = format!("{parent}..{old}");
     let new_range = format!("{default}..{new}");
     let (Ok(old_commits), Ok(new_commits)) = (
-        output(git, &["rev-list", "--reverse", &old_range]),
-        output(git, &["rev-list", "--reverse", &new_range]),
+        output(git, &["rev-list", "--reverse", EOO, &old_range]),
+        output(git, &["rev-list", "--reverse", EOO, &new_range]),
     ) else {
         return false;
     };
@@ -197,7 +245,7 @@ fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, ne
 }
 
 /// The raw change of one commit: for each path, its old and new mode and blob id. Paths
-/// are C-quoted (`core.quotePath`, no `-z`), so the text is ASCII and no byte is lost when
+/// are C-quoted (`core.quotePath`, set for every private command; no `-z`), so the text is ASCII and no byte is lost when
 /// it is read as UTF-8. Equal raw changes mean byte-identical results, whatever attributes,
 /// filters or encodings say. A rebase where the default branch also changed one of these
 /// files is therefore refused, and that commit must be restacked by hand.
@@ -206,8 +254,6 @@ fn patch(git: &dyn Git, commit: &str) -> Option<String> {
         .run(
             Place::Private,
             &[
-                "-c",
-                "core.quotePath=true",
                 "diff-tree",
                 "--no-commit-id",
                 "-r",
@@ -215,6 +261,7 @@ fn patch(git: &dyn Git, commit: &str) -> Option<String> {
                 "--no-abbrev",
                 "--no-renames",
                 "--ignore-submodules=none",
+                EOO,
                 commit,
             ],
         )

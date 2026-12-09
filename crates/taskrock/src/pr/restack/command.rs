@@ -1,9 +1,10 @@
 //! The one place that starts Git processes for a restack.
 //!
-//! Every command runs the `git` that the sealed environment found, with exactly that
-//! environment after `env_clear()`. There are three places:
-//! - a [`Query`] reads the operator's repository with the operator's config, `-C <work tree>`,
-//!   from an empty directory. Queries never write and never start a configured program;
+//! Every command runs the canonical `git` that the sealed environment checked, with exactly
+//! that environment after `env_clear()`. Settings reach Git only as `GIT_CONFIG_*` pairs, never
+//! as `-c` words. There are three places:
+//! - a [`Query`] reads the operator's repository with the operator's config, `-C <cwd>`, from
+//!   an empty directory. Queries never write and never start a configured program;
 //! - [`Place::Private`] runs in a private repository under the temporary directory. It borrows
 //!   the operator's objects through `objects/info/alternates`, has no hooks and no config of
 //!   its own, reads no system or global config, and reads attributes from the empty tree only;
@@ -14,30 +15,37 @@
 
 use std::{
     ffi::OsString,
-    fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::OnceLock,
 };
 
-use crate::scratch::Scratch;
+use crate::scratch::{self, Scratch};
 
 use super::{
     Git, Output, Place, Query,
-    network_config::{self, Forwarded},
-    program_path::{Context, canonical, is_inside},
-    sealed::{Sealed, no_work_tree, work_tree_of},
+    network_config::{self, Forwarded, Pair},
+    program_path::{Context, canonical, inside_any},
+    sealed::{self, Sealed, no_work_tree},
+    untrusted::Roots,
 };
 
 type Cached<T> = OnceLock<Result<T, String>>;
+
+/// The settings of every private command: no attributes file, no directory renames in the
+/// rebase (they move a file the pull request added), and ASCII paths in `diff-tree`.
+const PRIVATE: [(&str, &str); 3] = [
+    ("core.attributesFile", "/dev/null"),
+    ("merge.directoryRenames", "false"),
+    ("core.quotePath", "true"),
+];
 
 /// Starts the real `git` with an explicit operator environment.
 #[derive(Debug)]
 pub struct RealGit {
     env: Vec<(OsString, OsString)>,
-    /// The work tree the process runs in: the nearest ancestor of its cwd that holds `.git`.
-    /// Every spawn is refused when there is none.
-    root: Option<PathBuf>,
+    /// The directory the restack runs in. Every spawn is refused when there is none.
+    cwd: Option<PathBuf>,
     sealed: Cached<Sealed>,
     private: Cached<Private>,
     forwarded: Cached<Forwarded>,
@@ -60,30 +68,31 @@ impl RealGit {
     /// The environment of this process, as the CLI runs it.
     #[must_use]
     pub fn inherited() -> Self {
-        let root = std::env::current_dir()
-            .ok()
-            .and_then(|cwd| work_tree_of(&cwd));
-        Self::with_env(std::env::vars_os().collect(), root)
+        let cwd = std::env::current_dir().ok();
+        Self::with_env(std::env::vars_os().collect(), cwd)
     }
 
-    /// An explicit, complete operator environment and the work tree it runs in.
+    /// An explicit, complete operator environment and the directory it runs in.
     #[must_use]
-    pub fn with_env(env: Vec<(OsString, OsString)>, root: Option<PathBuf>) -> Self {
+    pub fn with_env(env: Vec<(OsString, OsString)>, cwd: Option<PathBuf>) -> Self {
         Self {
             env,
-            root,
+            cwd,
             sealed: OnceLock::new(),
             private: OnceLock::new(),
             forwarded: OnceLock::new(),
         }
     }
 
-    /// The sealed environment, built and checked once before the first spawn.
+    /// The sealed environment, built and checked once before the first spawn: first against
+    /// the roots on disk, then again against those and every root Git reports.
     fn sealed(&self) -> Result<&Sealed, String> {
         self.sealed
             .get_or_init(|| {
-                let root = self.root.as_deref().ok_or_else(no_work_tree)?;
-                Sealed::new(&self.env, root)
+                let cwd = self.cwd.as_deref().ok_or_else(no_work_tree)?;
+                let first = Sealed::new(&self.env, cwd)?;
+                let roots = reported_roots(&first);
+                first.widen(roots)
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -91,24 +100,21 @@ impl RealGit {
 
     /// `git` from the sealed environment, with only its variables, started in `cwd`.
     fn command(&self, cwd: &Path) -> Result<Command, String> {
-        let sealed = self.sealed()?;
-        let mut command = Command::new(sealed.git());
-        command
-            .env_clear()
-            .envs(sealed.vars())
-            .current_dir(cwd)
-            .stdin(Stdio::null());
-        Ok(command)
+        spawn(self.sealed()?, cwd)
     }
 
-    /// A command in the private repository. `attributes` is the tree attributes are read from;
-    /// it is `None` only while the repository is being made, before any file is checked out.
-    fn private_command(&self, repo: &Path, attributes: Option<&str>) -> Result<Command, String> {
+    /// A command in the private repository with `settings` after the fixed ones. `attributes`
+    /// is the tree attributes are read from; it is `None` only while the repository is being
+    /// made, before any file is checked out.
+    fn private_command(
+        &self,
+        repo: &Path,
+        attributes: Option<&str>,
+        settings: &[Pair],
+    ) -> Result<Command, String> {
         let mut command = self.command(repo)?;
-        command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args(["-c", "core.attributesFile=/dev/null"]);
+        let fixed = PRIVATE.map(|(key, value)| (key.to_owned(), value.to_owned()));
+        isolated(&mut command, fixed.iter().chain(settings));
         if let Some(tree) = attributes {
             command.env("GIT_ATTR_SOURCE", tree);
         }
@@ -127,19 +133,16 @@ impl RealGit {
         let common = self.query_text(Query::CommonDir)?;
         let format = self.query_text(Query::ObjectFormat)?;
         let sealed = self.sealed()?;
-        let dir = Scratch::new_in(&tmp_base(sealed), "restack-private")
+        let dir = Scratch::new_in(&sealed::tmp_base(sealed.env()), "restack-private")
             .map_err(|error| format!("cannot make the private repository: {error}"))?;
-        if sealed
-            .roots()
-            .iter()
-            .any(|root| is_inside(dir.path(), root))
-        {
+        if inside_any(dir.path(), sealed.roots()) {
             return Err("the private repository would be inside the work tree".to_owned());
         }
         let repo = dir.path().join("repo");
-        fs::create_dir(&repo).map_err(|error| format!("{}: {error}", repo.display()))?;
+        scratch::create_private_dir(&repo)
+            .map_err(|error| format!("{}: {error}", repo.display()))?;
         let init = format!("--object-format={format}");
-        let made = finish(self.private_command(&repo, None).map(|mut command| {
+        let made = finish(self.private_command(&repo, None, &[]).map(|mut command| {
             command.args(["init", "-q", "--template=", &init, "."]);
             command
         }))?;
@@ -147,10 +150,10 @@ impl RealGit {
             return Err("cannot make the private repository".to_owned());
         }
         let info = repo.join(".git/objects/info");
-        fs::create_dir_all(&info)
-            .and_then(|()| fs::write(info.join("alternates"), format!("{common}/objects\n")))
+        std::fs::create_dir_all(&info)
+            .and_then(|()| std::fs::write(info.join("alternates"), format!("{common}/objects\n")))
             .map_err(|error| format!("cannot borrow the repository's objects: {error}"))?;
-        let tree = finish(self.private_command(&repo, None).map(|mut command| {
+        let tree = finish(self.private_command(&repo, None, &[]).map(|mut command| {
             command.arg("mktree");
             command
         }))?;
@@ -190,7 +193,7 @@ impl RealGit {
                     return Err("cannot read the operator config".to_owned());
                 }
                 let settings = network_config::parse_listing(listing.text.as_bytes());
-                network_config::forward(&settings, &context)
+                network_config::forward(&settings, &context, sealed.untrusted())
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -200,10 +203,8 @@ impl RealGit {
     fn exec_path(&self) -> Result<Vec<PathBuf>, String> {
         let sealed = self.sealed()?;
         let mut command = self.command(sealed.empty())?;
-        command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .arg("--exec-path");
+        isolated(&mut command, []);
+        command.arg("--exec-path");
         let out = finish(Ok(command))?;
         Ok(out
             .success
@@ -213,10 +214,65 @@ impl RealGit {
     }
 }
 
-/// Where the private repository goes: the sealed `TMPDIR`, or the system temporary directory.
-fn tmp_base(sealed: &Sealed) -> PathBuf {
-    super::program_path::lookup(sealed.env(), "TMPDIR")
-        .map_or_else(std::env::temp_dir, PathBuf::from)
+/// The sealed `git`, started in `cwd` with only the sealed variables.
+fn spawn(sealed: &Sealed, cwd: &Path) -> Result<Command, String> {
+    let mut command = sealed.launch(sealed.git())?;
+    command
+        .env_clear()
+        .envs(sealed.vars())
+        .current_dir(cwd)
+        .stdin(Stdio::null());
+    Ok(command)
+}
+
+/// No system or global config, and exactly `settings` as `GIT_CONFIG_*` pairs.
+fn isolated<'a>(command: &mut Command, settings: impl IntoIterator<Item = &'a Pair>) {
+    command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    let mut count = 0_usize;
+    for (key, value) in settings {
+        command
+            .env(format!("GIT_CONFIG_KEY_{count}"), key)
+            .env(format!("GIT_CONFIG_VALUE_{count}"), value);
+        count += 1;
+    }
+    command.env("GIT_CONFIG_COUNT", count.to_string());
+}
+
+/// The roots of `first`, and every one Git reports from the operator's directory: the top
+/// level, the Git and common directories, and each work tree. A question Git cannot answer
+/// adds nothing.
+fn reported_roots(first: &Sealed) -> Roots {
+    let ask = |args: &[&str]| {
+        let command = spawn(first, first.empty()).map(|mut command| {
+            command.arg("-C").arg(first.cwd()).args(args);
+            command
+        });
+        finish(command)
+            .ok()
+            .filter(|out| out.success)
+            .map(|out| out.text)
+    };
+    let mut roots = first.untrusted().clone();
+    if let Some(top) = ask(&["rev-parse", "--show-toplevel"]) {
+        roots.set_top(Path::new(top.trim_end_matches('\n')));
+    }
+    if let Some(dir) = ask(&["rev-parse", "--absolute-git-dir"]) {
+        roots.add_git_dir(Path::new(dir.trim_end_matches('\n')));
+    }
+    if let Some(dir) = ask(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+        roots.add_common(Path::new(dir.trim_end_matches('\n')));
+    }
+    if let Some(list) = ask(&["worktree", "list", "--porcelain", "-z"]) {
+        for tree in list
+            .split('\0')
+            .filter_map(|line| line.strip_prefix("worktree "))
+        {
+            roots.add_tree(Path::new(tree));
+        }
+    }
+    roots
 }
 
 fn finish(command: Result<Command, String>) -> Result<Output, String> {
@@ -231,42 +287,31 @@ impl Git for RealGit {
     fn query(&self, query: Query) -> Result<Output, String> {
         let sealed = self.sealed()?;
         let mut command = self.command(sealed.empty())?;
-        command.arg("-C").arg(sealed.root()).args(query.args());
+        command.arg("-C").arg(sealed.cwd()).args(query.args());
         finish(Ok(command))
     }
 
     fn run(&self, place: Place, args: &[&str]) -> Result<Output, String> {
-        match place {
+        let forwarded = self.forwarded()?;
+        let private = self.private()?;
+        let command = match place {
             Place::Private => {
-                let forwarded = self.forwarded()?;
-                let private = self.private()?;
+                let tree = Some(private.empty_tree.as_str());
                 let mut command =
-                    self.private_command(&private.repo(), Some(&private.empty_tree))?;
-                for setting in &forwarded.identity {
-                    command.args(["-c", setting]);
-                }
+                    self.private_command(&private.repo(), tree, &forwarded.identity)?;
                 command.args(args);
-                finish(Ok(command))
+                command
             }
             Place::Network => {
-                let forwarded = self.forwarded()?;
-                let private = self.private()?;
-                let sealed = self.sealed()?;
-                let mut command = self.command(sealed.empty())?;
+                let mut command = self.command(self.sealed()?.empty())?;
+                isolated(&mut command, &forwarded.network);
+                let git_dir = private.repo().join(".git");
                 command
-                    .env("GIT_CONFIG_NOSYSTEM", "1")
-                    .env("GIT_CONFIG_GLOBAL", "/dev/null");
-                for setting in &forwarded.network {
-                    command.args(["-c", setting]);
-                }
-                command
-                    .arg(format!(
-                        "--git-dir={}",
-                        private.repo().join(".git").display()
-                    ))
+                    .arg(format!("--git-dir={}", git_dir.display()))
                     .args(args);
-                finish(Ok(command))
+                command
             }
-        }
+        };
+        finish(Ok(command))
     }
 }

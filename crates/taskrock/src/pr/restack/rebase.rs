@@ -17,16 +17,16 @@ pub(super) fn fetch_args(url: &str, default: &str, head: &str) -> Vec<String> {
     args
 }
 
-/// Replay `parent..HEAD` onto `default`. Directory renames are off: they move a file the
-/// pull request added, which keeps the patch but changes where it lands.
-pub(super) fn rebase_args<'a>(default: &'a str, parent: &'a str) -> [&'a str; 7] {
+/// Replay `parent..HEAD` onto `default`. Directory renames are off for every private command
+/// (see `command`): they move a file the pull request added, which keeps the patch but changes
+/// where it lands.
+pub(super) fn rebase_args<'a>(default: &'a str, parent: &'a str) -> [&'a str; 6] {
     [
-        "-c",
-        "merge.directoryRenames=false",
         "rebase",
         "--no-update-refs",
         "--onto",
         default,
+        "--end-of-options",
         parent,
     ]
 }

@@ -103,14 +103,7 @@ fn run_once(
 ) -> Result<String, (String, String)> {
     let failed = |message: String| (message, String::new());
     let mut command = match sealed {
-        Some(sealed) => {
-            let mut command = std::process::Command::new(sealed.program("gh").map_err(failed)?);
-            command
-                .env_clear()
-                .envs(sealed.vars())
-                .current_dir(sealed.empty());
-            command
-        }
+        Some(sealed) => sealed.command("gh").map_err(failed)?,
         None => std::process::Command::new("gh"),
     };
     let mut child = command

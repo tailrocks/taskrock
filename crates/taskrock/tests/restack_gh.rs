@@ -75,7 +75,13 @@ impl Setup {
         let path = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(absolute))
             .map_err(io::Error::other)?;
         Command::new(env!("CARGO_BIN_EXE_taskrock"))
-            .args(["pr", "restack", "o/r#5", "--onto-from", "abc"])
+            .args([
+                "pr",
+                "restack",
+                "o/r#5",
+                "--onto-from",
+                "0123456789abcdef0123456789abcdef01234567",
+            ])
             .current_dir(self.root.path())
             .env_clear()
             .env("PATH", path)
