@@ -57,6 +57,16 @@ impl Setup {
             &root.path().join("shimgit/git"),
             &format!("#!/bin/sh\nprintf ran >> '{}'\nexit 1\n", marker.display()),
         )?;
+        let gh_marker = out.path().join("marker-gh");
+        for tracked in ["shimgit/gh", "gh"] {
+            executable(
+                &root.path().join(tracked),
+                &format!(
+                    "#!/bin/sh\nprintf ran >> '{}'\nexit 1\n",
+                    gh_marker.display()
+                ),
+            )?;
+        }
         fs::write(root.path().join("f"), "x\n")?;
         run_git(root.path(), &["add", "."])?;
         run_git(root.path(), &["commit", "-qm", "base"])?;
@@ -89,6 +99,10 @@ impl Setup {
 
     fn tracked_git_ran(&self) -> bool {
         self.out.path().join("marker").exists()
+    }
+
+    fn tracked_gh_ran(&self) -> bool {
+        self.out.path().join("marker-gh").exists()
     }
 }
 
@@ -135,5 +149,45 @@ fn restack_refuses_when_the_cwd_has_no_work_tree_and_tmpdir_is_inside_one() -> i
     assert!(!setup.tracked_git_ran(), "the tracked git ran");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("work tree"));
+    Ok(())
+}
+
+fn assert_gh_never_ran(setup: &Setup, output: &Output) {
+    assert!(
+        !setup.tracked_gh_ran(),
+        "the tracked gh ran before the PATH check"
+    );
+    assert!(!setup.tracked_git_ran(), "the tracked git ran");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("PATH"),
+        "refusal does not name PATH: {stderr}"
+    );
+}
+
+/// `gh` runs first, so the sealed `PATH` must be checked before it, not at the first Git spawn.
+#[test]
+fn restack_never_runs_a_tracked_gh_found_through_a_relative_path_entry() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let output = setup.restack(setup.root.path(), "shimgit")?;
+    assert_gh_never_ran(&setup, &output);
+    Ok(())
+}
+
+#[test]
+fn restack_never_runs_a_tracked_gh_found_through_an_empty_path_entry() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let output = setup.restack(setup.root.path(), "")?;
+    assert_gh_never_ran(&setup, &output);
+    Ok(())
+}
+
+#[test]
+fn restack_never_runs_a_tracked_gh_found_through_an_absolute_work_tree_entry() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let head = format!("{}/shimgit", setup.root.path().display());
+    let output = setup.restack(setup.root.path(), &head)?;
+    assert_gh_never_ran(&setup, &output);
     Ok(())
 }

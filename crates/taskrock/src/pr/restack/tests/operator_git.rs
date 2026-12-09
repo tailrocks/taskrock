@@ -331,6 +331,8 @@ fn plant_tracked_files(path: &Path, out: &Path) -> Vec<&'static str> {
     tracked
 }
 
+mod sealed;
+
 fn scratch(name: &str) -> Scratch {
     Scratch::new(&format!("operator-config-{name}")).expect("scratch folder")
 }
