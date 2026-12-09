@@ -4,7 +4,7 @@
 //! it. A logging `git` on a clean `PATH` must never run for a refusal.
 #![cfg(unix)]
 
-use std::fs;
+use std::{fs, os::unix::fs::symlink};
 
 use super::http_remote::{DERIVED, Run};
 use super::layouts::{refused_row, serve_row};
@@ -65,5 +65,50 @@ fn al5_a_line_with_whitespace_is_refused() {
         refused_row(&fx, name, fx.path(), "whitespace")
     })
     .collect();
+    assert_rows(rows);
+}
+
+/// AL6 (round 11): Git reads a line as a C string, so a NUL ends it, while a path resolver
+/// keeps the NUL inside one component and lets a later `..` pop it. `../../vendor/objects` is
+/// inside the tree, and the text after the NUL walks the other way. Any NUL, and any CR, in the
+/// file is refused whatever it would resolve to, comments included.
+#[test]
+fn al6_a_nul_or_cr_in_the_file_is_refused() {
+    let rows = [
+        (
+            "AL6 NUL then .. climbing out of the tree",
+            "../../vendor/objects\0/../../../../x\n",
+        ),
+        ("AL6 NUL at the end of a path", "../../vendor/objects\0\n"),
+        ("AL6 NUL in a comment", "# note\0\n../../../store/objects\n"),
+        ("AL6 CR in a comment", "# note\r\n../../../store/objects\n"),
+    ]
+    .into_iter()
+    .map(|(name, text)| {
+        let fx = with_alternates(text);
+        refused_row(&fx, name, fx.path(), "NUL or carriage return")
+    })
+    .collect();
+    assert_rows(rows);
+}
+
+/// AL7 (round 11): the primary store is `<common>/objects` itself. A `.git/objects` that is a
+/// link, or resolves anywhere else, makes the private repository borrow another directory, so
+/// it is refused whether the target is in the tree or outside it.
+#[test]
+fn al7_a_primary_store_that_is_a_link_is_refused() {
+    let rows = ["vendor/objects-real", "../store-real"]
+        .into_iter()
+        .map(|target| {
+            let fx = with_alternates("");
+            let real = fx.path().join(target);
+            let objects = fx.path().join(".git/objects");
+            fs::create_dir_all(real.parent().expect("parent")).expect("parent");
+            fs::rename(&objects, &real).expect("move the store");
+            symlink(&real, &objects).expect("link");
+            let name = format!("AL7 .git/objects is a link to {target}");
+            refused_row(&fx, &name, fx.path(), "object directory")
+        })
+        .collect();
     assert_rows(rows);
 }
