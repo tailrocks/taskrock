@@ -120,7 +120,7 @@ impl Remote {
     /// its own shell builtin `exit 0` instead, which reads no config), and no background
     /// maintenance in the private repository.
     #[must_use]
-    pub fn settings(&self) -> [(String, String); 5] {
+    pub fn settings(&self) -> [(String, String); 4] {
         let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
         [
             (
@@ -130,7 +130,6 @@ impl Remote {
             pair("http.followRedirects", "false"),
             pair("core.alternateRefsCommand", "exit 0"),
             pair("maintenance.auto", "false"),
-            pair("gc.auto", "0"),
         ]
     }
 

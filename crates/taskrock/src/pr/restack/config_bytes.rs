@@ -1,9 +1,12 @@
 //! What a Git config file says about the work tree, read from its bytes before any program runs.
 //!
 //! This is not Git's config grammar, and it does not try to be one: every construct Git reads
-//! and a scanner would miss is a hole. So the scanner over-approximates and fails closed. A file
-//! is refused when it is not UTF-8, cannot be read, or holds `include`, `worktree` or `bare`
-//! (ASCII case-insensitive, anywhere, comments included) in any form but these plain lines, each
+//! and a scanner would miss is a hole. So the scanner over-approximates and fails closed, on keys
+//! only. Lines that end in a continuation are joined first, keeping the backslash. A line's key
+//! side is its text before the first `=`, with the quoted subsection of a header line removed;
+//! a value hides no key, so a branch named `worktree-x` is no setting. A file is refused when it
+//! is not UTF-8, cannot be read, or has `include`, `worktree` or `bare` (ASCII
+//! case-insensitive) on a key side, comments included, in any form but these plain lines, each
 //! in a section opened by a header line that is exactly `[core]` or `[extensions]`:
 //! - `worktree = <path>` under `[core]`, the form `git config core.worktree` writes, with no
 //!   quote, comment, escape or continuation in the value;
@@ -52,8 +55,9 @@ pub(super) fn read(file: &Path) -> Result<Plain, String> {
     let text = String::from_utf8(bytes).map_err(|_| refuse("a byte that is not UTF-8"))?;
     let mut plain = Plain::default();
     let mut section = Section::Other;
-    for line in text.lines().map(str::trim) {
-        let lower = line.to_ascii_lowercase();
+    for line in logical_lines(&text) {
+        let line = line.trim();
+        let lower = key_side(line).to_ascii_lowercase();
         if lower.contains("include") {
             return Err(refuse("an include"));
         }
@@ -71,6 +75,48 @@ pub(super) fn read(file: &Path) -> Result<Plain, String> {
         }
     }
     Ok(plain)
+}
+
+/// The lines Git reads: a line ending in an odd number of backslashes continues on the next,
+/// joined with its backslash kept, so the value is never plain.
+fn logical_lines(text: &str) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for line in text.lines() {
+        let mut open = false;
+        if let Some(last) = lines.last_mut() {
+            last.push_str(line);
+            open = (line.len() - line.trim_end_matches('\\').len()) % 2 == 1;
+        }
+        if !open {
+            lines.push(String::new());
+        }
+    }
+    lines
+}
+
+/// The text before the first `=`, with the quoted subsection of a header line removed. A header
+/// whose quote or bracket does not close keeps all of its text.
+fn key_side(line: &str) -> String {
+    let mut key = String::new();
+    let (mut header, mut quoted, mut escaped) = (line.starts_with('['), false, false);
+    for letter in line.chars() {
+        if quoted {
+            match (escaped, letter) {
+                (false, '\\') => escaped = true,
+                (false, '"') => quoted = false,
+                _ => escaped = false,
+            }
+            continue;
+        }
+        match letter {
+            '"' if header => quoted = true,
+            ']' if header => header = false,
+            '=' if !header => break,
+            _ => {}
+        }
+        key.push(letter);
+    }
+    if header { line.to_owned() } else { key }
 }
 
 /// Record `line` when it is one of the plain lines; `false` when it is not.

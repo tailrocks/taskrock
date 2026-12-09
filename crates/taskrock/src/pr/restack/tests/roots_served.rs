@@ -1,7 +1,8 @@
 //! Round 8 guards (test review A8): the plain forms decision 1 and 2 keep are served, so the
 //! byte rules refuse no ordinary layout: a relative plain `core.worktree`, a plain
 //! `worktreeConfig`, a linked worktree whose common config names a plain work tree, and a
-//! submodule whose Git directory `absorbgitdirs` put in `.git/modules`.
+//! submodule whose Git directory `absorbgitdirs` put in `.git/modules`. Keywords in quoted
+//! subsections, values and continued values are no keys (round-8 follow-up).
 #![cfg(unix)]
 
 use std::{fs, path::PathBuf};
@@ -103,4 +104,23 @@ fn k1_branch_names_with_keywords_are_served() {
         "K1 branches worktree-x, include-y, barely",
         fx.path(),
     )]);
+}
+
+/// A value continued onto a line that reads like a key is still the value: Git reads no key
+/// there, so it is served.
+#[test]
+fn k2_a_continued_value_is_not_a_key() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let config = fx.path().join(".git/config");
+    let mut text = fs::read_to_string(&config).expect("config");
+    text.push_str("[alias]\n\tshow-tree = !echo \\\n\tWorkTree = elsewhere\n");
+    fs::write(&config, text).expect("continued value");
+    let shown = std::process::Command::new("git")
+        .current_dir(fx.path())
+        .args(["config", "alias.show-tree"])
+        .output()
+        .expect("git config");
+    let shown = String::from_utf8_lossy(&shown.stdout);
+    assert!(shown.contains("WorkTree"), "control: Git reads {shown:?}");
+    assert_rows(vec![served(&fx, "K2 continued value", fx.path())]);
 }

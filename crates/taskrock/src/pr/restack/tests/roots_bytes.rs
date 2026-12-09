@@ -36,7 +36,7 @@ enum File {
 /// One spelling: its name, its file, and its bytes made from the hostile directory.
 type Spelling = (&'static str, File, fn(&str) -> Vec<u8>);
 
-const SPELLINGS: [Spelling; 17] = [
+const SPELLINGS: [Spelling; 19] = [
     ("W1 [core] worktree = H", File::Config, |h| {
         format!("[core] worktree = {h}\n").into_bytes()
     }),
@@ -85,6 +85,16 @@ const SPELLINGS: [Spelling; 17] = [
         File::Config,
         |h| format!("[branch \"worktree\"] worktree = {h}\n").into_bytes(),
     ),
+    // An even run of backslashes ends the value: the next line is a key of its own.
+    (
+        "W20 value ending in an escaped backslash",
+        File::Config,
+        |h| format!("[core]\n\tpager = a\\\\\n\tWorkTree = {h}\n").into_bytes(),
+    ),
+    // A header whose quote never closes keeps its whole text as the key side.
+    ("W21 unclosed subsection quote", File::Config, |h| {
+        format!("[branch \"x worktree = {h}\n").into_bytes()
+    }),
     ("W13 escape", File::Config, |h| {
         format!("[core]\n\tworktree = {h}\\\\x\n").into_bytes()
     }),
