@@ -10,6 +10,9 @@
 //!   (`GIT_COMMITTER_*`, then `committer.*`, then `user.*`, then `EMAIL`, the last entry of a
 //!   key winning). A source this module does not know about makes them differ, and that is a
 //!   refusal that names both.
+//!
+//! `RealGit::identity` also refuses when the `IdentityConfig` query itself fails (exit status 1
+//! with no output means "no entry" and is an answer, `Query::none_is_an_answer`).
 
 use std::path::Path;
 
@@ -116,10 +119,10 @@ pub(super) fn check(
     ))
 }
 
-/// A name or email as Git prints it: without the leading and trailing characters it strips
-/// (blanks and `.,:;<>"\'`) and without `<`, `>` and newlines inside.
+/// A name or email as Git prints it: without the leading and trailing characters its `crud()`
+/// strips (blanks, controls and `,:;<>"\'`, not `.`), and without `<`, `>` and newlines inside.
 fn without_crud(text: &str) -> String {
-    let crud = |c: char| c <= ' ' || ".,:;<>\"\\'".contains(c);
+    let crud = |c: char| c <= ' ' || ",:;<>\"\\'".contains(c);
     text.trim_matches(crud)
         .chars()
         .filter(|c| !matches!(c, '\n' | '<' | '>'))

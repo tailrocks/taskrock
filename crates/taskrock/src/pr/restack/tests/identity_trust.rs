@@ -44,6 +44,10 @@ fn entries(rows: &[(&str, &str, &str)]) -> String {
     text
 }
 
+fn given(name: &str, email: &str) -> String {
+    entries(&[("/c", "user.name", name), ("/c", "user.email", email)])
+}
+
 fn ident(name: &str, email: &str) -> Ident {
     Ident::parse(&format!("{name} <{email}> 1700000000 +0000")).expect("ident")
 }
@@ -107,19 +111,14 @@ fn i10_the_reported_identity_must_equal_the_trusted_one() {
         ),
         (
             "blanks and punctuation Git strips",
-            check(
-                &ident("Bob", "b@x"),
-                &entries(&[("/c", "user.name", " ;Bob, "), ("/c", "user.email", "b@x")]),
-                &[],
-                outside,
-            ),
+            check(&ident("Bob", "b@x"), &given(" ;Bob, ", "b@x"), &[], outside),
             None,
         ),
         (
             "a trailing dot Git keeps",
             check(
                 &ident("Jo Jr.", "j@x"),
-                &entries(&[("/c", "user.name", "Jo Jr."), ("/c", "user.email", "j@x")]),
+                &given("Jo Jr.", "j@x"),
                 &[],
                 outside,
             ),

@@ -22,6 +22,13 @@ pub enum Query {
 }
 
 impl Query {
+    /// Whether exit status 1 with no output is an answer: `git config --get-regexp` exits 1 when
+    /// nothing matches, and every other failure of it is an error.
+    #[must_use]
+    pub fn none_is_an_answer(self) -> bool {
+        matches!(self, Self::IdentityConfig)
+    }
+
     /// The Git arguments of the query, after `--git-dir` and `--work-tree`.
     #[must_use]
     pub fn args(self) -> &'static [&'static str] {

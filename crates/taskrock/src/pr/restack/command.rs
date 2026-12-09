@@ -207,6 +207,9 @@ impl RealGit {
                     .flatten()
                     .ok_or("cannot read the committer identity: git var GIT_COMMITTER_IDENT gave no identity")?;
                 let config = asked(Query::IdentityConfig)?;
+                if !config.success {
+                    return Err("cannot read the committer identity: git config failed".to_owned());
+                }
                 let sealed = self.sealed()?;
                 identity::check(&ident, &config.text, sealed.env(), |file| {
                     sealed.may_set_identity(file)
@@ -261,8 +264,9 @@ impl Git for RealGit {
                 query.args().join(" ")
             )
         })?;
+        let none = query.none_is_an_answer() && result.status.code() == Some(1) && text.is_empty();
         Ok(Output {
-            success: result.status.success(),
+            success: result.status.success() || none,
             text,
         })
     }
