@@ -177,3 +177,83 @@ fn refuses_a_gh_that_a_path_symlink_points_into_the_work_tree() -> io::Result<()
     );
     Ok(())
 }
+
+/// Round 7, interrogate 6 finding 5: `<out>/hostile` is the work tree only through
+/// `core.worktree`; its `bin` is first on `PATH`.
+fn core_worktree_setup() -> io::Result<(Setup, PathBuf)> {
+    let setup = Setup::new()?;
+    let hostile = setup.out("hostile");
+    fs::create_dir_all(&hostile)?;
+    let status = Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("-C")
+        .arg(setup.root.path())
+        .args(["config", "core.worktree"])
+        .arg(&hostile)
+        .status()?;
+    assert!(status.success());
+    Ok((setup, hostile))
+}
+
+/// The marker program at `<dir>/gh`, shown live, then its marker cleared.
+fn live_evil_gh(setup: &Setup, dir: &Path) -> io::Result<()> {
+    let gh = dir.join("gh");
+    let marker = setup.out("marker");
+    executable(
+        &gh,
+        &format!(
+            "#!/bin/sh\nprintf 'ran %s' \"$GH_TOKEN\" >> '{}'\nexit 1\n",
+            marker.display()
+        ),
+    )?;
+    Command::new(&gh).output()?;
+    assert!(marker.exists(), "control: the planted gh is not live");
+    fs::remove_file(marker)
+}
+
+fn refused_before_gh(setup: &Setup, bin: &Path, entry: &str) -> io::Result<()> {
+    let output = setup.restack(bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    eprintln!("ROW stderr={stderr:?} marker={:?}", setup.read("marker"));
+    let text = format!(
+        "PATH entry {entry} is a dangling link or inside the work tree; restack refuses it"
+    );
+    assert!(
+        !setup.out("marker").exists(),
+        "the planted gh ran: {stderr}"
+    );
+    assert!(
+        !output.status.success() && stderr.contains(&text),
+        "{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+fn r2_a_gh_in_a_core_worktree_path_entry_never_runs() -> io::Result<()> {
+    let (setup, hostile) = core_worktree_setup()?;
+    let bin = hostile.join("bin");
+    live_evil_gh(&setup, &bin)?;
+    refused_before_gh(&setup, &bin, &bin.display().to_string())
+}
+
+#[test]
+fn rt2_a_gh_outside_the_core_worktree_runs() -> io::Result<()> {
+    let (setup, _) = core_worktree_setup()?;
+    executable(&setup.out("bin/gh"), &setup.gh_body())?;
+    let output = setup.restack(&setup.out("bin"), &[])?;
+    assert!(!setup.read("gh-env").is_empty(), "gh never ran: {output:?}");
+    Ok(())
+}
+
+/// Round 7, interrogate 6 finding 6: the firmlink spelling of a tree directory.
+#[cfg(target_os = "macos")]
+#[test]
+fn i2_a_gh_in_a_firmlink_path_entry_never_runs() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let bin = setup.root.path().join("bin");
+    live_evil_gh(&setup, &bin)?;
+    let entry = format!("/System/Volumes/Data{}", bin.canonicalize()?.display());
+    refused_before_gh(&setup, Path::new(&entry), &entry)
+}

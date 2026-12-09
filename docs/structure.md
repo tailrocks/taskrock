@@ -127,6 +127,14 @@ There are three kinds of tests.
   - `src/pr/restack/tests/forward_rules.rs`
   - `src/pr/restack/tests/layouts.rs`
   - `src/pr/restack/tests/roots.rs`
+  - `src/pr/restack/tests/http_remote.rs`
+  - `src/pr/restack/tests/ignored_settings.rs`
+  - `src/pr/restack/tests/ignored_twins.rs`
+  - `src/pr/restack/tests/token.rs`
+  - `src/pr/restack/tests/roots_order.rs`
+  - `src/pr/restack/tests/inode.rs`
+  - `src/pr/restack/tests/env_network.rs`
+  - `src/pr/restack/tests/onto_kind.rs`
   - `src/pr/restack/tests/command_grammar.rs`
   - `src/pr/restack/tests/forward_keys.rs`
   - `src/pr/restack/tests/resolver.rs`
