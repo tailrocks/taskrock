@@ -3,13 +3,14 @@
 //! say (`identity::check`). A name or email that is not UTF-8 is refused, not rewritten.
 #![cfg(unix)]
 
-use std::{ffi::OsString, fs, path::Path};
+use std::{ffi::OsString, fs, path::Path, process::Command};
 
 use super::super::identity::{Ident, check};
 use super::http_remote::{DERIVED, Mode, Run, Server};
 use super::identity_roots::refused_identity;
-use super::layouts::report;
+use super::layouts::{logging_git, path_of, report};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES};
+use super::real_git::git;
 use super::wrappers::assert_rows;
 
 /// I9: a name that is Latin-1, not UTF-8, in a file outside every root. Plain Git prints it as
@@ -105,10 +106,20 @@ fn i10_the_reported_identity_must_equal_the_trusted_one() {
             None,
         ),
         (
-            "blanks and dots Git strips",
+            "blanks and punctuation Git strips",
             check(
                 &ident("Bob", "b@x"),
-                &entries(&[("/c", "user.name", " Bob. "), ("/c", "user.email", "b@x")]),
+                &entries(&[("/c", "user.name", " ;Bob, "), ("/c", "user.email", "b@x")]),
+                &[],
+                outside,
+            ),
+            None,
+        ),
+        (
+            "a trailing dot Git keeps",
+            check(
+                &ident("Jo Jr.", "j@x"),
+                &entries(&[("/c", "user.name", "Jo Jr."), ("/c", "user.email", "j@x")]),
                 &[],
                 outside,
             ),
@@ -167,5 +178,100 @@ fn i11_an_entry_from_an_untrusted_file_is_refused() {
         (format!("I11 {name}"), outcome)
     })
     .collect();
+    assert_rows(rows);
+}
+
+/// I12: a `config` query that fails is a refusal that names the identity, not "no entries".
+/// Plain `git var` still answers here, so only the exit status shows the failure.
+#[test]
+fn i12_a_failing_identity_config_query_is_refused() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let body = "case \" $* \" in *\" config --show-origin \"*) exit 128;; esac";
+    let (bin, _log) = logging_git(&fx, "okbin", body);
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        ambient: vec![("PATH", path_of(&[&bin]))],
+        server: Some(&server),
+        ..Run::default()
+    }
+    .go(&fx);
+    report("I12 config exits 128", &result);
+    assert_rows(vec![(
+        "I12 config exits 128".to_owned(),
+        refused_identity(&fx, &server, &result, "identity"),
+    )]);
+}
+
+/// I13: no identity entry at all is not a failure (`git config --get-regexp` exits 1): an
+/// identity from `GIT_COMMITTER_*` alone is served.
+#[test]
+fn i13_an_identity_from_the_environment_alone_is_served() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    for key in ["user.name", "user.email"] {
+        assert!(git(&fx.path(), &["config", "--unset", key]), "unset {key}");
+    }
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        ambient: vec![
+            ("GIT_COMMITTER_NAME", "Env Person".to_owned()),
+            ("GIT_COMMITTER_EMAIL", "env@example.com".to_owned()),
+        ],
+        server: Some(&server),
+        ..Run::default()
+    }
+    .go(&fx);
+    report("I13 identity from the environment", &result);
+    assert_rows(vec![(
+        "I13 identity from the environment".to_owned(),
+        super::http_remote::served_by(&fx, &server, &result, "env@example.com"),
+    )]);
+}
+
+/// I14: `check` agrees with real `git var GIT_COMMITTER_IDENT` on which characters Git strips
+/// from the ends of a name and an email, for every ASCII character. Git prints what it keeps, and
+/// `check` must accept exactly that for the same `GIT_COMMITTER_*` values.
+#[test]
+fn i14_check_agrees_with_git_on_the_characters_it_strips() {
+    let home = crate::scratch::Scratch::new("identity-parity").expect("scratch");
+    let mut rows = Vec::new();
+    for code in 1_u8..=126 {
+        let c = char::from(code);
+        let (name, email) = (format!("{c}Jo Jr{c}"), format!("{c}j@x{c}"));
+        let out = Command::new("git")
+            .env_clear()
+            .env("PATH", super::operator_git::absolute_path())
+            .env("HOME", home.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_COMMITTER_NAME", &name)
+            .env("GIT_COMMITTER_EMAIL", &email)
+            .current_dir(home.path())
+            .args(["var", "GIT_COMMITTER_IDENT"])
+            .output()
+            .expect("git var");
+        let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+        let Some(shown) = out
+            .status
+            .success()
+            .then(|| Ident::parse(&printed))
+            .flatten()
+        else {
+            continue;
+        };
+        let env = [
+            ("GIT_COMMITTER_NAME", name.as_str()),
+            ("GIT_COMMITTER_EMAIL", email.as_str()),
+        ]
+        .map(|(n, v)| (OsString::from(n), OsString::from(v)));
+        rows.push((
+            format!("I14 {code:#04x} around the name and email, Git printed {printed:?}"),
+            check(&shown, "", &env, |_| true),
+        ));
+    }
+    assert!(
+        rows.len() > 80,
+        "git answered for only {} characters",
+        rows.len()
+    );
     assert_rows(rows);
 }
