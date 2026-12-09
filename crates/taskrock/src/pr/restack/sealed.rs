@@ -133,6 +133,7 @@ impl Sealed {
 
     fn with_roots(env: &[(OsString, OsString)], repo: Repo, roots: Roots) -> Result<Self, String> {
         let all = roots.all();
+        let own = roots.own();
         let mut sealed: Vec<(OsString, OsString)> = Vec::new();
         for (name, value) in env.iter().filter(|(name, _)| kind(name).is_some()) {
             match sealed.iter_mut().find(|(have, _)| have == name) {
@@ -148,10 +149,10 @@ impl Sealed {
                 value.clone_from(&joined);
             }
         }
-        check_values(&sealed, &all, Some("TMPDIR"))?;
+        check_values(&sealed, &all, &own, Some("TMPDIR"))?;
         let empty = empty_dir(&sealed, &all)?;
         let launcher = Launcher::new(&tmp_base(&sealed))?;
-        check_values(&sealed, &all, None)?;
+        check_values(&sealed, &all, &own, None)?;
         let git = find_in("git", &path, &all)?;
         let gh = match find_in("gh", &path, &all) {
             Ok(gh) => Some(gh),
@@ -285,12 +286,27 @@ impl Sealed {
     }
 }
 
-/// Check every kept value (or only `only`) against `roots`.
-fn check_values(env: &Env, roots: &[PathBuf], only: Option<&str>) -> Result<(), String> {
-    let context = Context { env, roots };
+/// Check every kept value (or only `only`) against `all`; the operator's own configuration
+/// (`HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`) only against `own`, so a dotfiles repository
+/// around the home directory is no reason to refuse.
+fn check_values(
+    env: &Env,
+    all: &[PathBuf],
+    own: &[PathBuf],
+    only: Option<&str>,
+) -> Result<(), String> {
     env.iter()
         .filter(|(name, _)| only.is_none_or(|only| name == only))
-        .try_for_each(|(name, value)| check_value(name, value, &context))
+        .try_for_each(|(name, value)| {
+            let personal = ["HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL"]
+                .iter()
+                .any(|personal| name == personal);
+            let context = Context {
+                env,
+                roots: if personal { own } else { all },
+            };
+            check_value(name, value, &context)
+        })
 }
 
 /// The sealed `TMPDIR`, or the system temporary directory.

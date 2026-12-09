@@ -206,18 +206,27 @@ impl RealGit {
                     .then(|| Ident::parse(&answer.text))
                     .flatten()
                     .ok_or("cannot read the committer identity: git var GIT_COMMITTER_IDENT gave no identity")?;
-                let config = asked(Query::IdentityConfig)?;
-                if !config.success {
+                let (found, config) = self.query_bytes(Query::IdentityConfig)?;
+                if !found {
                     return Err("cannot read the committer identity: git config failed".to_owned());
                 }
                 let sealed = self.sealed()?;
-                identity::check(&ident, &config.text, sealed.env(), |file| {
-                    sealed.may_set_identity(file)
-                })?;
+                identity::check(&config, |file| sealed.may_set_identity(file))?;
                 Ok(ident.settings().to_vec())
             })
             .as_deref()
             .map_err(Clone::clone)
+    }
+
+    /// What `query` printed, as bytes, and whether it answered (see [`Query::none_is_an_answer`]).
+    fn query_bytes(&self, query: Query) -> Result<(bool, Vec<u8>), String> {
+        let mut command = self.sealed()?.query_command()?;
+        command.args(query.args());
+        let result = command.output().map_err(|error| error.to_string())?;
+        let none = query.none_is_an_answer()
+            && result.status.code() == Some(1)
+            && result.stdout.is_empty();
+        Ok((result.status.success() || none, result.stdout))
     }
 
     fn query_text(&self, query: Query) -> Result<String, String> {
@@ -255,20 +264,14 @@ fn finish(command: Result<Command, String>) -> Result<Output, String> {
 
 impl Git for RealGit {
     fn query(&self, query: Query) -> Result<Output, String> {
-        let mut command = self.sealed()?.query_command()?;
-        command.args(query.args());
-        let result = command.output().map_err(|error| error.to_string())?;
-        let text = String::from_utf8(result.stdout).map_err(|_| {
+        let (success, bytes) = self.query_bytes(query)?;
+        let text = String::from_utf8(bytes).map_err(|_| {
             format!(
                 "git {} printed text that is not UTF-8",
                 query.args().join(" ")
             )
         })?;
-        let none = query.none_is_an_answer() && result.status.code() == Some(1) && text.is_empty();
-        Ok(Output {
-            success: result.status.success() || none,
-            text,
-        })
+        Ok(Output { success, text })
     }
 
     fn run(&self, place: Place<'_>, args: &[&str]) -> Result<Output, String> {

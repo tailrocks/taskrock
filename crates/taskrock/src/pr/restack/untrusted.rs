@@ -11,7 +11,9 @@
 //! in is a root: the work tree, the Git and common directories, the main work tree (the parent
 //! of a common directory named `.git`), every linked work tree, and every ancestor of the
 //! operator's directory that holds any `.git` entry. A broken `.git` in an ancestor is only a
-//! root.
+//! root. An ancestor that is some other repository is a root only for programs and values that
+//! are not the operator's own configuration (`Roots::own` leaves it out), unless the repository
+//! is a submodule of it.
 
 use std::{
     fs, io,
@@ -33,6 +35,9 @@ pub(super) struct Repo {
 pub(super) struct Roots {
     trees: Vec<PathBuf>,
     git_dirs: Vec<PathBuf>,
+    /// The roots added only because an ancestor of the operator's directory holds a `.git`
+    /// entry of some other repository: not the pull request's own.
+    around: Vec<PathBuf>,
 }
 
 impl Roots {
@@ -51,19 +56,32 @@ impl Roots {
         roots.add_common(&repo.common)?;
         for start in [cwd.to_path_buf(), physical] {
             for dir in start.ancestors().filter(|dir| holds_dot_git(dir)) {
-                roots.enclosing(dir)?;
+                roots.enclosing(dir, &repo)?;
             }
         }
         Ok((repo, roots))
     }
 
     /// `dir`, which holds a `.git` entry: a work tree, and what the entry leads to when it can
-    /// be followed. A broken entry adds nothing more.
-    fn enclosing(&mut self, dir: &Path) -> Result<(), String> {
+    /// be followed. A broken entry adds nothing more. What this adds is the pull request's own
+    /// only when `dir` is the superproject `repo` is a submodule of; otherwise it is
+    /// [`Roots::around`].
+    fn enclosing(&mut self, dir: &Path, repo: &Repo) -> Result<(), String> {
+        let before = self.all();
         self.add_tree(dir);
+        let mut superproject = false;
         if let Ok(Some(found)) = repository_at(dir) {
+            superproject = canonical(&repo.common).starts_with(canonical(&found.git_dir));
             self.add_git_dir(&found.git_dir);
             self.add_common(&found.common)?;
+        }
+        if !superproject {
+            let added: Vec<PathBuf> = self
+                .all()
+                .into_iter()
+                .filter(|root| !before.contains(root))
+                .collect();
+            self.around.extend(added);
         }
         Ok(())
     }
@@ -121,20 +139,41 @@ impl Roots {
         self.trees.iter().chain(&self.git_dirs).cloned().collect()
     }
 
+    /// The roots a pull request can write to: every root except those of an unrelated
+    /// repository around the operator's directory (a dotfiles repository holding the home
+    /// directory, say). A superproject of a submodule stays in.
+    pub(super) fn own(&self) -> Vec<PathBuf> {
+        self.all()
+            .into_iter()
+            .filter(|root| !self.around.contains(root))
+            .collect()
+    }
+
     /// Whether the config file `file` may set the committer identity: it is outside every work
-    /// tree, or it is below `<work tree>/.git`, which a pull request cannot track. The path is
-    /// taken as Git printed it, and a `..` in it is never trusted.
+    /// tree of the pull request's repository, or it is below `.git` of the deepest such tree
+    /// that holds it, which that pull request cannot track. A tree below another tree's `.git`
+    /// is the deepest one, so the outer `.git` exemption never covers it. The path is taken as
+    /// Git printed it, and a `..` in it is never trusted.
     pub(super) fn may_set_identity(&self, file: &Path) -> bool {
-        if !inside_any(file, &self.trees) {
+        let own: Vec<&PathBuf> = self
+            .trees
+            .iter()
+            .filter(|tree| !self.around.contains(tree))
+            .filter(|tree| inside_any(file, std::slice::from_ref(*tree)))
+            .collect();
+        let depth = |tree: &Path| canonical(tree).components().count();
+        let Some(deepest) = own.iter().map(|tree| depth(tree)).max() else {
             return true;
-        }
-        self.trees.iter().any(|tree| {
-            file.strip_prefix(tree).is_ok_and(|rest| {
-                let mut parts = rest.components();
-                parts.next().is_some_and(|part| part.as_os_str() == ".git")
-                    && parts.all(|part| matches!(part, Component::Normal(_)))
+        };
+        own.iter()
+            .filter(|tree| depth(tree) == deepest)
+            .any(|tree| {
+                file.strip_prefix(tree).is_ok_and(|rest| {
+                    let mut parts = rest.components();
+                    parts.next().is_some_and(|part| part.as_os_str() == ".git")
+                        && parts.all(|part| matches!(part, Component::Normal(_)))
+                })
             })
-        })
     }
 }
 

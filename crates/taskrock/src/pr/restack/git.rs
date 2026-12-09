@@ -17,7 +17,7 @@ pub enum Query {
     /// The committer identity Git itself would use (`git var GIT_COMMITTER_IDENT`).
     Identity,
     /// Every identity key and include directive Git read, with the file that holds it
-    /// (`identity::check` judges them).
+    /// (`identity::check` judges where they come from).
     IdentityConfig,
 }
 

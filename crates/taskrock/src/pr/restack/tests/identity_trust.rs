@@ -1,9 +1,9 @@
-//! Round 13: the identity restack pushes as is one the operator's own configuration gives.
-//! `git var GIT_COMMITTER_IDENT` is the answer, and it is checked against what trusted files
-//! say (`identity::check`). A name or email that is not UTF-8 is refused, not rewritten.
+//! Round 13 and 15: the identity restack pushes as is the one `git var GIT_COMMITTER_IDENT`
+//! prints, and the proof is where each entry that could change it comes from
+//! (`identity::check`, origin only). A name or email that is not UTF-8 is refused, not rewritten.
 #![cfg(unix)]
 
-use std::{ffi::OsString, fs, path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 use super::super::identity::{Ident, check};
 use super::http_remote::{DERIVED, Mode, Run, Server};
@@ -35,114 +35,52 @@ fn i9_a_non_utf8_identity_is_refused() {
 }
 
 /// `config --show-origin -z` records: each is `file:<path>\0<key>\n<value>\0`.
-fn entries(rows: &[(&str, &str, &str)]) -> String {
+fn entries(rows: &[(&str, &str, &str)]) -> Vec<u8> {
     use std::fmt::Write as _;
     let mut text = String::new();
     for (file, key, value) in rows {
         write!(text, "file:{file}\0{key}\n{value}\0").expect("string");
     }
-    text
-}
-
-fn given(name: &str, email: &str) -> String {
-    entries(&[("/c", "user.name", name), ("/c", "user.email", email)])
-}
-
-fn ident(name: &str, email: &str) -> Ident {
-    Ident::parse(&format!("{name} <{email}> 1700000000 +0000")).expect("ident")
-}
-
-fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
-    pairs
-        .iter()
-        .map(|(n, v)| ((*n).into(), (*v).into()))
-        .collect()
+    text.into_bytes()
 }
 
 fn outside(file: &Path) -> bool {
     !file.starts_with("/tree")
 }
 
-/// I10: the identity Git reports must equal what the entries and the operator environment
-/// give, with Git's precedence, and a mismatch names both.
+/// I10: the origin is the only authority. Whatever a trusted file holds is let through, however
+/// odd (empty, dotted, padded, from any key): Git's own rules decide what it means.
 #[test]
-fn i10_the_reported_identity_must_equal_the_trusted_one() {
-    let cfg = entries(&[
-        ("/c", "user.name", "U"),
-        ("/c", "user.email", "u@x"),
-        ("/c", "committer.email", "c@x"),
-        ("/g", "user.name", "Last"),
-    ]);
-    let rows: Vec<(&str, Result<(), String>, Option<&str>)> = vec![
+fn i10_a_trusted_origin_is_enough() {
+    let rows = [
         (
-            "committer.email beats user.email, last user.name wins",
-            check(&ident("Last", "c@x"), &cfg, &[], outside),
-            None,
+            "empty committer values",
+            entries(&[("/c", "committer.email", ""), ("/c", "committer.name", "")]),
         ),
         (
-            "user.email used in place of committer.email",
-            check(&ident("Last", "u@x"), &cfg, &[], outside),
-            Some("c@x"),
+            "padding and punctuation",
+            entries(&[
+                ("/c", "user.name", " ;Bob, "),
+                ("/c", "user.email", "<b@x>"),
+            ]),
         ),
         (
-            "an unknown name source",
-            check(&ident("Other", "c@x"), &cfg, &[], outside),
-            Some("Last"),
+            "dots",
+            entries(&[("/c", "user.name", ".Jo Jr."), ("/c", "user.email", "j@x.")]),
+        ),
+        ("nothing at all", Vec::new()),
+        (
+            "a non-UTF-8 value",
+            b"file:/c\0user.name\nZo\xeb\0".to_vec(),
         ),
         (
-            "GIT_COMMITTER_EMAIL beats the files",
-            check(
-                &ident("Last", "e@x"),
-                &cfg,
-                &env(&[("GIT_COMMITTER_EMAIL", "e@x")]),
-                outside,
-            ),
-            None,
+            "a non-UTF-8 path outside the tree",
+            b"file:/out/caf\xe9.cfg\0include.path\n/x\0".to_vec(),
         ),
-        (
-            "EMAIL is the last resort",
-            check(
-                &ident("N", "m@x"),
-                &entries(&[("/c", "user.name", "N")]),
-                &env(&[("EMAIL", "m@x")]),
-                outside,
-            ),
-            None,
-        ),
-        (
-            "blanks and punctuation Git strips",
-            check(&ident("Bob", "b@x"), &given(" ;Bob, ", "b@x"), &[], outside),
-            None,
-        ),
-        (
-            "a trailing dot Git keeps",
-            check(
-                &ident("Jo Jr.", "j@x"),
-                &given("Jo Jr.", "j@x"),
-                &[],
-                outside,
-            ),
-            None,
-        ),
-        (
-            "nothing given leaves the defaults to Git",
-            check(&ident("Anyone", "a@x"), "", &[], outside),
-            None,
-        ),
-    ];
-    let rows = rows
-        .into_iter()
-        .map(|(name, got, names)| {
-            let outcome = match (got, names) {
-                (Ok(()), None) => Ok(()),
-                (Err(text), Some(part)) if text.contains(part) && text.contains("identity") => {
-                    Ok(())
-                }
-                (other, _) => Err(format!("got {other:?}")),
-            };
-            (format!("I10 {name}"), outcome)
-        })
-        .collect();
+    ]
+    .into_iter()
+    .map(|(name, cfg)| (format!("I10 {name}"), check(&cfg, outside)))
+    .collect();
     assert_rows(rows);
 }
 
@@ -150,7 +88,6 @@ fn i10_the_reported_identity_must_equal_the_trusted_one() {
 /// whatever it says, so an include chain cannot launder an identity.
 #[test]
 fn i11_an_entry_from_an_untrusted_file_is_refused() {
-    let ok = ident("N", "n@x");
     let rows = [
         (
             "an include directive held by a tree file",
@@ -164,13 +101,18 @@ fn i11_an_entry_from_an_untrusted_file_is_refused() {
         ),
         (
             "an entry that comes from the command line",
-            "command line:\0user.name\nN\0".to_owned(),
+            b"command line:\0user.name\nN\0".to_vec(),
             "command line:",
+        ),
+        (
+            "a non-UTF-8 path inside the tree",
+            b"file:/tree/caf\xe9.cfg\0include.path\n/x\0".to_vec(),
+            "caf",
         ),
     ]
     .into_iter()
     .map(|(name, cfg, named)| {
-        let outcome = match check(&ok, &cfg, &[], outside) {
+        let outcome = match check(&cfg, outside) {
             Err(text) if text.contains(named) && text.contains("identity") => Ok(()),
             other => Err(format!("got {other:?}")),
         };
@@ -226,50 +168,50 @@ fn i13_an_identity_from_the_environment_alone_is_served() {
     )]);
 }
 
-/// I14: `check` agrees with real `git var GIT_COMMITTER_IDENT` on which characters Git strips
-/// from the ends of a name and an email, for every ASCII character. Git prints what it keeps, and
-/// `check` must accept exactly that for the same `GIT_COMMITTER_*` values.
+/// I14: every identity `git var GIT_COMMITTER_IDENT` prints is one restack serves: for 600
+/// names and emails, with every ASCII character at the ends and inside, whatever Git release is
+/// installed (2.41 strips dots, later releases keep them), [`Ident::parse`] takes what Git
+/// printed.
 #[test]
-fn i14_check_agrees_with_git_on_the_characters_it_strips() {
+fn i14_every_identity_git_prints_is_parsed() {
     let home = crate::scratch::Scratch::new("identity-parity").expect("scratch");
     let mut rows = Vec::new();
     for code in 1_u8..=126 {
         let c = char::from(code);
-        let (name, email) = (format!("{c}Jo Jr{c}"), format!("{c}j@x{c}"));
-        let out = Command::new("git")
-            .env_clear()
-            .env("PATH", super::operator_git::absolute_path())
-            .env("HOME", home.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_COMMITTER_NAME", &name)
-            .env("GIT_COMMITTER_EMAIL", &email)
-            .current_dir(home.path())
-            .args(["var", "GIT_COMMITTER_IDENT"])
-            .output()
-            .expect("git var");
-        let printed = String::from_utf8_lossy(&out.stdout).into_owned();
-        let Some(shown) = out
-            .status
-            .success()
-            .then(|| Ident::parse(&printed))
-            .flatten()
-        else {
-            continue;
-        };
-        let env = [
-            ("GIT_COMMITTER_NAME", name.as_str()),
-            ("GIT_COMMITTER_EMAIL", email.as_str()),
-        ]
-        .map(|(n, v)| (OsString::from(n), OsString::from(v)));
-        rows.push((
-            format!("I14 {code:#04x} around the name and email, Git printed {printed:?}"),
-            check(&shown, "", &env, |_| true),
-        ));
+        let shapes = [
+            (format!("{c}Jo Jr{c}"), format!("{c}j@x{c}")),
+            (format!("Jo{c}Jr"), format!("j{c}j@x.org")),
+            (format!("{c}"), format!("n@x{c}")),
+            (format!("J {c}"), format!("{c}n@x")),
+            (format!("Jo Jr.{c}"), format!("j@x.org{c}")),
+        ];
+        for (name, email) in shapes {
+            let out = Command::new("git")
+                .env_clear()
+                .env("PATH", super::operator_git::absolute_path())
+                .env("HOME", home.path())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_COMMITTER_NAME", &name)
+                .env("GIT_COMMITTER_EMAIL", &email)
+                .current_dir(home.path())
+                .args(["var", "GIT_COMMITTER_IDENT"])
+                .output()
+                .expect("git var");
+            if !out.status.success() {
+                continue;
+            }
+            let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+            let row = format!("I14 {code:#04x} {name:?} <{email:?}> printed {printed:?}");
+            let outcome = Ident::parse(&printed)
+                .map(|_| ())
+                .ok_or("not parsed".to_owned());
+            rows.push((row, outcome));
+        }
     }
     assert!(
-        rows.len() > 80,
-        "git answered for only {} characters",
+        rows.len() > 300,
+        "git answered for only {} names",
         rows.len()
     );
     assert_rows(rows);
