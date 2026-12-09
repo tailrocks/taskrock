@@ -9,7 +9,7 @@ use super::support::{Script, gh, is_command, link, ok, root};
 
 fn bare(replies: Vec<(&str, super::Output)>) -> Script {
     let mut all = vec![
-        ("config --show-origin --null --list", ok("")),
+        ("config --local --show-origin --null --list", ok("")),
         ("status --porcelain", ok("")),
         ("branch --show-current", ok("feat/child")),
         ("rev-parse HEAD", ok("oldhead")),

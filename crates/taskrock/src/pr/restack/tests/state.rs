@@ -138,7 +138,7 @@ fn merged_pull_request_refuses_before_git() {
 fn dirty_tree_refuses_before_git_mutation() {
     let git = Script {
         replies: RefCell::new(vec![
-            ("config --show-origin --null --list".into(), ok("")),
+            ("config --local --show-origin --null --list".into(), ok("")),
             ("status --porcelain".into(), ok(" M file")),
         ]),
         calls: RefCell::new(Vec::new()),

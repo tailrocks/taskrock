@@ -1,17 +1,20 @@
 //! The one place that starts Git processes for a restack.
 //!
-//! Three kinds of command, each built here and nowhere else:
+//! Every command runs `git` by the absolute path the validated `PATH` names, from an empty
+//! scratch directory, with the repository named by `-C` or `--git-dir`. Three kinds:
 //! - content commands read or rewrite the pull request's tree. They see no operator config,
-//!   no program-bearing environment and never sign, so a file the pull request tracks cannot
-//!   be named as a program they run;
+//!   no program-bearing or config-injecting environment variables and never sign, so a file
+//!   the pull request tracks cannot be named as a program they run;
 //! - network commands (`fetch`, `push`) keep the operator's environment and config, which hold
-//!   the operator's credentials, but run with no work tree from an empty directory;
+//!   the operator's credentials, run with no work tree, and are refused when the operator
+//!   points them at a program or config file inside the work tree;
 //! - operator commands only read settings, such as the committer identity.
 
 use std::{
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
 };
 
 use crate::scratch::Scratch;
@@ -19,6 +22,7 @@ use crate::scratch::Scratch;
 use super::{
     Git, Output,
     config_guard::{names_a_program, parse_listing},
+    program_path::{self, Env, canonical, is_inside, points_into},
 };
 
 /// Variables that name a program or inject config. Content commands never see them.
@@ -39,6 +43,15 @@ const SCRUBBED: [&str; 14] = [
     "GIT_CONFIG_NOSYSTEM",
 ];
 
+/// Variables that move Git to other files or helpers. No command ever sees them.
+const REDIRECTING: [&str; 5] = [
+    "GIT_CONFIG",
+    "GIT_EXEC_PATH",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+];
+
 /// Variables that carry a program in the operator environment, checked for network commands.
 const PROGRAM_VARIABLES: [&str; 5] = [
     "GIT_SSH_COMMAND",
@@ -52,8 +65,11 @@ const PROGRAM_VARIABLES: [&str; 5] = [
 #[derive(Debug)]
 pub struct RealGit {
     env: Vec<(OsString, OsString)>,
-    /// The work tree the process runs in: the nearest ancestor of its cwd that holds `.git`.
+    /// The canonical work tree the process runs in: the nearest ancestor of its cwd that holds
+    /// `.git`.
     root: Option<PathBuf>,
+    program: OnceLock<Result<PathBuf, String>>,
+    empty: OnceLock<Result<Scratch, String>>,
 }
 
 impl RealGit {
@@ -69,7 +85,13 @@ impl RealGit {
     /// An explicit, complete operator environment and the work tree it runs in.
     #[must_use]
     pub fn with_env(env: Vec<(OsString, OsString)>, root: Option<PathBuf>) -> Self {
-        Self { env, root }
+        let root = root.map(|root| canonical(&root));
+        Self {
+            env,
+            root,
+            program: OnceLock::new(),
+            empty: OnceLock::new(),
+        }
     }
 
     /// The work tree this spawner guards, when it was found.
@@ -78,34 +100,70 @@ impl RealGit {
         self.root.as_deref()
     }
 
-    fn operator(&self, args: &[OsString]) -> Command {
-        let mut command = Command::new("git");
+    /// `git` from a validated `PATH`, started from the empty directory, with `keep` deciding
+    /// which operator variables the command sees.
+    fn command(&self, keep: impl Fn(&OsStr) -> bool) -> Result<Command, String> {
+        let program = self
+            .program
+            .get_or_init(|| {
+                program_path::refuse_path(&self.env, self.root.as_deref())?;
+                program_path::resolve_git(&self.env)
+            })
+            .clone()?;
+        let empty = self
+            .empty
+            .get_or_init(|| Scratch::new("restack-spawn").map_err(|error| error.to_string()))
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let mut command = Command::new(program);
         command
             .env_clear()
-            .envs(self.env.iter().cloned())
-            .args(args);
-        command
+            .envs(
+                self.env
+                    .iter()
+                    .filter(|(name, _)| !redirecting(name) && keep(name))
+                    .cloned(),
+            )
+            .current_dir(empty.path());
+        Ok(command)
     }
 
-    fn content(&self, args: &[OsString]) -> Command {
-        let mut command = Command::new("git");
-        command
-            .env_clear()
-            .envs(self.env.iter().filter(|(name, _)| !scrubbed(name)).cloned());
+    fn operator(&self, args: &[OsString]) -> Result<Command, String> {
+        let mut command = self.command(|_| true)?;
+        command.args(args);
+        Ok(command)
+    }
+
+    fn content(&self, args: &[OsString]) -> Result<Command, String> {
+        let mut command = self.command(|name| !scrubbed(name))?;
         command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["-c", "commit.gpgSign=false"])
-            .args(args);
-        command
+            .args(["-c", "commit.gpgSign=false"]);
+        if let Some(root) = &self.root {
+            command.arg("-C").arg(root);
+        }
+        command.args(args);
+        Ok(command)
     }
 
     fn variable(&self, name: &str) -> Option<&OsStr> {
-        self.env
-            .iter()
-            .find(|(have, _)| have == name)
-            .map(|(_, value)| value.as_os_str())
+        program_path::lookup(&self.env, name)
     }
+}
+
+/// The canonical nearest ancestor of `start` that holds `.git` (a file or a directory).
+/// Runs no program.
+fn work_tree_of(start: &Path) -> Option<PathBuf> {
+    let start = start.canonicalize().ok()?;
+    start
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .map(Path::to_path_buf)
+}
+
+fn redirecting(name: &OsStr) -> bool {
+    REDIRECTING.contains(&name.to_string_lossy().as_ref())
 }
 
 fn scrubbed(name: &OsStr) -> bool {
@@ -115,36 +173,52 @@ fn scrubbed(name: &OsStr) -> bool {
         || name.starts_with("GIT_CONFIG_VALUE_")
 }
 
-fn finish(mut command: Command) -> Result<Output, String> {
-    let result = command.output().map_err(|error| error.to_string())?;
+fn finish(command: Result<Command, String>) -> Result<Output, String> {
+    let result = command?.output().map_err(|error| error.to_string())?;
     Ok(Output {
         success: result.status.success(),
         text: String::from_utf8_lossy(&result.stdout).into_owned(),
     })
 }
 
-/// The canonical nearest ancestor of `start` that holds `.git` (a file or a directory). Runs no program.
-fn work_tree_of(start: &Path) -> Option<PathBuf> {
-    let start = start.canonicalize().ok()?;
-    start
-        .ancestors()
-        .find(|dir| dir.join(".git").exists())
-        .map(Path::to_path_buf)
+/// The file a config origin (`file:<path>`) names. A relative path is relative to `root`.
+fn origin_file(origin: &str, root: &Path) -> Option<PathBuf> {
+    let path = Path::new(origin.strip_prefix("file:")?);
+    Some(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    })
 }
 
-/// Whether `value`, split into words, names a file at or below `root`.
-fn points_into(value: &str, root: &Path) -> bool {
-    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    value
-        .split(|c: char| c.is_whitespace() || "'\"`;&|()<>{}=$,".contains(c))
-        .filter(|word| word.starts_with('/'))
-        .any(|word| {
-            let word = Path::new(word);
-            let resolved = word.canonicalize().unwrap_or_else(|_| word.to_path_buf());
-            word.starts_with(root)
-                || resolved.starts_with(&canonical)
-                || word.starts_with(&canonical)
-        })
+/// Why `setting` makes a network command run something inside `root`, if it does.
+fn tree_program(setting: &super::config_guard::Setting, root: &Path, env: &Env) -> Option<String> {
+    let git_dir = canonical(root).join(".git");
+    let origin = origin_file(&setting.origin, root);
+    if let Some(file) = &origin
+        && is_inside(file, root)
+        && !canonical(file).starts_with(&git_dir)
+    {
+        return Some(format!("it is read from {}", file.display()));
+    }
+    let key = setting.key.as_str();
+    if key == "include.path"
+        || (key.starts_with("includeif.") && key.rsplit('.').next() == Some("path"))
+    {
+        let target = origin.as_deref().and_then(Path::parent).map_or_else(
+            || PathBuf::from(&setting.value),
+            |dir| dir.join(&setting.value),
+        );
+        if points_into(&setting.value, root, env) || is_inside(&target, root) {
+            return Some(format!("it includes {}", setting.value));
+        }
+    } else if names_a_program(key)
+        && !matches!(key, "core.hookspath" | "core.fsmonitor")
+        && points_into(&setting.value, root, env)
+    {
+        return Some(format!("it runs {}", setting.value));
+    }
+    None
 }
 
 impl Git for RealGit {
@@ -158,34 +232,33 @@ impl Git for RealGit {
     }
 
     fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
-        self.content(args)
+        let result = self
+            .content(args)?
             .output()
-            .map(|result| (result.status.success(), result.stdout))
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        Ok((result.status.success(), result.stdout))
     }
 
     fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
         finish(self.operator(args))
     }
 
-    /// Run from a fresh empty directory with no work tree, so a relative program in the
+    /// Run with no work tree, from the empty directory, so a relative program in the
     /// operator's config resolves to nothing instead of to a file of the pull request.
     fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
-        let empty = Scratch::new("restack-network").map_err(|error| error.to_string())?;
-        let mut command = self.operator(&[]);
+        let mut command = self.operator(&[])?;
         command
-            .current_dir(empty.path())
             .arg(format!("--git-dir={}", git_dir.display()))
             .args(args);
-        finish(command)
+        finish(Ok(command))
     }
 
-    /// Refuse when an operator program variable, or a program in the operator's config,
-    /// points into the work tree `root`.
+    /// Refuse when the operator's environment or config makes a network command run a program,
+    /// or read a config file, inside the work tree `root`.
     fn check_network(&self, root: &Path) -> Result<(), String> {
         for name in PROGRAM_VARIABLES {
             if let Some(value) = self.variable(name)
-                && points_into(&value.to_string_lossy(), root)
+                && points_into(&value.to_string_lossy(), root, &self.env)
             {
                 return Err(format!(
                     "{name} runs a program inside the work tree {}",
@@ -204,22 +277,16 @@ impl Git for RealGit {
         if !listing.success {
             return Err("cannot read the operator config".to_owned());
         }
-        let program_at = parse_listing(listing.text.as_bytes())
-            .into_iter()
-            .find(|setting| {
-                names_a_program(&setting.key)
-                    && !setting.key.starts_with("include")
-                    && !matches!(setting.key.as_str(), "core.hookspath" | "core.fsmonitor")
-                    && points_into(&setting.value, root)
-            });
-        match program_at {
-            Some(setting) => Err(format!(
-                "{} ({}) runs a program inside the work tree {}",
-                setting.key,
-                setting.origin,
-                root.display()
-            )),
-            None => Ok(()),
+        for setting in parse_listing(listing.text.as_bytes()) {
+            if let Some(why) = tree_program(&setting, root, &self.env) {
+                return Err(format!(
+                    "{} ({}) is refused: {why}, inside the work tree {}",
+                    setting.key,
+                    setting.origin,
+                    root.display()
+                ));
+            }
         }
+        Ok(())
     }
 }

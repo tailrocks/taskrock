@@ -12,6 +12,7 @@ mod command;
 mod config_guard;
 mod git;
 mod paths;
+mod program_path;
 mod rebase;
 mod submodule_ranges;
 mod symlink_ranges;

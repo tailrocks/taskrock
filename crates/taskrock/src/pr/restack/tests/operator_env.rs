@@ -290,3 +290,47 @@ fn scrubbed_variables_do_not_redirect_git() {
         failing.join("\n")
     );
 }
+
+// The origin rule: a setting read from a file inside the work tree is refused whatever its
+// value says. This program value never spells a path inside the tree: it joins two halves.
+
+fn split_config(fx: &Fixture) -> std::path::PathBuf {
+    let file = fx.path().join("split.gitconfig");
+    fs::write(&file, split_program(fx)).expect("config in the tree");
+    let exclude = fx.path().join(".git/info/exclude");
+    fs::write(exclude, "split.gitconfig\n").expect("exclude");
+    file
+}
+
+fn split_program(fx: &Fixture) -> String {
+    let root = fx
+        .path()
+        .canonicalize()
+        .expect("canonical root")
+        .display()
+        .to_string();
+    let (head, tail) = root.split_at(root.len() / 2);
+    format!("[core]\n\tsshCommand = sh -c 'a={head}; b={tail}; exec \"$a$b/prog\"'\n")
+}
+
+#[test]
+fn network_operations_refuse_any_setting_read_from_a_tracked_global_file() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+    let file = split_config(&fx);
+    let result = fx.run(&[("GIT_CONFIG_GLOBAL", file.display().to_string())], false);
+    fx.assert_refused_unrun(&result, "split.gitconfig");
+}
+
+#[test]
+fn network_operations_refuse_any_setting_from_a_tracked_file_included_by_a_relative_path() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+    split_config(&fx);
+    let relative = format!(
+        "{}{}/split.gitconfig",
+        "../".repeat(24),
+        fx.path().display().to_string().trim_start_matches('/')
+    );
+    let global = fx.global(&format!("[include]\n\tpath = {relative}\n"));
+    let result = fx.run(&[global], false);
+    fx.assert_refused_unrun(&result, "split.gitconfig");
+}

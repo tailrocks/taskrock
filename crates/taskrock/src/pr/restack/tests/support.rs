@@ -60,7 +60,7 @@ impl Script {
                 ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
                 ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
                 (
-                    "config --show-origin --null --list".into(),
+                    "config --local --show-origin --null --list".into(),
                     ok(""),
                 ),
                 ("rev-list --merges".into(), ok("")),
