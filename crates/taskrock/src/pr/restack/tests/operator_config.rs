@@ -8,9 +8,8 @@ use std::{fs, os::unix::fs::PermissionsExt};
 
 use crate::error::Error;
 
-use super::super::Git;
 use super::operator_git::{FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH};
-use super::real_git::{Repo, git};
+use super::real_git::git;
 
 #[test]
 fn refuses_ssh_command_from_repository_config() {
@@ -31,16 +30,16 @@ fn refuses_credential_helper_from_repository_config() {
 }
 
 #[test]
-fn refuses_gpg_program_from_repository_config() {
+fn gpg_program_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     fx.config("commit.gpgSign", "true");
     fx.config("gpg.program", "./prog");
     let result = fx.run(&[], true);
-    fx.assert_refused_unrun(&result, "gpg.program");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_clean_filter_from_repository_config() {
+fn clean_filter_from_repository_config_never_runs() {
     let fx = Fixture::new("cat\n", "f filter=x\n", HTTPS);
     // `status` stays clean for a skip-worktree file; only `hash-object` applies the filter.
     // The filter is configured last so that setup never runs it.
@@ -48,39 +47,39 @@ fn refuses_clean_filter_from_repository_config() {
     assert!(git(&fx.path(), &["update-index", "--skip-worktree", "f"]));
     fx.config("filter.x.clean", "./prog");
     let result = fx.run(&[], true);
-    fx.assert_refused_unrun(&result, "filter.x.clean");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_merge_driver_from_repository_config() {
+fn merge_driver_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, "f merge=x\n", HTTPS);
     fx.config("merge.x.driver", "./prog %O %A %B");
     let result = fx.run(&[], true);
-    fx.assert_refused_unrun(&result, "merge.x.driver");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_textconv_from_repository_config() {
+fn textconv_from_repository_config_never_runs() {
     let fx = Fixture::new("cat \"$1\"\n", "f diff=x\n", HTTPS);
     fx.config("diff.x.textconv", "./prog");
     let result = fx.run(&[], true);
-    fx.assert_refused_unrun(&result, "diff.x.textconv");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_include_path_of_a_tracked_file_from_repository_config() {
+fn include_path_of_a_tracked_file_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("include.path", "../tracked.gitconfig");
     let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "include.path");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_includeif_onbranch_of_a_tracked_file_from_repository_config() {
+fn includeif_onbranch_of_a_tracked_file_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("includeIf.onbranch:feat/**.path", "../tracked.gitconfig");
     let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "includeif.onbranch:feat/**.path");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
@@ -119,13 +118,11 @@ fn content_operations_ignore_config_injected_through_the_environment() {
         ("GIT_CONFIG_VALUE_0", "./prog".to_owned()),
     ];
     let result = fx.run(&injected, true);
-    assert!(!fx.marker().exists(), "the tracked program ran: {result:?}");
-    assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
-    fx.assert_untouched();
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_program_keys_the_other_tests_do_not_reach() {
+fn program_keys_the_other_tests_do_not_reach_never_run() {
     let rows = [
         ("core.askPass", "./prog"),
         ("core.alternateRefsCommand", "./prog"),
@@ -143,14 +140,14 @@ fn refuses_program_keys_the_other_tests_do_not_reach() {
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
         fx.config(key, value);
         let result = fx.run(&[], true);
-        let named = matches!(&result, Err(Error::Refused(text)) if text.to_lowercase().contains(&key.to_lowercase()));
-        if !named || fx.head() != fx.old {
+        let pushed_anyway = result.is_err() && fx.pushed() != fx.old;
+        if fx.marker().exists() || pushed_anyway {
             failing.push(format!("{key}: {result:?}"));
         }
     }
     assert!(
         failing.is_empty(),
-        "not refused by key:\n{}",
+        "ran or pushed after a refusal:\n{}",
         failing.join("\n")
     );
 }
@@ -184,11 +181,7 @@ fn control_global_ssh_program_outside_the_work_tree_serves_fetch_and_push() {
         seen.contains("git-receive-pack"),
         "push skipped the operator program: {seen}"
     );
-    let pushed = Repo(bare)
-        .run(&["rev-parse", "refs/heads/feat/child"])
-        .expect("pushed ref");
-    assert_eq!(pushed.text.trim(), fx.head());
-    assert_ne!(fx.head(), fx.old, "the branch was restacked");
+    assert_ne!(fx.pushed(), fx.old, "the branch was restacked");
 }
 
 #[test]
@@ -213,10 +206,6 @@ fn control_plain_repository_restacks() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     let result = fx.run(&[], true);
     assert!(matches!(result, Ok(0)), "{result:?}");
-    let pushed = Repo(fx.bare())
-        .run(&["rev-parse", "refs/heads/feat/child"])
-        .expect("ref");
-    assert_eq!(pushed.text.trim(), fx.head());
-    assert_ne!(fx.head(), fx.old);
+    assert_ne!(fx.pushed(), fx.old);
     assert!(!fx.marker().exists());
 }

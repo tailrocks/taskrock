@@ -147,6 +147,11 @@ impl Fixture {
         self.launch(ambient, bare, None, self.path())
     }
 
+    /// Like `run`, served by the operator's own ssh settings, with `parent` as `--onto-from`.
+    pub(super) fn run_onto(&self, ambient: &[(&str, String)], parent: &str) -> Result<u8, Error> {
+        self.launch_onto(ambient, None, None, self.path(), parent)
+    }
+
     /// Like `run`, but `origin` stays a remote name and `url.<base>.insteadOf` sends it to `base`
     /// (the local bare repository when `None`), so the remote's own settings apply.
     pub(super) fn run_redirected(
@@ -186,6 +191,17 @@ impl Fixture {
         redirect: Option<String>,
         work_tree: PathBuf,
     ) -> Result<u8, Error> {
+        self.launch_onto(ambient, bare, redirect, work_tree, &self.base)
+    }
+
+    fn launch_onto(
+        &self,
+        ambient: &[(&str, String)],
+        bare: Option<PathBuf>,
+        redirect: Option<String>,
+        work_tree: PathBuf,
+        parent: &str,
+    ) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
         let gh = FakeGh::new().ok("pulls/5", &response);
@@ -205,7 +221,7 @@ impl Fixture {
             bare,
             redirect,
         };
-        super::super::run(&gh, &link(), Some(&self.base), &operator)
+        super::super::run(&gh, &link(), Some(parent), &operator)
     }
 
     /// The program never ran, the run was refused naming `key`, and nothing moved.
@@ -224,6 +240,7 @@ impl Fixture {
             other => panic!("expected a refusal naming {key}: {other:?}"),
         }
         self.assert_untouched();
+        self.assert_not_pushed();
     }
 
     pub(super) fn assert_untouched(&self) {

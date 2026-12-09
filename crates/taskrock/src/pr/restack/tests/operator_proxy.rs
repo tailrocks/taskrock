@@ -6,7 +6,7 @@ use std::{
     net::TcpListener,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
     time::Duration,
@@ -16,6 +16,7 @@ use std::{
 pub(super) struct Proxy {
     port: u16,
     stop: Arc<AtomicBool>,
+    hits: Arc<AtomicUsize>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -26,12 +27,15 @@ impl Proxy {
         let port = listener.local_addr().expect("address").port();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
         let thread = std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 let Ok((mut stream, _)) = listener.accept() else {
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
                 };
+                counter.fetch_add(1, Ordering::Relaxed);
                 stream.set_nonblocking(false).ok();
                 stream
                     .set_read_timeout(Some(Duration::from_millis(500)))
@@ -49,12 +53,18 @@ impl Proxy {
         Self {
             port,
             stop,
+            hits,
             thread: Some(thread),
         }
     }
 
     pub(super) fn url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    /// How many connections the proxy accepted.
+    pub(super) fn hits(&self) -> usize {
+        self.hits.load(Ordering::Relaxed)
     }
 }
 

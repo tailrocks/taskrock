@@ -12,9 +12,7 @@ use std::{fs, os::unix::fs::symlink};
 
 use crate::error::Error;
 
-use super::super::Git;
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, path_with};
-use super::real_git::Repo;
 
 fn repo_text(fx: &Fixture, tail: &str) -> String {
     format!("{}{tail}", fx.path().display())
@@ -262,10 +260,7 @@ fn scrubbed_variables_do_not_redirect_git() {
             _ => fx.out.path().join("idx").display().to_string(),
         };
         let result = fx.run(&[(name, value)], true);
-        let pushed = Repo(fx.bare())
-            .run(&["rev-parse", "refs/heads/feat/child"])
-            .map(|out| out.text.trim().to_owned());
-        let moved = fx.head() != fx.old && pushed.as_deref() == Ok(fx.head().as_str());
+        let moved = fx.pushed() != fx.old;
         if !matches!(result, Ok(0)) || !moved || fx.marker().exists() {
             failing.push(format!("{name}: {result:?}"));
         }

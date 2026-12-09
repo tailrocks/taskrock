@@ -129,6 +129,10 @@ There are three kinds of tests.
   - `src/pr/restack/tests/windows_components.rs`
   - `src/pr/restack/tests/worktree_guards.rs`
   - `src/pr/restack/tests/conflict_prefix.rs`
+  - `src/pr/restack/tests/wrappers.rs`
+  - `src/pr/restack/tests/private_repo.rs`
+  - `src/pr/restack/tests/forwarded.rs`
+  - `src/pr/restack/tests/env_allowlist.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`

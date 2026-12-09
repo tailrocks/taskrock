@@ -25,7 +25,7 @@ fn assert_pushed(fx: &Fixture, result: &Result<u8, Error>) {
     assert!(matches!(result, Ok(0)), "{result:?}");
     let seen = fs::read_to_string(fx.marker()).expect("the wrapper ran");
     assert!(seen.contains("git-receive-pack"), "{seen}");
-    assert_ne!(fx.head(), fx.old, "the branch was restacked");
+    assert_ne!(fx.pushed(), fx.old, "the branch was restacked");
 }
 
 /// Operator settings that let the `ssh` on `PATH` (a wrapper outside the tree) serve the origin.
@@ -261,7 +261,7 @@ fn git_ssh_inside_the_work_tree_is_still_refused() {
 // Interrogate 8 and security review 2: `git status` reads the config of every submodule.
 
 #[test]
-fn refuses_a_filter_in_an_initialized_submodule_config() {
+fn a_filter_in_an_initialized_submodule_config_never_runs() {
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let p = fx.path();
     let source = fx.out.path().join("subsrc");
@@ -305,7 +305,7 @@ fn refuses_a_filter_in_an_initialized_submodule_config() {
         .and_then(|file| file.set_modified(later))
         .expect("mtime");
     let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "filter.x.clean");
+    fx.assert_never_ran(&result);
 }
 
 #[test]

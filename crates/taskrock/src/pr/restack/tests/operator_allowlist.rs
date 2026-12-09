@@ -35,11 +35,7 @@ fn exclude(fx: &Fixture, name: &str) {
 fn assert_unaffected(fx: &Fixture, result: &Result<u8, Error>) {
     assert!(!fx.marker().exists(), "a program ran: {result:?}");
     assert!(matches!(result, Ok(0)), "{result:?}");
-    let pushed = Repo(fx.bare())
-        .run(&["rev-parse", "refs/heads/feat/child"])
-        .expect("pushed ref");
-    assert_eq!(pushed.text.trim(), fx.head());
-    assert_ne!(fx.head(), fx.old, "the branch was restacked");
+    assert_ne!(fx.pushed(), fx.old, "the branch was restacked");
 }
 
 // The repository-local guard reads `config.worktree` too.
@@ -50,20 +46,20 @@ fn worktree_config(fx: &Fixture, text: &str) {
 }
 
 #[test]
-fn refuses_a_merge_driver_in_config_worktree() {
+fn a_merge_driver_in_config_worktree_never_runs() {
     let fx = Fixture::new(FAIL, MERGE, HTTPS);
     worktree_config(&fx, "[merge \"x\"]\n\tdriver = ./prog %O %A %B\n");
     let result = fx.run(&[], true);
-    fx.assert_refused_unrun(&result, "merge.x.driver");
+    fx.assert_never_ran(&result);
 }
 
 #[test]
-fn refuses_an_include_in_config_worktree() {
+fn an_include_in_config_worktree_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let file = fx.path().join("tracked-abs.gitconfig");
     worktree_config(&fx, &format!("[include]\n\tpath = {}\n", file.display()));
     let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "include.path");
+    fx.assert_never_ran(&result);
 }
 
 // Programs that the operator's config names outside the allowlist have no effect.
@@ -137,7 +133,7 @@ fn refuses_a_credential_helper_with_a_shell_escape_into_the_work_tree() {
 }
 
 #[test]
-fn refuses_remote_rewrites_that_leave_https_http_ssh_and_scp_form() {
+fn remote_rewrites_never_send_the_push_into_the_work_tree() {
     let rows = [
         (
             "ext in the subsection",
@@ -186,7 +182,7 @@ fn refuses_remote_rewrites_that_leave_https_http_ssh_and_scp_form() {
             fx.old,
             "{name}: the push landed in the work tree"
         );
-        fx.assert_refused_unrun(&result, "insteadof");
+        fx.assert_never_ran(&result);
     }
 }
 

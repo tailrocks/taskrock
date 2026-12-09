@@ -112,6 +112,16 @@
               "requires_features": false
             },
             {
+              "name": "restack_gh",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/taskrock/tests/restack_gh.rs",
+              "requires_features": false
+            },
+            {
               "name": "restack_path",
               "kinds": [
                 "test"

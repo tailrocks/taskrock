@@ -2,6 +2,8 @@ use self::support::{Script, gh, is_command, link};
 use super::Output;
 mod conflict_prefix;
 mod directory_renames;
+mod env_allowlist;
+mod forwarded;
 mod guards;
 mod hooks;
 mod merge_type_change;
@@ -12,6 +14,7 @@ mod operator_env;
 mod operator_git;
 mod operator_proxy;
 mod operator_sealed;
+mod private_repo;
 mod push_flags;
 mod raw_modes;
 mod real_git;
@@ -24,6 +27,7 @@ mod symlink_ranges;
 mod transient_submodule;
 mod windows_components;
 mod worktree_guards;
+mod wrappers;
 #[test]
 fn differing_pair_restores_without_push() {
     let git = Script::new("1: a ! 1: b changed", true);
