@@ -185,3 +185,35 @@ fn d3_a_commondir_that_cannot_be_followed_is_refused() {
         .collect();
     assert_rows(rows);
 }
+
+/// D4: the record of a linked work tree is a root, so one that cannot be read exactly is a
+/// refusal and never "no linked tree": an unreadable `worktrees` directory, and a `gitdir`
+/// record whose path holds a line break (read as its first line it would name another path).
+#[test]
+fn d4_a_linked_tree_record_that_cannot_be_read_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fresh();
+    linked(&fx);
+    let admin = fx.path().join(".git/worktrees");
+    let record = admin.join("linked/gitdir");
+    assert!(
+        record.exists(),
+        "control: no record at {}",
+        record.display()
+    );
+    let kept = fs::read_to_string(&record).expect("record");
+    fs::write(&record, format!("{}\nmore\n", kept.trim_end())).expect("break");
+    let broken = refused_row(&fx, "D4 line break in a gitdir record", fx.path(), "gitdir");
+    let fx = fresh();
+    linked(&fx);
+    let admin = fx.path().join(".git/worktrees");
+    fs::set_permissions(&admin, fs::Permissions::from_mode(0o000)).expect("lock");
+    let locked = refused_row(
+        &fx,
+        "D4 unreadable worktrees directory",
+        fx.path(),
+        "worktrees",
+    );
+    fs::set_permissions(&admin, fs::Permissions::from_mode(0o755)).expect("unlock");
+    assert_rows(vec![broken, locked]);
+}

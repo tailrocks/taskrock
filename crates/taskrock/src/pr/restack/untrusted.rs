@@ -76,17 +76,28 @@ impl Roots {
         {
             self.add_tree(main);
         }
-        let Ok(entries) = fs::read_dir(common.join("worktrees")) else {
-            return Ok(());
+        let dir = common.join("worktrees");
+        let unreadable = || format!("{} cannot be read; restack refuses it", dir.display());
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(unreadable()),
         };
-        for entry in entries.filter_map(Result::ok) {
-            let admin = entry.path();
-            if let Some(text) = read_text(&admin.join("gitdir"))?
-                && let Some(tree) = admin
-                    .join(text.lines().next().unwrap_or_default().trim())
-                    .parent()
-            {
-                self.add_tree(tree);
+        for entry in entries {
+            let admin = entry.map_err(|_| unreadable())?.path();
+            let record = admin.join("gitdir");
+            if let Some(text) = read_text(&record)? {
+                let line = one_line(&text)
+                    .filter(|line| !line.is_empty())
+                    .ok_or_else(|| {
+                        format!(
+                            "{} is not one line naming a path; restack refuses it",
+                            record.display()
+                        )
+                    })?;
+                if let Some(tree) = admin.join(line).parent() {
+                    self.add_tree(tree);
+                }
             }
         }
         Ok(())

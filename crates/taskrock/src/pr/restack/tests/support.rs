@@ -174,16 +174,3 @@ impl Git for Script {
         self.answer(&format!("{place}: {}", args.join(" ")))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::is_command;
-
-    #[test]
-    fn recognizes_commands_after_their_place_and_config_pairs() {
-        assert!(is_command("private: -c a=b rebase", "rebase"));
-        assert!(is_command("network: push x", "push"));
-        assert!(is_command("private: -c a=b -c c=d checkout", "checkout"));
-        assert!(!is_command("private: rebase", "push"));
-    }
-}

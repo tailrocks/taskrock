@@ -2,6 +2,7 @@
 //! `tests/`).
 
 use super::super::git::{Token, base64};
+use super::support::is_command;
 
 #[test]
 fn base64_matches_the_standard_alphabet_and_padding() {
@@ -21,4 +22,12 @@ fn a_token_is_one_word() {
     for bad in ["", "\n", "a b", "a\nb", "a-b", "tok\n\n"] {
         assert!(Token::parse(bad).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn recognizes_commands_after_their_place_and_config_pairs() {
+    assert!(is_command("private: -c a=b rebase", "rebase"));
+    assert!(is_command("network: push x", "push"));
+    assert!(is_command("private: -c a=b -c c=d checkout", "checkout"));
+    assert!(!is_command("private: rebase", "push"));
 }
