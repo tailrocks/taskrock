@@ -197,13 +197,13 @@ fn control_global_identity_names_the_restacked_committer() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     assert!(git(&fx.path(), &["config", "--unset", "user.name"]));
     assert!(git(&fx.path(), &["config", "--unset", "user.email"]));
-    let home = fx.out.path().join(".gitconfig");
+    let global = fx.out.path().join(".gitconfig");
     fs::write(
-        home,
+        &global,
         "[user]\n\tname = Op Erator\n\temail = op@example.com\n",
     )
-    .expect("home config");
-    let result = fx.run(&[]);
+    .expect("global config");
+    let result = fx.run(&[("GIT_CONFIG_GLOBAL", global.display().to_string())]);
     assert!(matches!(result, Ok(0)), "{result:?}");
     fx.assert_pushed_by("op@example.com");
 }

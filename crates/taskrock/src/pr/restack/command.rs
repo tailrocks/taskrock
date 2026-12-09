@@ -29,7 +29,8 @@ use crate::scratch::{self, Scratch};
 use super::{
     Git, Output, Place, Query, Remote,
     program_path::inside_any,
-    sealed::{self, Sealed, no_work_tree},
+    sealed::{self, Sealed},
+    untrusted::no_work_tree,
 };
 
 type Cached<T> = OnceLock<Result<T, String>>;
@@ -108,8 +109,7 @@ impl RealGit {
         }
     }
 
-    /// The sealed environment, built and checked once before the first spawn: first against
-    /// the roots on disk, then again against those and every root Git reports.
+    /// The sealed environment, built and checked once before the first spawn.
     fn sealed(&self) -> Result<&Sealed, String> {
         match &self.source {
             Source::Process => Sealed::process(),
@@ -117,7 +117,7 @@ impl RealGit {
                 .sealed
                 .get_or_init(|| {
                     let cwd = explicit.cwd.as_deref().ok_or_else(no_work_tree)?;
-                    Sealed::new(&explicit.env, cwd)?.reported()
+                    Sealed::new(&explicit.env, cwd)
                 })
                 .as_ref()
                 .map_err(Clone::clone),
@@ -156,9 +156,9 @@ impl RealGit {
     }
 
     fn make_private(&self) -> Result<Private, String> {
-        let common = self.query_text(Query::CommonDir)?;
         let format = self.query_text(Query::ObjectFormat)?;
         let sealed = self.sealed()?;
+        let common = sealed.common().display();
         let dir = Scratch::new_in(&sealed::tmp_base(sealed.env()), "restack-private")
             .map_err(|error| format!("cannot make the private repository: {error}"))?;
         if inside_any(dir.path(), sealed.roots()) {
@@ -190,22 +190,29 @@ impl RealGit {
         Ok(Private { dir, empty_tree })
     }
 
-    /// The operator's `user.name` and `user.email`, read once, each only when it is set.
+    /// The committer identity Git reports for the operator, as `user.name` and `user.email`,
+    /// read once. It is refused when a file a pull request can write sets either.
     fn identity(&self) -> Result<&[Pair], String> {
         self.identity
             .get_or_init(|| {
-                let mut pairs = Vec::new();
-                for (query, key) in [
-                    (Query::UserName, "user.name"),
-                    (Query::UserEmail, "user.email"),
-                ] {
-                    let out = self.query(query)?;
-                    if out.success {
-                        let value = out.text.trim_end_matches('\n');
-                        pairs.push((key.to_owned(), value.to_owned()));
+                let refuse = |why: &str| format!("cannot read the committer identity: {why}");
+                let answer = self.query(Query::Identity)?;
+                let pairs = answer
+                    .success
+                    .then(|| parse_ident(&answer.text))
+                    .flatten()
+                    .ok_or_else(|| refuse("git var GIT_COMMITTER_IDENT gave no identity"))?;
+                let origins = self.query(Query::IdentityOrigins)?;
+                let sealed = self.sealed()?;
+                for file in origin_files(&origins.text) {
+                    if !sealed.may_set_identity(Path::new(file)) {
+                        return Err(format!(
+                            "{file} sets the committer identity from inside the work tree; \
+                             restack refuses it"
+                        ));
                     }
                 }
-                Ok(pairs)
+                Ok(pairs.to_vec())
             })
             .as_deref()
             .map_err(Clone::clone)
@@ -219,6 +226,29 @@ impl RealGit {
         }
         Ok(text.to_owned())
     }
+}
+
+/// `user.name` and `user.email` from `Name <email> <time> <zone>`, as Git prints an identity.
+fn parse_ident(text: &str) -> Option<[Pair; 2]> {
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    let (head, _zone) = line.rsplit_once(' ')?;
+    let (head, _time) = head.rsplit_once(' ')?;
+    let (name, rest) = head.rsplit_once('<')?;
+    let email = rest.strip_suffix('>')?;
+    let name = name.strip_suffix(' ').unwrap_or(name);
+    (!name.is_empty() && !email.is_empty() && !line.contains('\n')).then(|| {
+        [
+            ("user.name".to_owned(), name.to_owned()),
+            ("user.email".to_owned(), email.to_owned()),
+        ]
+    })
+}
+
+/// The files named by `config --show-origin -z`: each record is `<origin>\0<key>\n<value>\0`.
+fn origin_files(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\0')
+        .step_by(2)
+        .filter_map(|origin| origin.strip_prefix("file:"))
 }
 
 /// No system or global config, and exactly `settings` as `GIT_CONFIG_*` pairs.

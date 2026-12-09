@@ -142,6 +142,10 @@ fn o1_ordinary_configs_are_served() {
     ];
     for (key, value) in settings {
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+        if key.starts_with("extensions.relative") {
+            // Git itself refuses this extension in a version 0 repository.
+            fx.config("core.repositoryformatversion", "1");
+        }
         fx.config(key, value);
         rows.push(served(&fx, &format!("O1 {key}"), fx.path()));
     }
@@ -173,7 +177,8 @@ fn git_at_least(major: u32, minor: u32) -> bool {
 }
 
 /// O2: `git worktree add --relative-paths` (Git 2.48) writes relative pointers and sets
-/// `extensions.relativeWorktrees`. Needs a Git 2.48 or later; CI names that leg.
+/// `extensions.relativeWorktrees`. Needs Git 2.48 or later: it prints SKIP on an older one, and
+/// the CI runner in `.velnor/rust-ci.toml` (`ubuntu-26.04`) must ship a Git at least that new.
 #[test]
 fn o2_a_worktree_made_with_relative_paths_is_served() {
     if !git_at_least(2, 48) {

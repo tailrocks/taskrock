@@ -7,32 +7,35 @@ pub struct Output {
     pub text: String,
 }
 
-/// The only commands that run in the operator's repository. Each one only reads, and none reads
-/// a file that the operator's config includes.
+/// The only commands that run in the operator's repository. Each one only reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Query {
     /// `git version`, for the minimum-version gate.
     Version,
-    /// The absolute common Git directory, whose objects the private repository borrows.
-    CommonDir,
     /// The object format (`sha1`, `sha256`) the private repository must use.
     ObjectFormat,
-    /// The committer name of the operator's own config files.
-    UserName,
-    /// The committer email of the operator's own config files.
-    UserEmail,
+    /// The committer identity Git itself would use (`git var GIT_COMMITTER_IDENT`).
+    Identity,
+    /// Where each `user.name` and `user.email` comes from, so one set by a file a pull request
+    /// can write is refused.
+    IdentityOrigins,
 }
 
 impl Query {
-    /// The Git arguments of the query, after `-C <work tree>`.
+    /// The Git arguments of the query, after `--git-dir` and `--work-tree`.
     #[must_use]
     pub fn args(self) -> &'static [&'static str] {
         match self {
             Self::Version => &["version"],
-            Self::CommonDir => &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             Self::ObjectFormat => &["rev-parse", "--show-object-format"],
-            Self::UserName => &["config", "--no-includes", "--get", "user.name"],
-            Self::UserEmail => &["config", "--no-includes", "--get", "user.email"],
+            Self::Identity => &["var", "GIT_COMMITTER_IDENT"],
+            Self::IdentityOrigins => &[
+                "config",
+                "--show-origin",
+                "-z",
+                "--get-regexp",
+                "^user\\.(name|email)$",
+            ],
         }
     }
 }

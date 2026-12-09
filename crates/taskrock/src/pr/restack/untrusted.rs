@@ -1,21 +1,32 @@
-//! The untrusted roots of a restack: every directory a pull request, or a checkout around the
-//! operator's directory, can put files in.
+//! The roots of a restack, found by restack itself before any program runs.
 //!
-//! Before any program runs they are read from the filesystem: every ancestor of the operator's
-//! directory that holds a `.git` entry (valid or not) is a work tree, and a `.git` file leads
-//! to its Git directory, the common directory, the main work tree and every linked work tree.
-//! A `core.worktree` in a Git directory's own `config` or `config.worktree` is a work tree
-//! too, read from bytes (see [`super::config_bytes`]), so a directory that only it names is a
-//! root before any `git` runs, and a config that names one in another form is refused. Once the
-//! sealed `git` exists, what Git itself reports is added (see [`Roots::reported`]). The set is a
-//! union: an answer can widen it, never narrow it.
+//! The repository is the first `.git` entry on the way up from the operator's directory. A
+//! directory is the Git directory. A file must say exactly `gitdir: <path>` and name a
+//! directory; a symlink is followed as the file system follows it. The common directory is
+//! what `commondir` names, when there is such a file. Anything else is refused. The repository's
+//! own config is never read: Git is told where the repository and its work tree are
+//! (`--git-dir`, `--work-tree`), and `core.worktree` and `core.bare` name nothing.
+//!
+//! Every directory a pull request, or a checkout around the operator's directory, can put files
+//! in is a root: the work tree, the Git and common directories, the main work tree (the parent
+//! of a common directory named `.git`), every linked work tree, and every ancestor of the
+//! operator's directory that holds any `.git` entry. A broken `.git` in an ancestor is only a
+//! root.
 
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
-use super::{config_bytes, landing, program_path::canonical};
+use super::program_path::{canonical, inside_any};
+
+/// The repository restack works on.
+#[derive(Debug, Clone)]
+pub(super) struct Repo {
+    pub(super) tree: PathBuf,
+    pub(super) git_dir: PathBuf,
+    pub(super) common: PathBuf,
+}
 
 /// Work trees and Git directories: a path inside either is refused.
 #[derive(Debug, Clone, Default)]
@@ -25,66 +36,55 @@ pub(super) struct Roots {
 }
 
 impl Roots {
-    /// The roots seen from `cwd` without running anything.
+    /// The repository found from `cwd` and every root around it, from the file system only.
     ///
     /// # Errors
     ///
-    /// Returns the refusal text when a file that leads to a root cannot be read exactly, or as
-    /// [`landing::check`].
-    pub(super) fn discover(cwd: &Path) -> Result<Self, String> {
+    /// Returns the refusal text when no `.git` entry is found, when the nearest one cannot be
+    /// followed exactly, or when a linked work tree's record cannot be read.
+    pub(super) fn discover(cwd: &Path) -> Result<(Repo, Self), String> {
         let mut roots = Self::default();
-        let spellings = [cwd.to_path_buf(), canonical(cwd)];
-        for start in &spellings {
-            for dir in start.ancestors() {
+        let physical = canonical(cwd);
+        let repo = repository(&physical)?;
+        roots.add_tree(&repo.tree);
+        roots.add_git_dir(&repo.git_dir);
+        roots.add_common(&repo.common)?;
+        for start in [cwd.to_path_buf(), physical] {
+            for dir in start.ancestors().filter(|dir| holds_dot_git(dir)) {
                 roots.enclosing(dir)?;
             }
         }
-        if !roots.is_empty() {
-            landing::check(&canonical(cwd), &roots.trees)?;
-        }
-        Ok(roots)
+        Ok((repo, roots))
     }
 
-    /// `dir`, when it holds a `.git` entry, and what that entry leads to.
+    /// `dir`, which holds a `.git` entry: a work tree, and what the entry leads to when it can
+    /// be followed. A broken entry adds nothing more.
     fn enclosing(&mut self, dir: &Path) -> Result<(), String> {
-        let dot = dir.join(".git");
-        if fs::symlink_metadata(&dot).is_err() {
-            return Ok(());
-        }
         self.add_tree(dir);
-        if dot.is_dir() {
-            self.add_git_dir(&dot)?;
-            return self.linked_of(&dot);
+        if let Ok(Some(found)) = repository_at(dir) {
+            self.add_git_dir(&found.git_dir);
+            self.add_common(&found.common)?;
         }
-        let Some(git_dir) = gitdir_of(&dot, dir)? else {
-            return Ok(());
-        };
-        self.add_git_dir(&git_dir)?;
-        let common = read_path(&git_dir.join("commondir"), &git_dir)?.unwrap_or(git_dir);
-        self.add_common(&common)
+        Ok(())
     }
 
     /// The common directory, the main work tree it belongs to, and every linked work tree.
-    pub(super) fn add_common(&mut self, common: &Path) -> Result<(), String> {
-        let common = &canonical(common);
-        self.add_git_dir(common)?;
+    fn add_common(&mut self, common: &Path) -> Result<(), String> {
+        self.add_git_dir(common);
         if common.file_name().is_some_and(|name| name == ".git")
             && let Some(main) = common.parent()
         {
             self.add_tree(main);
         }
-        self.linked_of(common)
-    }
-
-    /// Every linked work tree recorded in `<common>/worktrees/*/gitdir`.
-    fn linked_of(&mut self, common: &Path) -> Result<(), String> {
         let Ok(entries) = fs::read_dir(common.join("worktrees")) else {
             return Ok(());
         };
         for entry in entries.filter_map(Result::ok) {
             let admin = entry.path();
-            if let Some(dot) = read_path(&admin.join("gitdir"), &admin)?
-                && let Some(tree) = dot.parent()
+            if let Some(text) = read_text(&admin.join("gitdir"))?
+                && let Some(tree) = admin
+                    .join(text.lines().next().unwrap_or_default().trim())
+                    .parent()
             {
                 self.add_tree(tree);
             }
@@ -92,61 +92,38 @@ impl Roots {
         Ok(())
     }
 
-    pub(super) fn add_tree(&mut self, tree: &Path) {
+    fn add_tree(&mut self, tree: &Path) {
         push(&mut self.trees, tree);
     }
 
-    /// A Git directory, and the `core.worktree` its own config files name.
-    pub(super) fn add_git_dir(&mut self, git_dir: &Path) -> Result<(), String> {
+    fn add_git_dir(&mut self, git_dir: &Path) {
         push(&mut self.git_dirs, git_dir);
-        for file in ["config", "config.worktree"] {
-            if let Some(tree) = config_bytes::read(&git_dir.join(file))?.worktree {
-                self.add_tree(&git_dir.join(tree));
-            }
-        }
-        Ok(())
     }
 
-    /// Widen with what `ask` (the sealed `git`, from the operator's directory) reports: the top
-    /// level, the Git and common directories, and each work tree. A question it cannot answer
-    /// adds nothing.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusal text when a reported directory leads to a file that cannot be read
-    /// exactly.
-    pub(super) fn reported(
-        &mut self,
-        ask: impl Fn(&[&str]) -> Option<String>,
-    ) -> Result<(), String> {
-        let line = |args: &[&str]| ask(args).map(|text| text.trim_end_matches('\n').to_owned());
-        if let Some(top) = line(&["rev-parse", "--show-toplevel"]) {
-            self.add_tree(Path::new(&top));
-        }
-        if let Some(dir) = line(&["rev-parse", "--absolute-git-dir"]) {
-            self.add_git_dir(Path::new(&dir))?;
-        }
-        if let Some(dir) = line(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
-            self.add_common(Path::new(&dir))?;
-        }
-        if let Some(list) = ask(&["worktree", "list", "--porcelain", "-z"]) {
-            for tree in list
-                .split('\0')
-                .filter_map(|line| line.strip_prefix("worktree "))
-            {
-                self.add_tree(Path::new(tree));
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.trees.is_empty()
+    /// Every work tree.
+    pub(super) fn trees(&self) -> &[PathBuf] {
+        &self.trees
     }
 
     /// Every root, work trees first; each canonical and as first spelled.
     pub(super) fn all(&self) -> Vec<PathBuf> {
         self.trees.iter().chain(&self.git_dirs).cloned().collect()
+    }
+
+    /// Whether the config file `file` may set the committer identity: it is outside every work
+    /// tree, or it is below `<work tree>/.git`, which a pull request cannot track. The path is
+    /// taken as Git printed it, and a `..` in it is never trusted.
+    pub(super) fn may_set_identity(&self, file: &Path) -> bool {
+        if !inside_any(file, &self.trees) {
+            return true;
+        }
+        self.trees.iter().any(|tree| {
+            file.strip_prefix(tree).is_ok_and(|rest| {
+                let mut parts = rest.components();
+                parts.next().is_some_and(|part| part.as_os_str() == ".git")
+                    && parts.all(|part| matches!(part, Component::Normal(_)))
+            })
+        })
     }
 }
 
@@ -159,25 +136,96 @@ fn push(list: &mut Vec<PathBuf>, path: &Path) {
     }
 }
 
-/// The Git directory a `.git` file names (`gitdir: <path>`, relative to `dir`).
-pub(super) fn gitdir_of(dot: &Path, dir: &Path) -> Result<Option<PathBuf>, String> {
-    let Some(text) = read_text(dot)? else {
-        return Ok(None);
-    };
-    let path = text
-        .lines()
-        .next()
-        .and_then(|line| line.strip_prefix("gitdir:"));
-    Ok(path
-        .map(|path| dir.join(path.trim()))
-        .filter(|path| path.is_dir()))
+fn holds_dot_git(dir: &Path) -> bool {
+    fs::symlink_metadata(dir.join(".git")).is_ok()
 }
 
-/// The path written in `file`, relative to `base` when it is relative.
-pub(super) fn read_path(file: &Path, base: &Path) -> Result<Option<PathBuf>, String> {
-    let text = read_text(file)?.unwrap_or_default();
-    let line = text.lines().next().unwrap_or_default().trim();
-    Ok((!line.is_empty()).then(|| base.join(line)))
+/// The repository of the nearest ancestor of `cwd` (inclusive) that holds a `.git` entry.
+fn repository(cwd: &Path) -> Result<Repo, String> {
+    for dir in cwd.ancestors() {
+        if let Some(found) = repository_at(dir)? {
+            return Ok(found);
+        }
+    }
+    Err(no_work_tree())
+}
+
+pub(super) fn no_work_tree() -> String {
+    "the work tree is not found from the current directory; run restack inside it".to_owned()
+}
+
+/// The repository whose `.git` entry is in `dir`, `None` when there is no entry.
+fn repository_at(dir: &Path) -> Result<Option<Repo>, String> {
+    let dot = dir.join(".git");
+    if fs::symlink_metadata(&dot).is_err() {
+        return Ok(None);
+    }
+    let git_dir = if dot.is_dir() {
+        dot
+    } else {
+        pointer_target(&dot, dir)?
+    };
+    let common = common_dir(&git_dir)?;
+    Ok(Some(Repo {
+        tree: dir.to_path_buf(),
+        git_dir,
+        common,
+    }))
+}
+
+/// The directory the `.git` file `dot` names, which must say exactly `gitdir: <path>`.
+fn pointer_target(dot: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let refuse = || {
+        format!(
+            "{} is not a directory or a plain `gitdir: <path>` file naming one; restack refuses it",
+            dot.display()
+        )
+    };
+    if !dot.is_file() {
+        return Err(refuse());
+    }
+    let text = read_text(dot)?.ok_or_else(refuse)?;
+    let line = one_line(&text).ok_or_else(refuse)?;
+    let path = line
+        .strip_prefix("gitdir: ")
+        .filter(|path| !path.is_empty())
+        .ok_or_else(refuse)?;
+    let target = dir.join(path);
+    target
+        .is_dir()
+        .then(|| canonical(&target))
+        .ok_or_else(refuse)
+}
+
+/// The common directory of `git_dir`: what its `commondir` file names, or itself.
+fn common_dir(git_dir: &Path) -> Result<PathBuf, String> {
+    let file = git_dir.join("commondir");
+    if fs::symlink_metadata(&file).is_err() {
+        return Ok(git_dir.to_path_buf());
+    }
+    let refuse = || {
+        format!(
+            "{} is not one line naming a directory; restack refuses it",
+            file.display()
+        )
+    };
+    let text = read_text(&file)?.ok_or_else(refuse)?;
+    let line = one_line(&text)
+        .filter(|line| !line.is_empty())
+        .ok_or_else(refuse)?;
+    let target = git_dir.join(line);
+    target
+        .is_dir()
+        .then(|| canonical(&target))
+        .ok_or_else(refuse)
+}
+
+/// The only line of `text`: one `\n` or `\r\n` ends it, and it holds no NUL or other break.
+fn one_line(text: &str) -> Option<&str> {
+    let line = text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))?;
+    (!line.contains(['\0', '\n', '\r'])).then_some(line)
 }
 
 /// The text of `file`, `None` when it is missing.

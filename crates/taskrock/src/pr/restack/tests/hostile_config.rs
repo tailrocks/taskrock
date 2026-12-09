@@ -19,7 +19,16 @@ use super::real_git::{git, isolated};
 use super::wrappers::{assert_rows, executable};
 
 fn dir_is_empty(dir: &Path) -> bool {
-    fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
+    holds_only(dir, &[])
+}
+
+/// Whether `dir` holds nothing but the entries named in `allowed`.
+fn holds_only(dir: &Path, allowed: &[&str]) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .all(|entry| allowed.iter().any(|name| entry.file_name() == *name))
+    })
 }
 
 /// Every spelling, served from a clean `PATH` with a logging `git` outside every root, while the
@@ -267,7 +276,7 @@ fn h3_core_worktree_names_nothing() {
                 Err(format!("no call carries --work-tree={tree}: {all:?}"))
             } else if !asked.is_empty() {
                 Err(format!("a root question was asked: {asked:?}"))
-            } else if !dir_is_empty(&hostile) {
+            } else if !holds_only(&hostile, &["bin"]) {
                 Err("the hostile directory was written".to_owned())
             } else {
                 Ok(())

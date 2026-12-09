@@ -10,8 +10,9 @@
 //! outside every root, and `git` and `gh` are started by the canonical paths they were
 //! checked at.
 //!
-//! The roots are first read from disk; then the pinned `git` is asked for the rest with only
-//! `PATH` and `HOME`, and everything is checked again before any call that carries a token.
+//! The roots are found from the file system alone (see [`super::untrusted`]) and every check runs
+//! against them before the first spawn. The pinned `git` is then told where the repository is
+//! (`--git-dir`, `--work-tree`) and reads only what is needed to identify the committer.
 //! One sealed environment serves the whole process (see [`Sealed::process`]), `gh` included.
 
 use std::{
@@ -24,9 +25,10 @@ use std::{
 use crate::scratch::Scratch;
 
 use super::{
+    landing,
     launch::Launcher,
     program_path::{Context, Env, Program, check_file, find_in, inside_any, lookup, seal_path},
-    untrusted::Roots,
+    untrusted::{Repo, Roots, no_work_tree},
 };
 
 /// What a kept value must satisfy, beyond not naming the work tree.
@@ -54,7 +56,7 @@ const GH_ONLY: [&str; 5] = [
 ];
 
 /// The variables a child may see. `LC_*` names are `Locale` too.
-const ALLOWED: [(&str, Kind); 26] = [
+const ALLOWED: [(&str, Kind); 27] = [
     ("PATH", Kind::Plain),
     ("HOME", Kind::Dir),
     ("USER", Kind::Plain),
@@ -67,6 +69,7 @@ const ALLOWED: [(&str, Kind); 26] = [
     ("GH_HOST", Kind::Plain),
     ("GH_CONFIG_DIR", Kind::Dir),
     ("XDG_CONFIG_HOME", Kind::Dir),
+    ("GIT_CONFIG_GLOBAL", Kind::Dir),
     ("GIT_TERMINAL_PROMPT", Kind::Plain),
     ("GIT_AUTHOR_NAME", Kind::Plain),
     ("GIT_AUTHOR_EMAIL", Kind::Plain),
@@ -103,9 +106,8 @@ pub struct Sealed {
     roots: Roots,
     /// Every root of `roots`, work trees first.
     all: Vec<PathBuf>,
-    /// The operator's directory: queries read the repository Git finds from it.
-    cwd: PathBuf,
-    path: Vec<PathBuf>,
+    /// The repository found from the operator's directory.
+    repo: Repo,
     git: Program,
     /// `None` when `PATH` names no `gh`: only a call to it fails then.
     gh: Option<Program>,
@@ -118,28 +120,18 @@ impl Sealed {
     ///
     /// # Errors
     ///
-    /// Returns the refusal text when no ancestor of `cwd` holds `.git`, when the roots cannot be
-    /// read exactly from disk, or as `Sealed::with_roots`.
+    /// Returns the refusal text when no ancestor of `cwd` holds `.git`, when what it leads to
+    /// cannot be followed exactly, when the repository is shallow or borrows objects from a
+    /// work tree, when `PATH` is unset or holds an empty, relative, dangling or root entry, when
+    /// it names no `git` outside the roots, when its `gh` lies in a root, or when a kept value
+    /// fails the check of its kind.
     pub fn new(env: &[(OsString, OsString)], cwd: &Path) -> Result<Self, String> {
-        let roots = Roots::discover(cwd)?;
-        if roots.is_empty() {
-            return Err(no_work_tree());
-        }
-        Self::with_roots(env, cwd, roots)
+        let (repo, roots) = Roots::discover(cwd)?;
+        landing::check(&repo.common, roots.trees())?;
+        Self::with_roots(env, repo, roots)
     }
 
-    /// Seal `env` against `roots`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusal text when `PATH` is unset or holds an empty, relative, dangling or
-    /// root entry, when it names no `git` outside the roots, when its `gh` lies in a root, or
-    /// when a kept value fails the check of its kind.
-    pub(super) fn with_roots(
-        env: &[(OsString, OsString)],
-        cwd: &Path,
-        roots: Roots,
-    ) -> Result<Self, String> {
+    fn with_roots(env: &[(OsString, OsString)], repo: Repo, roots: Roots) -> Result<Self, String> {
         let all = roots.all();
         let mut sealed: Vec<(OsString, OsString)> = Vec::new();
         for (name, value) in env.iter().filter(|(name, _)| kind(name).is_some()) {
@@ -170,8 +162,7 @@ impl Sealed {
             env: sealed,
             roots,
             all,
-            cwd: cwd.to_path_buf(),
-            path,
+            repo,
             git,
             gh,
             empty,
@@ -179,71 +170,17 @@ impl Sealed {
         })
     }
 
-    /// This environment widened with every root the pinned `git` reports from the operator's
-    /// directory. It asks with only `PATH` and `HOME`, before any call that carries a token.
+    /// The environment of this process, sealed once for the directory it runs in. `gh` and
+    /// `git` share it.
     ///
     /// # Errors
     ///
-    /// Returns the refusal text when a reported directory cannot be read exactly, or as
-    /// [`Sealed::widen`].
-    pub(super) fn reported(self) -> Result<Self, String> {
-        let mut roots = self.roots.clone();
-        roots.reported(|args| {
-            let mut command = self.query_command().ok()?;
-            command.args(args);
-            let out = command.stderr(Stdio::null()).output().ok()?;
-            out.status
-                .success()
-                .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-        })?;
-        self.widen(roots)
-    }
-
-    /// This environment, checked again against `roots`, which hold every root it was sealed
-    /// for and more. Nothing is looked up again: `git` and `gh` stay the files first checked.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusal text when a `PATH` entry, `git`, `gh`, a directory of this run or a
-    /// kept value lies in one of the new roots.
-    pub(super) fn widen(mut self, roots: Roots) -> Result<Self, String> {
-        let all = roots.all();
-        if let Some(entry) = self.path.iter().find(|entry| inside_any(entry, &all)) {
-            return Err(format!(
-                "PATH entry {} is inside the work tree; restack refuses it",
-                entry.display()
-            ));
-        }
-        for program in std::iter::once(&self.git).chain(&self.gh) {
-            if inside_any(&program.resolved, &all) {
-                return Err(format!(
-                    "{} resolves to {}, inside the work tree",
-                    program.found.display(),
-                    program.resolved.display()
-                ));
-            }
-        }
-        if inside_any(self.empty.path(), &all) || inside_any(self.launcher.dir(), &all) {
-            return Err("the temporary directory is inside the work tree".to_owned());
-        }
-        check_values(&self.env, &all, None)?;
-        self.roots = roots;
-        self.all = all;
-        Ok(self)
-    }
-
-    /// The environment of this process, sealed once for the directory it runs in and widened
-    /// with every root Git reports. `gh` and `git` share it.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusal text when the directory cannot be read, or as [`Sealed::new`] and
-    /// `Sealed::reported`.
+    /// Returns the refusal text when the directory cannot be read, or as [`Sealed::new`].
     pub fn process() -> Result<&'static Self, String> {
         PROCESS
             .get_or_init(|| {
                 let cwd = std::env::current_dir().map_err(|_| no_work_tree())?;
-                Self::new(&std::env::vars_os().collect::<Vec<_>>(), &cwd)?.reported()
+                Self::new(&std::env::vars_os().collect::<Vec<_>>(), &cwd)
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -305,20 +242,41 @@ impl Sealed {
         Ok(command)
     }
 
-    /// The pinned `git` reading the operator's repository: `-C <cwd>` from the empty directory,
-    /// with only `PATH` and `HOME`.
+    /// The common directory the private repository borrows objects from.
+    pub(super) fn common(&self) -> &Path {
+        &self.repo.common
+    }
+
+    /// Whether the config file `file` may set the committer identity.
+    pub(super) fn may_set_identity(&self, file: &Path) -> bool {
+        self.roots.may_set_identity(file)
+    }
+
+    /// The pinned `git` reading the operator's repository, from the empty directory: it is told
+    /// the Git directory and the work tree, and sees only what finds the operator's config and
+    /// identity (`PATH`, `HOME`, `XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL` and the identity
+    /// variables).
     pub(super) fn query_command(&self) -> Result<Command, String> {
+        const SEEN: [&str; 7] = [
+            "PATH",
+            "HOME",
+            "XDG_CONFIG_HOME",
+            "GIT_CONFIG_GLOBAL",
+            "GIT_COMMITTER_NAME",
+            "GIT_COMMITTER_EMAIL",
+            "EMAIL",
+        ];
         let mut command = self.launcher.command(&self.git)?;
         command
             .env_clear()
             .envs(
                 self.vars()
-                    .filter(|(name, _)| *name == "PATH" || *name == "HOME"),
+                    .filter(|(name, _)| SEEN.iter().any(|seen| name == seen)),
             )
             .current_dir(self.empty())
             .stdin(Stdio::null())
-            .arg("-C")
-            .arg(&self.cwd);
+            .arg(format!("--git-dir={}", self.repo.git_dir.display()))
+            .arg(format!("--work-tree={}", self.repo.tree.display()));
         Ok(command)
     }
 
@@ -384,8 +342,4 @@ fn empty_dir(env: &Env, roots: &[PathBuf]) -> Result<Scratch, String> {
         ));
     }
     Ok(empty)
-}
-
-pub(super) fn no_work_tree() -> String {
-    "the work tree is not found from the current directory; run restack inside it".to_owned()
 }
