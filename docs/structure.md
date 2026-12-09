@@ -148,6 +148,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/identity.rs`
   - `src/pr/restack/tests/identity_roots.rs`
   - `src/pr/restack/tests/path_guard.rs`
+  - `src/pr/restack/tests/alternates.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`

@@ -118,3 +118,46 @@ fn head_already_on_the_default_branch_is_a_no_op() {
             .any(|call| is_command(call, "rebase") || is_command(call, "push"))
     );
 }
+
+/// Round 10, item 1: the head branch comes from the pull request, so the hint that the operator
+/// may paste names it in single quotes, and a quote inside it is closed, escaped and reopened.
+#[test]
+fn the_update_hint_quotes_the_head_ref() {
+    let hint = |branch| super::super::update_hint(branch);
+    assert!(
+        hint("feat/x$(id)").ends_with("git reset --keep 'origin/feat/x$(id)'"),
+        "{}",
+        hint("feat/x$(id)")
+    );
+    assert!(
+        hint("a`id`").ends_with("git reset --keep 'origin/a`id`'"),
+        "{}",
+        hint("a`id`")
+    );
+    assert!(
+        hint("a'b").ends_with("git reset --keep 'origin/a'\\''b'"),
+        "{}",
+        hint("a'b")
+    );
+    assert!(hint("feat/child").ends_with("git reset --keep 'origin/feat/child'"));
+}
+
+/// Round 10, item 3: the metadata request names `github.com`, as the token request, the fetch
+/// and the push do, so a `GH_HOST` in the operator's environment cannot move it to another host.
+#[test]
+fn the_metadata_request_names_github_com() {
+    let gh = gh();
+    let git = Script::new("1: a = 1: b same", true);
+    super::super::run(&gh, &link(), Some(PARENT), &git).expect("restack");
+    let calls = gh.calls();
+    let metadata: Vec<&str> = calls
+        .iter()
+        .map(|(args, _)| args.as_str())
+        .filter(|args| args.contains("pulls/5"))
+        .collect();
+    assert_eq!(
+        metadata,
+        ["api --hostname github.com repos/o/r/pulls/5"],
+        "{calls:?}"
+    );
+}

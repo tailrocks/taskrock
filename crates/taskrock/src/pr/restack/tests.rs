@@ -1,5 +1,6 @@
 use self::support::{PARENT, Script, gh, link};
 use super::Output;
+mod alternates;
 mod bare_roots;
 mod discovery;
 mod env_allowlist;
