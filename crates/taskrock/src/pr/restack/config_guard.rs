@@ -183,12 +183,6 @@ fn check_setting(git: &dyn Git, setting: &Setting, base: Option<&Path>) -> Resul
     let file = setting.origin.strip_prefix("file:").map(Path::new);
     if let (Some(root), Some(base), Some(file)) = (git.work_tree(), base, file) {
         let file = base.join(file);
-        if tracked_path(&file, &root) {
-            return Err(format!(
-                "it is read from {}, inside the work tree",
-                file.display()
-            ));
-        }
         if is_include(&setting.key) {
             let target = file.parent().unwrap_or(base).join(&setting.value);
             if setting.value.starts_with('~') || tracked_path(&target, &root) {
