@@ -168,7 +168,7 @@ impl HookGit {
             ("GIT_CONFIG_GLOBAL".into(), global.into()),
         ];
         Self {
-            real: RealGit::with_env(env),
+            real: RealGit::with_env(env, Some(root.clone())),
             root,
             bare_origin,
         }

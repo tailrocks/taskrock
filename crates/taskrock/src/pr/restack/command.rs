@@ -10,7 +10,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -52,19 +52,30 @@ const PROGRAM_VARIABLES: [&str; 5] = [
 #[derive(Debug)]
 pub struct RealGit {
     env: Vec<(OsString, OsString)>,
+    /// The work tree the process runs in: the nearest ancestor of its cwd that holds `.git`.
+    root: Option<PathBuf>,
 }
 
 impl RealGit {
     /// The environment of this process, as the CLI runs it.
     #[must_use]
     pub fn inherited() -> Self {
-        Self::with_env(std::env::vars_os().collect())
+        let root = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| work_tree_of(&cwd));
+        Self::with_env(std::env::vars_os().collect(), root)
     }
 
-    /// An explicit, complete operator environment.
+    /// An explicit, complete operator environment and the work tree it runs in.
     #[must_use]
-    pub fn with_env(env: Vec<(OsString, OsString)>) -> Self {
-        Self { env }
+    pub fn with_env(env: Vec<(OsString, OsString)>, root: Option<PathBuf>) -> Self {
+        Self { env, root }
+    }
+
+    /// The work tree this spawner guards, when it was found.
+    #[must_use]
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
     }
 
     fn operator(&self, args: &[OsString]) -> Command {
@@ -110,6 +121,15 @@ fn finish(mut command: Command) -> Result<Output, String> {
         success: result.status.success(),
         text: String::from_utf8_lossy(&result.stdout).into_owned(),
     })
+}
+
+/// The canonical nearest ancestor of `start` that holds `.git` (a file or a directory). Runs no program.
+fn work_tree_of(start: &Path) -> Option<PathBuf> {
+    let start = start.canonicalize().ok()?;
+    start
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .map(Path::to_path_buf)
 }
 
 /// Whether `value`, split into words, names a file at or below `root`.

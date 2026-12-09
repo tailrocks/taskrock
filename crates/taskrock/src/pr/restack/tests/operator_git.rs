@@ -148,7 +148,7 @@ impl Fixture {
             env.push((name.into(), value.into()));
         }
         let operator = OperatorGit {
-            real: RealGit::with_env(env),
+            real: RealGit::with_env(env, Some(self.path())),
             root: self.path(),
             bare: serve_origin_locally.then(|| self.bare()),
         };
