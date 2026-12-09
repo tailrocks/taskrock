@@ -216,3 +216,26 @@ fn i14_every_identity_git_prints_is_parsed() {
     );
     assert_rows(rows);
 }
+
+/// I24: an identity needs a name and an email, whatever else it holds; a line that is not
+/// `Name <email> <time> <zone>` is not one.
+#[test]
+fn i24_an_identity_needs_a_name_and_an_email() {
+    let rows = [
+        ("a full identity", "N <n@x> 1700000000 +0000\n", true),
+        ("no name", " <n@x> 1700000000 +0000\n", false),
+        ("no email", "N <> 1700000000 +0000\n", false),
+        ("no angle brackets", "N n@x 1700000000 +0000\n", false),
+        ("two lines", "N <n@x> 1 +0000\nM <m@x> 1 +0000\n", false),
+    ]
+    .into_iter()
+    .map(|(name, text, ok)| {
+        let outcome = match (Ident::parse(text), ok) {
+            (Some(_), true) | (None, false) => Ok(()),
+            (got, _) => Err(format!("got {got:?}")),
+        };
+        (format!("I24 {name}"), outcome)
+    })
+    .collect();
+    assert_rows(rows);
+}
