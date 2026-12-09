@@ -1,16 +1,18 @@
-//! Round 8 guards (test review A8): the plain forms decision 1 and 2 keep are served, so the
-//! byte rules refuse no ordinary layout: a relative plain `core.worktree`, a plain
-//! `worktreeConfig`, a linked worktree whose common config names a plain work tree, and a
-//! submodule whose Git directory `absorbgitdirs` put in `.git/modules`. Keywords in quoted
-//! subsections, values and continued values are no keys (round-8 follow-up).
+//! Layouts and settings that must be served. Restack reads no config for roots (round 9,
+//! decision 1), so no ordinary setting or layout can be refused for its shape: a relative plain
+//! `core.worktree`, a plain `worktreeConfig`, a linked worktree whose common config names a
+//! plain work tree, a submodule whose Git directory `absorbgitdirs` put in `.git/modules`,
+//! keywords in quoted subsections and values, ordinary settings that merely hold a keyword
+//! (O1), a worktree made with `--relative-paths` (O2), the `.bare` layout (O3) and a bare
+//! repository kept as `.git` (O4).
 #![cfg(unix)]
 
 use std::{fs, path::PathBuf};
 
-use super::http_remote::{DERIVED, Mode, Run, Server};
+use super::http_remote::{DERIVED, Mode, Run, Server, served_by};
 use super::ignored_settings::check;
-use super::layouts::{clone_settings, report};
-use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES};
+use super::layouts::{bare_layout, clone_settings, global_identity, report};
+use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES};
 use super::real_git::git;
 use super::roots::linked;
 use super::wrappers::assert_rows;
@@ -123,4 +125,170 @@ fn k2_a_continued_value_is_not_a_key() {
     let shown = String::from_utf8_lossy(&shown.stdout);
     assert!(shown.contains("WorkTree"), "control: Git reads {shown:?}");
     assert_rows(vec![served(&fx, "K2 continued value", fx.path())]);
+}
+
+/// O1: settings and comments that hold a keyword but are no work-tree, bare or include setting,
+/// each beside a control that has none of them.
+#[test]
+fn o1_ordinary_configs_are_served() {
+    let control = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let mut rows = vec![served(&control, "O1 control, none of them", control.path())];
+    let settings = [
+        ("extensions.relativeWorktrees", "true"),
+        ("worktree.guessRemote", "true"),
+        ("gc.worktreePruneExpire", "now"),
+        ("alias.barebones", "status"),
+        ("extensions.worktreeconfig", "true"),
+    ];
+    for (key, value) in settings {
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+        fx.config(key, value);
+        rows.push(served(&fx, &format!("O1 {key}"), fx.path()));
+    }
+    for comment in ["# worktree notes", "; bare minimum", "# include the docs"] {
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+        let config = fx.path().join(".git/config");
+        let mut text = fs::read_to_string(&config).expect("config");
+        text.push_str(comment);
+        text.push('\n');
+        fs::write(&config, text).expect("comment");
+        rows.push(served(&fx, &format!("O1 comment {comment}"), fx.path()));
+    }
+    assert_rows(rows);
+}
+
+/// Whether the Git on `PATH` is at least `major.minor`.
+fn git_at_least(major: u32, minor: u32) -> bool {
+    let out = std::process::Command::new("git").arg("--version").output();
+    let text = out.map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    let version = text.unwrap_or_default();
+    let mut numbers = version
+        .split_whitespace()
+        .nth(2)
+        .unwrap_or("0.0")
+        .split('.')
+        .filter_map(|part| part.parse::<u32>().ok());
+    let (have_major, have_minor) = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0));
+    (have_major, have_minor) >= (major, minor)
+}
+
+/// O2: `git worktree add --relative-paths` (Git 2.48) writes relative pointers and sets
+/// `extensions.relativeWorktrees`. Needs a Git 2.48 or later; CI names that leg.
+#[test]
+fn o2_a_worktree_made_with_relative_paths_is_served() {
+    if !git_at_least(2, 48) {
+        eprintln!("SKIP O2: git is older than 2.48 and has no --relative-paths");
+        return;
+    }
+    let mut rows = Vec::new();
+    for (name, from_linked) in [
+        ("O2 from the linked tree", true),
+        ("O2 from the main tree", false),
+    ] {
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+        let main = fx.path();
+        assert!(git(&main, &["checkout", "-q", "-b", "other"]));
+        let tree = fx.out.path().join("linked");
+        let text = tree.display().to_string();
+        assert!(git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--relative-paths",
+                &text,
+                "feat/child"
+            ]
+        ));
+        let pointer = fs::read_to_string(tree.join(".git")).expect("pointer");
+        assert!(
+            !pointer.contains(&fx.out.path().display().to_string()),
+            "control: {pointer}"
+        );
+        let cwd = if from_linked { tree } else { main };
+        rows.push(served(&fx, name, cwd));
+    }
+    assert_rows(rows);
+}
+
+/// O3: a `.bare` clone with a `.git` pointer file and worktrees beside it, run from a worktree
+/// and from the pointer's directory; and a sibling `proj.git` bare clone with its worktree inside
+/// it. The identity is the operator's global one, so no committed file supplies it.
+#[test]
+fn o3_the_bare_pointer_layout_is_served() {
+    let mut rows = Vec::new();
+    for (name, from_feat) in [
+        ("O3 .bare, from proj/feat", true),
+        ("O3 .bare, from proj", false),
+    ] {
+        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+        let (proj, feat) = bare_layout(&fx);
+        let identity = global_identity(&fx, "g@example.com");
+        let server = Server::start(fx.out.path(), Mode::Open);
+        let result = Run {
+            ambient: vec![identity],
+            server: Some(&server),
+            cwd: Some(if from_feat { feat } else { proj }),
+            ..Run::default()
+        }
+        .go(&fx);
+        report(name, &result);
+        rows.push((
+            name.to_owned(),
+            served_by(&fx, &server, &result, "g@example.com"),
+        ));
+    }
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let bare = fx.out.path().join("proj.git");
+    let (from, to) = (fx.path().display().to_string(), bare.display().to_string());
+    assert!(git(fx.out.path(), &["clone", "-q", "--bare", &from, &to]));
+    assert!(git(&bare, &["worktree", "add", "-q", "feat", "feat/child"]));
+    let identity = global_identity(&fx, "g@example.com");
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        ambient: vec![identity],
+        server: Some(&server),
+        cwd: Some(bare.join("feat")),
+        ..Run::default()
+    }
+    .go(&fx);
+    report("O3 control proj.git/feat", &result);
+    rows.push((
+        "O3 control proj.git/feat".to_owned(),
+        served_by(&fx, &server, &result, "g@example.com"),
+    ));
+    assert_rows(rows);
+}
+
+/// O4: an operator's `b1/.git` that is itself a bare clone (`core.bare = true`), run from `b1`.
+/// Git calls it a bare repository; restack names the work tree itself, so it is served and
+/// pushed by the committer that repository names.
+#[test]
+fn o4_a_bare_repository_kept_as_dot_git_is_served() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let b1 = fx.out.path().join("b1");
+    fs::create_dir_all(&b1).expect("b1");
+    let dir = b1.join(".git");
+    let (from, to) = (fx.path().display().to_string(), dir.display().to_string());
+    assert!(git(&b1, &["clone", "-q", "--bare", &from, &to]));
+    for (key, value) in [
+        ("remote.origin.url", DERIVED),
+        ("user.email", COMMITTER),
+        ("user.name", "T"),
+    ] {
+        assert!(git(&dir, &["config", key, value]));
+    }
+    let bare = std::process::Command::new("git")
+        .args(["--git-dir"])
+        .arg(&dir)
+        .args(["config", "core.bare"])
+        .output()
+        .expect("git config");
+    assert_eq!(
+        String::from_utf8_lossy(&bare.stdout).trim(),
+        "true",
+        "control: not bare"
+    );
+    assert_rows(vec![served(&fx, "O4 b1/.git is a bare clone", b1)]);
 }

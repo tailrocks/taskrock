@@ -10,6 +10,7 @@ use std::{
 
 use crate::error::Error;
 
+use super::http_remote::{Mode, Run, Server, served_by};
 use super::operator_git::{COMMITTER, Fixture, SSH, absolute_path};
 use super::real_git::git;
 use super::wrappers::executable;
@@ -132,4 +133,121 @@ pub(super) fn clone_settings(dir: &Path) {
     assert!(git(dir, &["remote", "set-url", "origin", SSH]));
     assert!(git(dir, &["config", "user.email", COMMITTER]));
     assert!(git(dir, &["config", "user.name", "T"]));
+}
+
+/// A logging `git` at `<out>/<dir>/git` that runs `prelude` after it appends `CALL <args>` and
+/// its environment to `<out>/<dir with / as ->.log`; shown live, then its log cleared. Returns
+/// the directory and the log.
+pub(super) fn logging_git(fx: &Fixture, dir: &str, prelude: &str) -> (PathBuf, PathBuf) {
+    let log = fx.out.path().join(format!("{}.log", dir.replace('/', "-")));
+    let body = format!(
+        "{{ printf 'CALL %s\\n' \"$*\"; env; }} >> '{}'\n{prelude}",
+        log.display()
+    );
+    let wrapper = git_wrapper(fx, dir, &body);
+    let control = Command::new(&wrapper).arg("version").output();
+    assert!(
+        log.exists(),
+        "control: {} is not live: {control:?}",
+        wrapper.display()
+    );
+    fs::remove_file(&log).expect("clear the log");
+    (wrapper.parent().expect("dir").to_path_buf(), log)
+}
+
+/// The arguments of every `CALL` a logging `git` recorded in `log`.
+pub(super) fn calls(log: &Path) -> Vec<String> {
+    fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.strip_prefix("CALL "))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The refusal names `file`, no `git` from `log` ran, and the server saw nothing.
+pub(super) fn refused_unspawned(
+    result: &Result<u8, Error>,
+    log: &Path,
+    server: &super::http_remote::Server,
+    file: &str,
+) -> Result<(), String> {
+    let calls = calls(log).len();
+    let requests = server.requests().len();
+    eprintln!("ROW   git calls={calls} requests={requests}");
+    match result {
+        Err(Error::Refused(text)) if text.contains(file) && calls == 0 && requests == 0 => Ok(()),
+        other => Err(format!(
+            "wanted a refusal naming {file} with 0 calls and 0 requests; got {other:?}, \
+             {calls} calls, {requests} requests"
+        )),
+    }
+}
+
+/// Run from `cwd` with `ambient`, `without` removed from the minimal environment, and a clean
+/// `PATH`: the row is served and the pushed commit is by `email`.
+pub(super) fn serve_row(
+    fx: &Fixture,
+    name: &str,
+    run: Run<'_>,
+    email: &str,
+) -> (String, Result<(), String>) {
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        server: Some(&server),
+        ..run
+    }
+    .go(fx);
+    report(name, &result);
+    let mut outcome = served_by(fx, &server, &result, email);
+    if fx.marker().exists() {
+        outcome = Err("the planted program ran".to_owned());
+    }
+    (name.to_owned(), outcome)
+}
+
+/// Run from `cwd` with a logging `git` on `PATH`; the refusal must name `named`, with no `git`
+/// call and no request.
+pub(super) fn refused_row(
+    fx: &Fixture,
+    name: &str,
+    cwd: PathBuf,
+    named: &str,
+) -> (String, Result<(), String>) {
+    let (bin, log) = logging_git(fx, "okbin", "");
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        ambient: vec![("PATH", path_of(&[&bin]))],
+        server: Some(&server),
+        cwd: Some(cwd),
+        ..Run::default()
+    }
+    .go(fx);
+    report(name, &result);
+    (
+        name.to_owned(),
+        refused_unspawned(&result, &log, &server, named),
+    )
+}
+
+/// The common bare-clone layout: `proj/.bare` (a bare clone of the fixture), `proj/.git`
+/// holding `gitdir: ./.bare`, and `proj/feat` a linked worktree on `feat/child`. Returns
+/// `(proj, proj/feat)`. The bare clone holds no identity.
+pub(super) fn bare_layout(fx: &Fixture) -> (PathBuf, PathBuf) {
+    let proj = fx.out.path().join("proj");
+    fs::create_dir_all(&proj).expect("proj");
+    let (from, to) = (fx.path().display().to_string(), proj.join(".bare"));
+    assert!(git(
+        &proj,
+        &["clone", "-q", "--bare", &from, &to.display().to_string()]
+    ));
+    fs::write(proj.join(".git"), "gitdir: ./.bare\n").expect("pointer");
+    assert!(git(&proj, &["worktree", "add", "-q", "feat", "feat/child"]));
+    let feat = proj.join("feat");
+    (proj, feat)
+}
+
+/// An operator global config naming `email`, as the `GIT_CONFIG_GLOBAL` ambient variable.
+pub(super) fn global_identity(fx: &Fixture, email: &str) -> (&'static str, String) {
+    fx.global(&format!("[user]\n\tname = G\n\temail = {email}\n"))
 }

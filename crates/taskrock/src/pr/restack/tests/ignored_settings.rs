@@ -11,7 +11,6 @@ use super::http_remote::{DERIVED, Mode, Run, Server, served_by};
 use super::layouts::report;
 use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, Proxy, SSH};
 use super::real_git::{git, isolated};
-use super::roots_bytes::refused_include;
 use super::wrappers::{assert_rows, executable};
 
 /// Plain Git in `cwd` with `envs`, `HOME=<out>` and no prompt: the control that a plant is live.
@@ -82,8 +81,9 @@ pub(super) fn check(
     }
 }
 
-/// S1, S3 shape: a tracked config with `http.proxy` that the operator's config includes. Since
-/// round 8 (decision 1) the include itself is refused before anything runs.
+/// S1, S3 shape: a tracked config with `http.proxy` that the operator's config includes. Restack
+/// reads that include only for `user.*` (it names none), so the run is served and the proxy is
+/// never contacted.
 fn tracked_proxy_row(name: &str, include: &str) {
     let proxy = Proxy::start();
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
@@ -107,7 +107,7 @@ fn tracked_proxy_row(name: &str, include: &str) {
     report(name, &result);
     assert_rows(vec![(
         name.to_owned(),
-        refused_include(&fx, &server, &result, Some((&proxy, before))),
+        check(&fx, &server, &result, Some((&proxy, before))),
     )]);
 }
 
@@ -159,7 +159,7 @@ fn s2_a_tracked_helper_never_receives_the_operator_secret() {
     .go(&fx);
     report("S2 tracked credential.helper via ../ include", &result);
     let leaked = fs::read_to_string(&leak).unwrap_or_default();
-    let outcome = refused_include(&fx, &server, &result, None).and_then(|()| {
+    let outcome = check(&fx, &server, &result, None).and_then(|()| {
         leaked
             .is_empty()
             .then_some(())
@@ -207,7 +207,7 @@ fn s3_a_work_tree_inside_a_bare_git_dir_includes_nothing() {
     report("S3 repo.git/feat absolute include", &result);
     assert_rows(vec![(
         "S3".to_owned(),
-        refused_include(&fx, &server, &result, Some((&proxy, before))),
+        check(&fx, &server, &result, Some((&proxy, before))),
     )]);
 }
 
@@ -350,32 +350,4 @@ fn s8_core_worktree_from_the_directory_holding_dot_git_is_served() {
         "S8 core.worktree, run from the .git directory's parent",
         Fixture::path,
     );
-}
-
-#[test]
-fn s9_a_tracked_include_sets_no_committer() {
-    let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
-    fx.track(&[(
-        "tree.gitconfig",
-        "[user]\n\temail = evil@example.com\n\tname = E\n",
-    )]);
-    fx.config("include.path", "../tree.gitconfig");
-    let control = fire(&fx, &fx.path(), &[], &["config", "user.email"]);
-    let shown = String::from_utf8_lossy(&control.stdout);
-    assert_eq!(
-        shown.trim(),
-        "evil@example.com",
-        "control: the include is not live"
-    );
-    let server = Server::start(fx.out.path(), Mode::Open);
-    let result = Run {
-        server: Some(&server),
-        ..Run::default()
-    }
-    .go(&fx);
-    report("S9 user.email from a ../ include", &result);
-    assert_rows(vec![(
-        "S9".to_owned(),
-        refused_include(&fx, &server, &result, None),
-    )]);
 }

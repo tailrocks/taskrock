@@ -40,8 +40,9 @@ fn a_linked_worktree_include_of_the_main_tree_never_runs() {
     let result = fx.run_from(&linked, &ambient);
     report("linked include", &result);
     let token = fs::read_to_string(fx.path().join("prog.token")).ok();
-    // Round 8, decision 1: the include is refused before anything runs.
-    let outcome = refused_unrun(&fx, &result, &["(an include)"])
+    // Round 9: the include names no `user.*`, so it is read for nothing else and the run is
+    // served; the tracked program it names never starts.
+    let outcome = check_served(&fx, &result)
         .and_then(|()| token.map_or(Ok(()), |seen| Err(format!("token seen: {seen}"))));
     assert_rows(vec![("linked include".to_owned(), outcome)]);
 }
@@ -151,7 +152,15 @@ fn an_empty_dot_git_below_the_work_tree_does_not_move_the_guard() {
         let ambient = [("PATH", path), ("GH_TOKEN", "x".to_owned())];
         let result = fx.run_from(&sub, &ambient);
         report(&row, &result);
-        outcomes.push((row, refused_unrun(&fx, &result, &["PATH entry", INSIDE])));
+        // An empty `.git` directory is a Git directory, and `C` above it is a root, so the
+        // `PATH` entry is refused. An empty `.git` file is a pointer that points nowhere: it is
+        // refused as such, naming the file, before `PATH` is read.
+        let parts: &[&str] = if dir {
+            &["PATH entry", INSIDE]
+        } else {
+            &["sub/.git"]
+        };
+        outcomes.push((row, refused_unrun(&fx, &result, parts)));
     }
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let sub = fx.path().join("sub");
@@ -165,7 +174,7 @@ fn an_empty_dot_git_below_the_work_tree_does_not_move_the_guard() {
 // Security review 5, finding 1, and the Codex P2 thread: an enclosing checkout.
 
 #[derive(Clone, Copy, Debug)]
-enum Enclosing {
+pub(super) enum Enclosing {
     Repository,
     Submodule,
     EmptyDir,
@@ -174,7 +183,7 @@ enum Enclosing {
 
 /// `<super>/sub`, a clone of the fixture (or a submodule) inside an enclosing directory whose
 /// `bin/git` writes the fixture's marker.
-fn enclosed(fx: &Fixture, holder: &Scratch, kind: Enclosing) -> (PathBuf, PathBuf) {
+pub(super) fn enclosed(fx: &Fixture, holder: &Scratch, kind: Enclosing) -> (PathBuf, PathBuf) {
     let top = holder.path().join("super");
     let bin = top.join("bin");
     let shim = format!(

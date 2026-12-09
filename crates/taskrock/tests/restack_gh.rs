@@ -178,21 +178,22 @@ fn refuses_a_gh_that_a_path_symlink_points_into_the_work_tree() -> io::Result<()
     Ok(())
 }
 
-/// Round 7, interrogate 6 finding 5: `<out>/hostile` is the work tree only through
-/// `core.worktree`; its `bin` is first on `PATH`.
-fn core_worktree_setup() -> io::Result<(Setup, PathBuf)> {
-    let setup = Setup::new()?;
+/// `<out>/hostile` is the work tree only through `core.worktree`; `hidden` puts the setting behind
+/// a comment that ends in a backslash.
+fn name_hostile(setup: &Setup, hidden: bool) -> io::Result<PathBuf> {
     let hostile = setup.out("hostile");
     fs::create_dir_all(&hostile)?;
-    let status = Command::new("git")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .arg("-C")
-        .arg(setup.root.path())
-        .args(["config", "core.worktree"])
-        .arg(&hostile)
-        .status()?;
-    assert!(status.success());
+    let config = setup.root.path().join(".git/config");
+    let text = fs::read_to_string(&config)?;
+    let lead = if hidden { "\t# c = \\\n" } else { "" };
+    let section = format!("[core]\n{lead}\tworktree = {}\n", hostile.display());
+    fs::write(&config, format!("{text}{section}"))?;
+    Ok(hostile)
+}
+
+fn core_worktree_setup() -> io::Result<(Setup, PathBuf)> {
+    let setup = Setup::new()?;
+    let hostile = name_hostile(&setup, false)?;
     Ok((setup, hostile))
 }
 
@@ -215,7 +216,6 @@ fn live_evil_gh(setup: &Setup, dir: &Path) -> io::Result<()> {
 fn refused_before_gh(setup: &Setup, bin: &Path, entry: &str) -> io::Result<()> {
     let output = setup.restack(bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
     let stderr = String::from_utf8_lossy(&output.stderr);
-    eprintln!("ROW stderr={stderr:?} marker={:?}", setup.read("marker"));
     let text = format!(
         "PATH entry {entry} is a dangling link or inside the work tree; restack refuses it"
     );
@@ -230,12 +230,84 @@ fn refused_before_gh(setup: &Setup, bin: &Path, entry: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// A `git` at `<bin>/git` that logs `CALL <args>` and its environment to `<out>/git-calls`, then
+/// runs the real one; shown live, then its log cleared.
+fn logging_git(setup: &Setup, bin: &Path) -> io::Result<()> {
+    let real = which_git().ok_or_else(|| io::Error::other("no git on PATH"))?;
+    let log = setup.out("git-calls");
+    let body = format!(
+        "#!/bin/sh\n{{ printf 'CALL %s\\n' \"$*\"; env; }} >> '{}'\nexec '{}' \"$@\"\n",
+        log.display(),
+        real.display()
+    );
+    executable(&bin.join("git"), &body)?;
+    Command::new(bin.join("git")).arg("version").output()?;
+    assert!(log.exists(), "control: the planted git is not live");
+    fs::remove_file(log)
+}
+
+/// The operator's `gh` ran with the token: it recorded `GH_TOKEN` in its environment.
+fn gh_saw_token(setup: &Setup) -> bool {
+    setup.read("gh-env").contains("GH_TOKEN=SECRET-TOKEN-123")
+}
+
+/// G1 (round 9): tracked `<root>/bin/{git,gh}` first on `PATH`, `core.worktree` hidden behind a
+/// comment: the run fails before anything starts and the token is never seen.
 #[test]
-fn r2_a_gh_in_a_core_worktree_path_entry_never_runs() -> io::Result<()> {
+fn g1_a_tracked_gh_in_the_tree_never_runs() -> io::Result<()> {
+    let setup = Setup::new()?;
+    name_hostile(&setup, true)?;
+    let bin = setup.root.path().join("bin");
+    logging_git(&setup, &bin)?;
+    executable(&bin.join("gh"), &setup.gh_body())?;
+    let output = setup.restack(&bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
+    let (calls, stderr) = (
+        setup.read("git-calls"),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        calls.is_empty() && !gh_saw_token(&setup),
+        "a tracked program ran: {calls}"
+    );
+    Ok(())
+}
+
+/// G1b, the control of G1: the same config with a clean `PATH` runs the operator's `gh` outside
+/// the tree, and it sees the token.
+#[test]
+fn g1b_the_same_config_with_a_clean_path_runs_the_operators_gh() -> io::Result<()> {
+    let setup = Setup::new()?;
+    name_hostile(&setup, true)?;
+    executable(&setup.out("bin/gh"), &setup.gh_body())?;
+    setup.restack(&setup.out("bin"), &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
+    assert!(
+        gh_saw_token(&setup),
+        "the operator's gh did not run with the token"
+    );
+    Ok(())
+}
+
+/// G3 (round 9, the trust boundary, replacing `r2`): `core.worktree` names `<out>/hostile` and
+/// nothing else, so the operator's `gh` in its `bin` runs and sees `GH_TOKEN`; its `git` does not.
+#[test]
+fn g3_a_gh_in_a_core_worktree_named_dir_runs() -> io::Result<()> {
     let (setup, hostile) = core_worktree_setup()?;
     let bin = hostile.join("bin");
-    live_evil_gh(&setup, &bin)?;
-    refused_before_gh(&setup, &bin, &bin.display().to_string())
+    logging_git(&setup, &bin)?;
+    executable(&bin.join("gh"), &setup.gh_body())?;
+    let output = setup.restack(&bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        gh_saw_token(&setup),
+        "the operator's gh did not run with the token: {stderr}"
+    );
+    assert!(!stderr.contains("inside the work tree"), "{stderr}");
+    assert!(
+        !setup.read("git-calls").contains("GH_TOKEN="),
+        "a git call saw the token"
+    );
+    Ok(())
 }
 
 #[test]
@@ -256,43 +328,6 @@ fn i2_a_gh_in_a_firmlink_path_entry_never_runs() -> io::Result<()> {
     live_evil_gh(&setup, &bin)?;
     let entry = format!("/System/Volumes/Data{}", bin.canonicalize()?.display());
     refused_before_gh(&setup, Path::new(&entry), &entry)
-}
-
-/// Round 8, decision 1 (test review A5): `[core] worktree = <hostile>` on one line. No program
-/// from `<hostile>/bin` starts, `git` or `gh`.
-#[test]
-fn r2_oneline_no_program_from_the_core_worktree_starts() -> io::Result<()> {
-    let setup = Setup::new()?;
-    let hostile = setup.out("hostile");
-    let bin = hostile.join("bin");
-    let log = setup.out("calls");
-    let real = which_git().ok_or_else(|| io::Error::other("no git on PATH"))?;
-    let record = format!(
-        "printf 'CALL %s %s\\n' \"$(basename \"$0\")\" \"$*\" >> '{}'",
-        log.display()
-    );
-    executable(
-        &bin.join("git"),
-        &format!("#!/bin/sh\n{record}\nexec '{}' \"$@\"\n", real.display()),
-    )?;
-    executable(&bin.join("gh"), &format!("#!/bin/sh\n{record}\nexit 1\n"))?;
-    Command::new(bin.join("git")).arg("version").output()?;
-    assert!(log.exists(), "control: the planted git is not live");
-    fs::remove_file(&log)?;
-    let config = setup.root.path().join(".git/config");
-    let text = fs::read_to_string(&config)?;
-    fs::write(
-        &config,
-        format!("{text}[core] worktree = {}\n", hostile.display()),
-    )?;
-    let output = setup.restack(&bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
-    let calls = setup.read("calls");
-    eprintln!(
-        "ROW R2-oneline status={:?} calls={calls:?}",
-        output.status.code()
-    );
-    assert!(!output.status.success() && calls.is_empty(), "{calls}");
-    Ok(())
 }
 
 /// The first `git` on the developer's absolute `PATH`.

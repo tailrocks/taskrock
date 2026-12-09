@@ -9,7 +9,6 @@ use super::http_remote::{DERIVED, Mode, Run, Server};
 use super::ignored_settings::{check, core_worktree_row, fire};
 use super::layouts::report;
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, Proxy, SSH};
-use super::roots_bytes::refused_include;
 use super::wrappers::{assert_rows, executable};
 
 /// A program outside the tree that logs each call to `<out>/<name>.log` and fails.
@@ -151,11 +150,7 @@ fn operator_http_row(name: &str, global: bool) {
     .go(&fx);
     report(name, &result);
     let proxy = Some((&proxy, before));
-    let outcome = if global {
-        check(&fx, &server, &result, proxy)
-    } else {
-        refused_include(&fx, &server, &result, proxy)
-    };
+    let outcome = check(&fx, &server, &result, proxy);
     assert_rows(vec![(name.to_owned(), outcome)]);
 }
 

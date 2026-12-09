@@ -16,7 +16,7 @@ use super::super::Sealed;
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, path_with};
 use super::wrappers::{assert_rows, check_served, executable, network_probe};
 
-const DROPPED: [&str; 39] = [
+const DROPPED: [&str; 38] = [
     "http_proxy",
     "HTTP_PROXY",
     "SSH_AUTH_SOCK",
@@ -24,7 +24,6 @@ const DROPPED: [&str; 39] = [
     "GIT_SSH_COMMAND",
     "GIT_ASKPASS",
     "SSH_ASKPASS",
-    "GIT_CONFIG_GLOBAL",
     "BASH_ENV",
     "ENV",
     "PYTHONPATH",
@@ -105,7 +104,7 @@ fn kept(out: &Path) -> Vec<(&'static str, String)> {
     for name in ["HOME", "TMPDIR", "GH_CONFIG_DIR", "XDG_CONFIG_HOME"] {
         kept.push((name, dir.clone()));
     }
-    for name in ["GIT_SSL_CAINFO", "SSL_CERT_FILE"] {
+    for name in ["GIT_SSL_CAINFO", "SSL_CERT_FILE", "GIT_CONFIG_GLOBAL"] {
         kept.push((name, ca.display().to_string()));
     }
     for (name, url) in [
@@ -172,6 +171,8 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
         ("GIT_SSL_CAINFO", text(link.join("ca.pem"))),
         ("SSL_CERT_FILE", text(canonical.join("ca.pem"))),
         ("SSL_CERT_FILE", text(link.join("ca.pem"))),
+        ("GIT_CONFIG_GLOBAL", text(raw.join("ca.pem"))),
+        ("GIT_CONFIG_GLOBAL", text(link.join("ca.pem"))),
         ("HTTPS_PROXY", "proxy.example:3128".to_owned()),
         ("https_proxy", "ftp://proxy.example".to_owned()),
         ("ALL_PROXY", text(raw.join("sock"))),
@@ -200,6 +201,8 @@ fn sealed_env_accepts_a_path_that_does_not_exist() {
     let rows: Vec<(&str, String)> = vec![
         ("GIT_SSL_CAINFO", text(missing.join("ca.pem"))),
         ("SSL_CERT_FILE", text(missing.join("ca.pem"))),
+        ("GIT_CONFIG_GLOBAL", text(missing.join("gitconfig"))),
+        ("GIT_CONFIG_GLOBAL", "/dev/null".to_owned()),
         ("HOME", text(missing.clone())),
     ];
     let refused: Vec<String> = rows

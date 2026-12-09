@@ -6,6 +6,8 @@ use std::fs;
 
 use crate::error::Error;
 
+use super::super::{Remote, Token};
+
 use super::http_remote::{BASIC, DERIVED, Mode, Run, Server, TOKEN, served_by};
 use super::layouts::{git_wrapper, path_of, report};
 use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES};
@@ -71,6 +73,12 @@ fn t2_no_git_child_sees_a_gh_variable_and_queries_see_no_token() {
         .collect();
     if recorded.is_empty() {
         problems.push("the logging git recorded no call".to_owned());
+    }
+    // The identity reads (round 9) are queries too: they must have run, and without a token.
+    for needed in ["var GIT_COMMITTER_IDENT", "config --show-origin"] {
+        if !recorded.iter().any(|(args, _)| args.contains(needed)) {
+            problems.push(format!("no git call ran `{needed}`"));
+        }
     }
     let secret = BASIC.trim_start_matches("Basic ");
     for (args, env) in &recorded {
@@ -174,4 +182,25 @@ fn t5_a_redirect_is_not_followed_and_no_other_host_gets_the_token() {
         Err(format!("result={result:?} other server saw {seen:?}"))
     };
     assert_rows(vec![("T5".to_owned(), outcome)]);
+}
+
+/// M5b: the token header is scoped to the remote's URL and is the only header, with redirects
+/// off: no request to any other URL can carry it.
+#[test]
+fn m5b_the_token_header_is_scoped_to_the_remote_url() {
+    let remote = Remote::new(DERIVED.to_owned(), Token::parse(TOKEN).expect("token"));
+    let settings = remote.settings();
+    let headers: Vec<&str> = settings
+        .iter()
+        .map(|(key, _)| key.as_str())
+        .filter(|key| key.to_lowercase().ends_with("extraheader"))
+        .collect();
+    assert_eq!(headers, ["http.https://github.com/o/r.git.extraHeader"]);
+    let get = |name: &str| {
+        settings
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(get("http.followRedirects"), Some("false"));
 }

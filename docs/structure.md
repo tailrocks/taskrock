@@ -130,7 +130,6 @@ There are three kinds of tests.
   - `src/pr/restack/tests/ignored_settings.rs`
   - `src/pr/restack/tests/ignored_twins.rs`
   - `src/pr/restack/tests/token.rs`
-  - `src/pr/restack/tests/roots_order.rs`
   - `src/pr/restack/tests/inode.rs`
   - `src/pr/restack/tests/env_network.rs`
   - `src/pr/restack/tests/onto_kind.rs`
@@ -138,13 +137,17 @@ There are three kinds of tests.
   - `src/pr/restack/tests/resolver.rs`
   - `src/pr/restack/tests/pinned.rs`
   - `src/pr/restack/tests/onto_from.rs`
-  - `src/pr/restack/tests/roots_bytes.rs`
   - `src/pr/restack/tests/roots_served.rs`
   - `src/pr/restack/tests/git_unit.rs`
   - `src/pr/restack/tests/bare_roots.rs`
   - `src/pr/restack/tests/network_reads.rs`
   - `src/pr/restack/tests/network_errors.rs`
-  - `src/pr/restack/tests/mutants.rs`
+  - `src/pr/restack/tests/discovery.rs`
+  - `src/pr/restack/tests/hostile_config.rs`
+  - `src/pr/restack/tests/hostile_spellings.rs`
+  - `src/pr/restack/tests/identity.rs`
+  - `src/pr/restack/tests/identity_roots.rs`
+  - `src/pr/restack/tests/path_guard.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`

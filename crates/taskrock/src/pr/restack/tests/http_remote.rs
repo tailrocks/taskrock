@@ -266,6 +266,8 @@ pub(super) struct Run<'a> {
     pub(super) cwd: Option<PathBuf>,
     pub(super) parent: Option<String>,
     pub(super) token: &'a str,
+    /// Variables of the minimal environment to leave out.
+    pub(super) without: Vec<&'static str>,
 }
 
 impl Default for Run<'_> {
@@ -276,6 +278,7 @@ impl Default for Run<'_> {
             cwd: None,
             parent: None,
             token: TOKEN,
+            without: Vec::new(),
         }
     }
 }
@@ -303,6 +306,7 @@ impl Run<'_> {
             env.retain(|(have, _)| have != name);
             env.push((name.into(), value.into()));
         }
+        env.retain(|(name, _)| !self.without.iter().any(|without| name == *without));
         let cwd = self.cwd.clone().unwrap_or_else(|| fx.path());
         let git = HttpGit {
             real: RealGit::with_env(env, Some(cwd)),
