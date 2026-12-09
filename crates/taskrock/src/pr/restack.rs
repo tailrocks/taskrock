@@ -11,7 +11,7 @@
 //! `sealed::Sealed::with_roots`).
 //!
 //! Trusted: the operator's own `.git` directory, its metadata files and the operator's
-//! environment. They are still validated defensively (`landing::check`,
+//! environment. They are still validated defensively (`landing::check`, `identity::check`,
 //! `alternates::Alternates::read`, `untrusted::Roots::discover`), but restack makes no claim
 //! against an attacker who can write them: that attacker already controls the repository, and
 //! work-tree content alone cannot write `.git/objects/info/alternates`,
@@ -34,6 +34,7 @@ use crate::{
 mod alternates;
 mod command;
 mod git;
+mod identity;
 mod landing;
 mod launch;
 mod program_path;

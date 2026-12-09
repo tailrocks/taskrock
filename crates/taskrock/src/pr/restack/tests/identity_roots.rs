@@ -286,9 +286,9 @@ fn i5b_a_committed_bare_config_is_refused_for_the_identity() {
     )]);
 }
 
-/// Adversary: `committer.*` from a tracked include, which Git prefers over `user.*`.
+/// I7 (round 13): `committer.*` from a tracked include, which Git prefers over `user.*`.
 #[test]
-fn adv_committer_section_in_tracked_include_is_refused() {
+fn i7_a_committer_section_in_a_tracked_include_is_refused() {
     let evil = "[committer]\n\temail = evil@example.com\n\tname = E\n";
     let mut rows = Vec::new();
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
@@ -321,10 +321,10 @@ fn adv_committer_section_in_tracked_include_is_refused() {
     assert_rows(rows);
 }
 
-/// Adversary: the tracked include names no `user.*` itself; it includes a file outside every
+/// I8 (round 13): the tracked include names no `user.*` itself; it includes a file outside every
 /// root that holds another identity, which then overrides the repository's own.
 #[test]
-fn adv_tracked_include_chains_to_an_outside_identity() {
+fn i8_a_tracked_include_that_chains_to_an_outside_identity_is_refused() {
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
     let other = fx.out.path().join("other-identity.gitconfig");
     fs::write(

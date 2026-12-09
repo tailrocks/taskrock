@@ -28,6 +28,7 @@ use crate::scratch::{self, Scratch};
 
 use super::{
     Git, Output, Place, Query, Remote,
+    identity::{self, Ident},
     program_path::inside_any,
     sealed::{self, Sealed},
     untrusted::no_work_tree,
@@ -191,28 +192,26 @@ impl RealGit {
     }
 
     /// The committer identity Git reports for the operator, as `user.name` and `user.email`,
-    /// read once. It is refused when a file a pull request can write sets either.
+    /// read once and checked against the operator's own configuration (`identity::check`).
     fn identity(&self) -> Result<&[Pair], String> {
         self.identity
             .get_or_init(|| {
-                let refuse = |why: &str| format!("cannot read the committer identity: {why}");
-                let answer = self.query(Query::Identity)?;
-                let pairs = answer
+                let asked = |query| {
+                    self.query(query)
+                        .map_err(|error| format!("cannot read the committer identity: {error}"))
+                };
+                let answer = asked(Query::Identity)?;
+                let ident = answer
                     .success
-                    .then(|| parse_ident(&answer.text))
+                    .then(|| Ident::parse(&answer.text))
                     .flatten()
-                    .ok_or_else(|| refuse("git var GIT_COMMITTER_IDENT gave no identity"))?;
-                let origins = self.query(Query::IdentityOrigins)?;
+                    .ok_or("cannot read the committer identity: git var GIT_COMMITTER_IDENT gave no identity")?;
+                let config = asked(Query::IdentityConfig)?;
                 let sealed = self.sealed()?;
-                for file in origin_files(&origins.text) {
-                    if !sealed.may_set_identity(Path::new(file)) {
-                        return Err(format!(
-                            "{file} sets the committer identity from inside the work tree; \
-                             restack refuses it"
-                        ));
-                    }
-                }
-                Ok(pairs.to_vec())
+                identity::check(&ident, &config.text, sealed.env(), |file| {
+                    sealed.may_set_identity(file)
+                })?;
+                Ok(ident.settings().to_vec())
             })
             .as_deref()
             .map_err(Clone::clone)
@@ -226,29 +225,6 @@ impl RealGit {
         }
         Ok(text.to_owned())
     }
-}
-
-/// `user.name` and `user.email` from `Name <email> <time> <zone>`, as Git prints an identity.
-fn parse_ident(text: &str) -> Option<[Pair; 2]> {
-    let line = text.strip_suffix('\n').unwrap_or(text);
-    let (head, _zone) = line.rsplit_once(' ')?;
-    let (head, _time) = head.rsplit_once(' ')?;
-    let (name, rest) = head.rsplit_once('<')?;
-    let email = rest.strip_suffix('>')?;
-    let name = name.strip_suffix(' ').unwrap_or(name);
-    (!name.is_empty() && !email.is_empty() && !line.contains('\n')).then(|| {
-        [
-            ("user.name".to_owned(), name.to_owned()),
-            ("user.email".to_owned(), email.to_owned()),
-        ]
-    })
-}
-
-/// The files named by `config --show-origin -z`: each record is `<origin>\0<key>\n<value>\0`.
-fn origin_files(text: &str) -> impl Iterator<Item = &str> {
-    text.split('\0')
-        .step_by(2)
-        .filter_map(|origin| origin.strip_prefix("file:"))
 }
 
 /// No system or global config, and exactly `settings` as `GIT_CONFIG_*` pairs.
@@ -278,7 +254,17 @@ impl Git for RealGit {
     fn query(&self, query: Query) -> Result<Output, String> {
         let mut command = self.sealed()?.query_command()?;
         command.args(query.args());
-        finish(Ok(command))
+        let result = command.output().map_err(|error| error.to_string())?;
+        let text = String::from_utf8(result.stdout).map_err(|_| {
+            format!(
+                "git {} printed text that is not UTF-8",
+                query.args().join(" ")
+            )
+        })?;
+        Ok(Output {
+            success: result.status.success(),
+            text,
+        })
     }
 
     fn run(&self, place: Place<'_>, args: &[&str]) -> Result<Output, String> {

@@ -16,9 +16,9 @@ pub enum Query {
     ObjectFormat,
     /// The committer identity Git itself would use (`git var GIT_COMMITTER_IDENT`).
     Identity,
-    /// Where each `user.name` and `user.email` comes from, so one set by a file a pull request
-    /// can write is refused.
-    IdentityOrigins,
+    /// Every identity key and include directive Git read, with the file that holds it
+    /// (`identity::check` judges them).
+    IdentityConfig,
 }
 
 impl Query {
@@ -29,12 +29,12 @@ impl Query {
             Self::Version => &["version"],
             Self::ObjectFormat => &["rev-parse", "--show-object-format"],
             Self::Identity => &["var", "GIT_COMMITTER_IDENT"],
-            Self::IdentityOrigins => &[
+            Self::IdentityConfig => &[
                 "config",
                 "--show-origin",
                 "-z",
                 "--get-regexp",
-                "^user\\.(name|email)$",
+                "^(committer|user)\\.(name|email)$|^include(if\\..*)?\\.path$",
             ],
         }
     }
