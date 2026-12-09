@@ -1,1 +1,1 @@
-{"number":5,"node_id":"P","state":"open","merged":false,"base":{"ref":"main","repo":{"full_name":"o/r","default_branch":"main"}},"head":{"ref":"feat/child","sha":"oldhead","repo":{"full_name":"fork/r"}}}
+{"number":5,"node_id":"P","state":"open","merged":false,"base":{"ref":"main","repo":{"full_name":"o/r","default_branch":"main"}},"head":{"ref":"feat/child","sha":"2222222222222222222222222222222222222222","repo":{"full_name":"fork/r"}}}

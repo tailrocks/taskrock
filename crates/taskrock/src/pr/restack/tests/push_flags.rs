@@ -13,7 +13,9 @@ fn push_disables_submodule_recursion_and_keeps_lease_and_no_follow_tags() {
     assert!(push.contains(" --recurse-submodules=no "), "{push}");
     assert!(push.contains(" --no-follow-tags "), "{push}");
     assert!(
-        push.contains(" --force-with-lease=refs/heads/feat/child:oldhead "),
+        push.contains(
+            " --force-with-lease=refs/heads/feat/child:2222222222222222222222222222222222222222 "
+        ),
         "{push}"
     );
 }

@@ -65,3 +65,28 @@ fn g2_the_range_diff_call_has_two_ranges_that_cannot_be_options() {
         "range-diff calls {ranges:?}, result {result:?}"
     );
 }
+
+/// G3: a head Git resolves to anything but a full hex id is refused before the detach call, so
+/// that call never carries a value that could be an option.
+#[test]
+fn g3_a_head_that_is_not_a_full_oid_is_refused_before_checkout() {
+    use super::support::{PARENT, Script, gh, link, ok};
+    let git = Script::with(vec![
+        ("operator: version", ok("git version 2.54.0\n")),
+        ("network: fetch", ok("")),
+        (
+            "private: rev-parse --verify --quiet refs/remotes/origin/feat/child^{commit}",
+            ok("-oldhead\n"),
+        ),
+    ]);
+    let gh = gh();
+    let result = super::super::run(&gh, &link(), Some(PARENT), &git);
+    let calls = git.calls.borrow();
+    assert!(
+        result
+            .as_ref()
+            .is_err_and(|error| error.to_string().contains("not a full object id"))
+            && !calls.iter().any(|call| call.contains("checkout")),
+        "result {result:?} calls {calls:#?}"
+    );
+}

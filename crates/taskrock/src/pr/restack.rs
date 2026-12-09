@@ -95,6 +95,11 @@ pub fn run(
     network_outcome(run_owned(git, network, &fetch), "fetch failed")?;
     let head = format!("refs/remotes/origin/{branch}^{{commit}}");
     let old = required(git, &["rev-parse", "--verify", "--quiet", EOO, &head])?;
+    if check_object_id(&old).is_err() {
+        return Err(Error::Refused(format!(
+            "Git resolved the pull request head to {old:?}, which is not a full object id"
+        )));
+    }
     if old != pull.head_sha {
         return Err(Error::Refused(format!(
             "the pull request head moved from {} to {old}; rerun",
@@ -148,10 +153,9 @@ fn update_hint(branch: &str) -> String {
 
 /// Check out `old` in the private repository, rebase it onto `default` and verify that every
 /// commit kept its patch. Returns the new head. `old` is the id Git resolved, checked to be a
-/// full hex id here: it cannot start with `-`, so `checkout --detach` needs no `--end-of-options`
-/// (which Git 2.41 rejects after `--detach`).
+/// full hex id in `run`: it cannot start with `-`, so `checkout --detach` needs no
+/// `--end-of-options` (which Git 2.41 rejects after `--detach`).
 fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<String, Error> {
-    check_object_id(old).map_err(|_| Error::Refused(format!("{old:?} is not a full object id")))?;
     output(git, &["checkout", "-q", "--detach", old])?;
     let rebased = git.run(Place::Private, &rebase::rebase_args(default, parent));
     if !matches!(rebased, Ok(Output { success: true, .. })) {
@@ -160,13 +164,14 @@ fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<Strin
         ));
     }
     let new = required(git, &["rev-parse", "HEAD"])?;
+    // Git 2.41 counts `--end-of-options` as a range here. `parent` and `old` are full hex ids and
+    // `default` starts `refs/remotes/`, so neither range can be an option.
     let range = git.run(
         Place::Private,
         &[
             "range-diff",
             "--no-color",
             "--no-textconv",
-            EOO,
             &format!("{parent}..{old}"),
             &format!("{default}..{new}"),
         ],

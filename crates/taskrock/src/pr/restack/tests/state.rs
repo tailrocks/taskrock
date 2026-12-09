@@ -16,7 +16,7 @@ fn equal_pairs_push_with_lease() {
     let rebase =
         format!("private: rebase --no-update-refs --onto refs/remotes/origin/main {PARENT}");
     let push = "network: push --no-follow-tags --recurse-submodules=no \
-         --force-with-lease=refs/heads/feat/child:oldhead https://github.com/o/r.git newhead:refs/heads/feat/child";
+         --force-with-lease=refs/heads/feat/child:2222222222222222222222222222222222222222 https://github.com/o/r.git newhead:refs/heads/feat/child";
     for want in [rebase.as_str(), push] {
         assert!(
             calls.iter().any(|call| call == want),

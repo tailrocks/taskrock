@@ -148,8 +148,10 @@ impl Fixture {
 
     /// Like `run`, with `env` as the operator's complete environment, duplicates and all.
     pub(super) fn run_raw(&self, env: Vec<(OsString, OsString)>) -> Result<u8, Error> {
-        let response = include_str!("../../../../fixtures/pull-restack-open.json")
-            .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
+        let response = include_str!("../../../../fixtures/pull-restack-open.json").replace(
+            "\"sha\":\"2222222222222222222222222222222222222222\"",
+            &format!("\"sha\":\"{}\"", self.old),
+        );
         let gh = FakeGh::new()
             .ok("pulls/5", &response)
             .ok("auth token", "gho_fixture\n");
@@ -177,8 +179,10 @@ impl Fixture {
         (parent, head): (&str, &str),
         cwd: Option<&Path>,
     ) -> Result<u8, Error> {
-        let response = include_str!("../../../../fixtures/pull-restack-open.json")
-            .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{head}\""));
+        let response = include_str!("../../../../fixtures/pull-restack-open.json").replace(
+            "\"sha\":\"2222222222222222222222222222222222222222\"",
+            &format!("\"sha\":\"{head}\""),
+        );
         let gh = FakeGh::new()
             .ok("pulls/5", &response)
             .ok("auth token", "gho_fixture\n");

@@ -290,8 +290,10 @@ impl Run<'_> {
         if let Some(server) = self.server {
             server.log.lock().expect("log").clear();
         }
-        let response = include_str!("../../../../fixtures/pull-restack-open.json")
-            .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", fx.old));
+        let response = include_str!("../../../../fixtures/pull-restack-open.json").replace(
+            "\"sha\":\"2222222222222222222222222222222222222222\"",
+            &format!("\"sha\":\"{}\"", fx.old),
+        );
         let gh = FakeGh::new()
             .ok("pulls/5", &response)
             .ok("auth token", &format!("{}\n", self.token));

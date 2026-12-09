@@ -32,24 +32,27 @@ impl Script {
             ("network: fetch", ok("")),
             (
                 "private: rev-parse --verify --quiet refs/remotes/origin/feat/child^{commit}",
-                ok("oldhead\n"),
+                ok("2222222222222222222222222222222222222222\n"),
             ),
             (
                 "private: cat-file -t 1111111111111111111111111111111111111111",
                 ok("commit\n"),
             ),
             (
-                "private: merge-base --is-ancestor 1111111111111111111111111111111111111111 oldhead",
+                "private: merge-base --is-ancestor 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222",
                 outcome(true),
             ),
             ("private: merge-base --is-ancestor", outcome(false)),
             ("private: rev-list --merges", ok("")),
-            ("private: checkout -q --detach oldhead", ok("")),
+            (
+                "private: checkout -q --detach 2222222222222222222222222222222222222222",
+                ok(""),
+            ),
             ("private: rebase --no-update-refs --onto", outcome(rebase)),
             ("private: rev-parse HEAD", ok("newhead\n")),
             ("private: range-diff", ok(range)),
             (
-                "private: rev-list --reverse 1111111111111111111111111111111111111111..oldhead",
+                "private: rev-list --reverse 1111111111111111111111111111111111111111..2222222222222222222222222222222222222222",
                 ok("oldcommit\n"),
             ),
             (

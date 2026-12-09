@@ -141,6 +141,10 @@ fn o1_ordinary_configs_are_served() {
         ("extensions.worktreeconfig", "true"),
     ];
     for (key, value) in settings {
+        if key == "extensions.relativeWorktrees" && !git_at_least(2, 48) {
+            eprintln!("SKIP O1 {key}: git is older than 2.48 and does not know it");
+            continue;
+        }
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
         if key.starts_with("extensions.relative") {
             // Git itself refuses this extension in a version 0 repository.
