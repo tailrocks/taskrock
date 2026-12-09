@@ -112,6 +112,16 @@
               "requires_features": false
             },
             {
+              "name": "restack_path",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/taskrock/tests/restack_path.rs",
+              "requires_features": false
+            },
+            {
               "name": "sandbox_apply",
               "kinds": [
                 "test"
@@ -200,5 +210,5 @@
     "Cargo.toml": "3b2ceeb82d7e0e1b32586ab9c128159decbc2a14b13d7df755c594077ef1ae57",
     "crates/taskrock/Cargo.toml": "a4878040df709a6fc9bf856c977138955c46bd63c9e96cc76017ff705025f967"
   },
-  "layout": "a6a35111bbdbfa0328f43f36c11d2d32087638a60d21b6947794b1697b1f2e53"
+  "layout": "dbf973521db542e00d20224b96b48b3fedb7a93e840a3e070c49d8f27afa4c31"
 }
