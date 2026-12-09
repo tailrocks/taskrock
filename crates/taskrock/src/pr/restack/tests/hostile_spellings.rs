@@ -71,7 +71,7 @@ pub(super) const SPELLINGS: &[Spelling] = &[
         File::Config,
         Live::Worktree,
         |h| {
-            let mut bytes = b"[user]\n\tname = Jos\xE9\n".to_vec();
+            let mut bytes = b"[alias]\n\tnote = Jos\xE9\n".to_vec();
             bytes.extend(format!("[core]\n\tworktree = {h}\n").into_bytes());
             bytes
         },
@@ -130,7 +130,7 @@ pub(super) const SPELLINGS: &[Spelling] = &[
         Live::Worktree,
         |h| {
             let mut bytes = format!("[core]\n\tworktree = {h}\n").into_bytes();
-            bytes.extend(b"[user]\n\tname = Jos\xE9\n");
+            bytes.extend(b"[alias]\n\tnote = Jos\xE9\n");
             bytes
         },
     ),
@@ -140,7 +140,7 @@ pub(super) const SPELLINGS: &[Spelling] = &[
         Live::Decoy,
         |h| {
             let mut bytes = format!("[core]\n\tworktree = {h}\n").into_bytes();
-            bytes.extend(b"[user]\n\tname = Jos\xE9\n");
+            bytes.extend(b"[alias]\n\tnote = Jos\xE9\n");
             bytes
         },
     ),
