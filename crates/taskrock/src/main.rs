@@ -2,10 +2,16 @@
 
 use clap::Parser as _;
 use taskrock::cli::Cli;
+use taskrock::gh::RealGh;
 
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
-    match taskrock::run(&cli, &taskrock::gh::RealGh::default()) {
+    let gh = if cli.needs_sealed_environment() {
+        RealGh::default().sealed()
+    } else {
+        RealGh::default()
+    };
+    match taskrock::run(&cli, &gh) {
         Ok(code) => std::process::ExitCode::from(code),
         Err(error) => {
             eprintln!("error: {error}");

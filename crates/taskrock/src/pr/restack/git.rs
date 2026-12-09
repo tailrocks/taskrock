@@ -9,6 +9,17 @@ pub struct Output {
     pub text: String,
 }
 
+/// How a program-bearing value of the repository config runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramValue {
+    /// A command line: a program and plain arguments.
+    Command,
+    /// A credential helper: a command, `!<command>` or a helper name.
+    Credential,
+    /// A path of a directory or file Git reads or runs from.
+    Path,
+}
+
 pub trait Git {
     /// Run one Git command and capture its status and standard output.
     ///
@@ -65,6 +76,22 @@ pub trait Git {
     fn check_network(&self, root: &Path) -> Result<(), String> {
         let _ = root;
         Ok(())
+    }
+
+    /// The canonical work tree. A fake has none.
+    fn work_tree(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// Refuse a program-bearing value of the repository config unless it runs a program, or opens
+    /// a file, outside the work tree. A fake allows none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal text.
+    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
+        let _ = (value, how);
+        Err("a program is not allowed here".to_owned())
     }
 
     /// Run Git with the operator's own environment and config, for commands that only read
@@ -125,6 +152,14 @@ impl Git for HardenedGit<'_> {
         self.git.check_network(root)
     }
 
+    fn work_tree(&self) -> Option<PathBuf> {
+        self.git.work_tree()
+    }
+
+    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
+        self.git.check_program(value, how)
+    }
+
     fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
         self.git.operator_os(&hardened(args))
     }
@@ -168,5 +203,13 @@ impl Git for RootGit<'_> {
 
     fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
         self.git.operator_os(&self.rooted(args))
+    }
+
+    fn work_tree(&self) -> Option<PathBuf> {
+        self.git.work_tree()
+    }
+
+    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
+        self.git.check_program(value, how)
     }
 }

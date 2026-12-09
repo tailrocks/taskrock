@@ -15,13 +15,15 @@ mod network_config;
 mod paths;
 mod program_path;
 mod rebase;
+mod sealed;
 mod submodule_ranges;
 mod symlink_ranges;
 use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
 pub use command::RealGit;
-pub use git::{Git, Output};
+pub use git::{Git, Output, ProgramValue};
 use git::{HardenedGit, RootGit};
 use paths::changed_paths;
+pub use sealed::Sealed;
 
 /// Rebase, verify with range-diff, and push the pull request branch.
 ///

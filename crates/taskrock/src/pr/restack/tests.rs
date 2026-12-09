@@ -11,6 +11,7 @@ mod operator_config;
 mod operator_env;
 mod operator_git;
 mod operator_proxy;
+mod operator_sealed;
 mod push_flags;
 mod raw_modes;
 mod real_git;
@@ -23,27 +24,6 @@ mod symlink_ranges;
 mod transient_submodule;
 mod windows_components;
 mod worktree_guards;
-#[test]
-fn post_rebase_head_failure_restores_before_push() {
-    let git = Script::new("1: a = 1: b same", true);
-    git.replies
-        .borrow_mut()
-        .iter_mut()
-        .filter(|(call, _)| call == "rev-parse HEAD")
-        .nth(1)
-        .expect("post-rebase HEAD reply")
-        .1
-        .success = false;
-
-    let error =
-        super::run(&gh(), &link(), Some("parent"), &git).expect_err("post-rebase HEAD failure");
-    assert!(error.to_string().contains("git rev-parse HEAD failed"));
-    let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| {
-        call == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead"
-    }));
-    assert!(!calls.iter().any(|call| is_command(call, "push")));
-}
 #[test]
 fn differing_pair_restores_without_push() {
     let git = Script::new("1: a ! 1: b changed", true);

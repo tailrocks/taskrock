@@ -73,7 +73,11 @@ impl Setup {
         let pull = out.write("pull.json", PULL)?;
         executable(
             &out.path().join("bin/gh"),
-            &format!("#!/bin/sh\ncat '{}'\n", pull.display()),
+            &format!(
+                "#!/bin/sh\nenv > '{}/gh-env'\ncat '{}'\n",
+                out.path().display(),
+                pull.display()
+            ),
         )?;
         Ok(Self { root, out })
     }
@@ -189,5 +193,28 @@ fn restack_never_runs_a_tracked_gh_found_through_an_absolute_work_tree_entry() -
     let head = format!("{}/shimgit", setup.root.path().display());
     let output = setup.restack(setup.root.path(), &head)?;
     assert_gh_never_ran(&setup, &output);
+    Ok(())
+}
+
+/// `gh` gets the sealed environment and nothing else: the variables that move Git to other
+/// files are gone, even when the operator sets them.
+#[test]
+fn restack_runs_gh_without_the_variables_that_redirect_git() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let real = std::env::var("PATH").unwrap_or_default();
+    let bin = setup.out.path().join("bin");
+    Command::new(env!("CARGO_BIN_EXE_taskrock"))
+        .args(["pr", "restack", "o/r#5", "--onto-from", "abc"])
+        .current_dir(setup.root.path())
+        .env("PATH", format!("{}:{real}", bin.display()))
+        .env("GIT_DIR", "/nonexistent")
+        .env("GIT_EXEC_PATH", "/nonexistent")
+        .env("GIT_CONFIG_COUNT", "1")
+        .output()?;
+    let seen = fs::read_to_string(setup.out.path().join("gh-env"))?;
+    for name in ["GIT_DIR=", "GIT_EXEC_PATH=", "GIT_CONFIG_COUNT="] {
+        assert!(!seen.contains(name), "gh saw {name}");
+    }
+    assert!(seen.contains("PATH="), "gh lost PATH: {seen}");
     Ok(())
 }

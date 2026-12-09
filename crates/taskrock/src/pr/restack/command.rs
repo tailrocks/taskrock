@@ -1,9 +1,10 @@
 //! The one place that starts Git processes for a restack.
 //!
-//! Every command runs the `git` that the validated `PATH` names (canonical, outside the work
-//! tree), from an empty scratch directory, with the repository named by `-C` or `--git-dir`.
-//! No command sees `GIT_CONFIG`, `GIT_EXEC_PATH`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`
-//! or an injected `GIT_CONFIG_*` setting. Three kinds:
+//! Every command runs the `git` that the sealed environment names (canonical, outside the work
+//! tree), with exactly that environment after `env_clear()`, from an empty scratch directory,
+//! with the repository named by `-C` or `--git-dir`. No command sees `GIT_CONFIG`,
+//! `GIT_EXEC_PATH`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or an injected `GIT_CONFIG_*`
+//! setting. Three kinds:
 //! - content commands read or rewrite the pull request's tree. They see no operator config,
 //!   no program-bearing variables and never sign;
 //! - network commands (`fetch`, push) get an empty operator config plus the allowlisted
@@ -20,10 +21,11 @@ use std::{
 use crate::scratch::Scratch;
 
 use super::{
-    Git, Output,
+    Git, Output, ProgramValue,
     config_guard::parse_listing,
-    network_config::{self, Context},
-    program_path::{self, canonical, plain_program},
+    network_config,
+    program_path::{self, Context, canonical, plain_program, single_program},
+    sealed::{Sealed, no_work_tree, work_tree_of},
 };
 
 /// Variables that name a program or inject config. Content commands never see them.
@@ -44,23 +46,11 @@ const SCRUBBED: [&str; 14] = [
     "GIT_CONFIG_NOSYSTEM",
 ];
 
-/// Variables that move Git to other files or helpers. No command ever sees them.
-const REDIRECTING: [&str; 5] = [
-    "GIT_CONFIG",
-    "GIT_EXEC_PATH",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-];
+/// Variables Git runs through a shell. Each word is checked, like a config program value.
+const SHELL_PROGRAMS: [&str; 2] = ["GIT_SSH_COMMAND", "GIT_PROXY_COMMAND"];
 
-/// Variables that carry a program in the operator environment, checked for network commands.
-const PROGRAM_VARIABLES: [&str; 5] = [
-    "GIT_SSH_COMMAND",
-    "GIT_SSH",
-    "GIT_ASKPASS",
-    "SSH_ASKPASS",
-    "GIT_PROXY_COMMAND",
-];
+/// Variables that are one program path, which Git never splits into words.
+const SINGLE_PROGRAMS: [&str; 3] = ["GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS"];
 
 type Cached<T> = OnceLock<Result<T, String>>;
 
@@ -71,9 +61,10 @@ pub struct RealGit {
     /// The canonical work tree the process runs in: the nearest ancestor of its cwd that holds
     /// `.git`. Every spawn is refused when there is none.
     root: Option<PathBuf>,
-    program: Cached<PathBuf>,
+    sealed: Cached<Sealed>,
     empty: Cached<Scratch>,
     forwarded: Cached<Vec<String>>,
+    exec_path: OnceLock<Vec<PathBuf>>,
 }
 
 impl RealGit {
@@ -92,45 +83,41 @@ impl RealGit {
         Self {
             env,
             root: root.map(|root| canonical(&root)),
-            program: OnceLock::new(),
+            sealed: OnceLock::new(),
             empty: OnceLock::new(),
             forwarded: OnceLock::new(),
+            exec_path: OnceLock::new(),
         }
     }
 
-    fn root(&self) -> Result<&Path, String> {
-        self.root.as_deref().ok_or_else(|| {
-            "the work tree is not found from the current directory; run restack inside it"
-                .to_owned()
-        })
-    }
-
-    /// `git` from a validated `PATH`, started from the empty directory, with `keep` deciding
-    /// which operator variables the command sees.
-    fn command(&self, keep: impl Fn(&OsStr) -> bool) -> Result<Command, String> {
-        let root = self.root()?;
-        let program = self
-            .program
+    /// The sealed environment, built and checked once before the first spawn.
+    fn sealed(&self) -> Result<&Sealed, String> {
+        self.sealed
             .get_or_init(|| {
-                program_path::refuse_path(&self.env, root)?;
-                program_path::resolve_git(&self.env, root)
+                let root = self.root.as_deref().ok_or_else(no_work_tree)?;
+                Sealed::new(&self.env, root)
             })
             .as_ref()
-            .map_err(Clone::clone)?;
+            .map_err(Clone::clone)
+    }
+
+    fn root(&self) -> Result<&Path, String> {
+        self.sealed().map(Sealed::root)
+    }
+
+    /// `git` from the sealed environment, started from the empty directory, with `keep`
+    /// deciding which of its variables the command sees.
+    fn command(&self, keep: impl Fn(&OsStr) -> bool) -> Result<Command, String> {
+        let sealed = self.sealed()?;
         let empty = self
             .empty
             .get_or_init(|| Scratch::new("restack-spawn").map_err(|error| error.to_string()))
             .as_ref()
             .map_err(Clone::clone)?;
-        let mut command = Command::new(program);
+        let mut command = Command::new(sealed.git());
         command
             .env_clear()
-            .envs(
-                self.env
-                    .iter()
-                    .filter(|(name, _)| !redirecting(name) && !injects_config(name) && keep(name))
-                    .cloned(),
-            )
+            .envs(sealed.vars().filter(|(name, _)| keep(name)))
             .current_dir(empty.path());
         Ok(command)
     }
@@ -152,20 +139,37 @@ impl RealGit {
         Ok(command)
     }
 
+    /// Where programs are looked for: the sealed environment and Git's exec path.
+    fn context(&self) -> Result<Context<'_>, String> {
+        let sealed = self.sealed()?;
+        let exec_path = self.exec_path.get_or_init(|| self.read_exec_path());
+        Ok(Context {
+            env: sealed.env(),
+            root: sealed.root(),
+            exec_path,
+        })
+    }
+
     /// The operator settings a network command may use, read once from the work tree.
     fn forwarded(&self) -> Result<&[String], String> {
         self.forwarded
             .get_or_init(|| {
-                let root = self.root()?;
-                for name in PROGRAM_VARIABLES {
-                    if let Some(value) = program_path::lookup(&self.env, name) {
-                        plain_program(&value.to_string_lossy(), "", &self.env, &[], root)
+                let context = self.context()?;
+                for name in SHELL_PROGRAMS {
+                    if let Some(value) = program_path::lookup(context.env, name) {
+                        plain_program(&value.to_string_lossy(), "", false, &context)
+                            .map_err(|why| format!("{name} is refused: {why}"))?;
+                    }
+                }
+                for name in SINGLE_PROGRAMS {
+                    if let Some(value) = program_path::lookup(context.env, name) {
+                        single_program(&value.to_string_lossy(), &context)
                             .map_err(|why| format!("{name} is refused: {why}"))?;
                     }
                 }
                 let listing = finish(self.operator(&[
                     "-C".into(),
-                    root.into(),
+                    context.root.into(),
                     "config".into(),
                     "--show-origin".into(),
                     "--null".into(),
@@ -174,12 +178,6 @@ impl RealGit {
                 if !listing.success {
                     return Err("cannot read the operator config".to_owned());
                 }
-                let exec_path = self.exec_path();
-                let context = Context {
-                    env: &self.env,
-                    root,
-                    exec_path: &exec_path,
-                };
                 network_config::forward(&parse_listing(listing.text.as_bytes()), &context)
             })
             .as_ref()
@@ -187,7 +185,7 @@ impl RealGit {
             .map_err(Clone::clone)
     }
 
-    fn exec_path(&self) -> Vec<PathBuf> {
+    fn read_exec_path(&self) -> Vec<PathBuf> {
         self.operator(&["--exec-path".into()])
             .and_then(|command| finish(Ok(command)))
             .ok()
@@ -196,28 +194,6 @@ impl RealGit {
             .into_iter()
             .collect()
     }
-}
-
-/// The canonical nearest ancestor of `start` that holds `.git` (a file or a directory).
-/// Runs no program.
-fn work_tree_of(start: &Path) -> Option<PathBuf> {
-    let start = start.canonicalize().ok()?;
-    start
-        .ancestors()
-        .find(|dir| dir.join(".git").exists())
-        .map(Path::to_path_buf)
-}
-
-fn redirecting(name: &OsStr) -> bool {
-    REDIRECTING.contains(&name.to_string_lossy().as_ref())
-}
-
-/// Settings injected through the environment, which an empty config file does not stop.
-fn injects_config(name: &OsStr) -> bool {
-    let name = name.to_string_lossy();
-    matches!(name.as_ref(), "GIT_CONFIG_COUNT" | "GIT_CONFIG_PARAMETERS")
-        || name.starts_with("GIT_CONFIG_KEY_")
-        || name.starts_with("GIT_CONFIG_VALUE_")
 }
 
 fn scrubbed(name: &OsStr) -> bool {
@@ -230,6 +206,13 @@ fn finish(command: Result<Command, String>) -> Result<Output, String> {
         success: result.status.success(),
         text: String::from_utf8_lossy(&result.stdout).into_owned(),
     })
+}
+
+fn scrubbed_config_files(name: &OsStr) -> bool {
+    matches!(
+        name.to_string_lossy().as_ref(),
+        "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM"
+    )
 }
 
 impl Git for RealGit {
@@ -284,11 +267,24 @@ impl Git for RealGit {
         }
         self.forwarded().map(drop)
     }
-}
 
-fn scrubbed_config_files(name: &OsStr) -> bool {
-    matches!(
-        name.to_string_lossy().as_ref(),
-        "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM"
-    )
+    fn work_tree(&self) -> Option<PathBuf> {
+        self.root().ok().map(Path::to_path_buf)
+    }
+
+    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
+        let context = self.context()?;
+        match how {
+            ProgramValue::Command => plain_program(value, "", false, &context).map(drop),
+            ProgramValue::Credential => program_path::credential_helper(value, &context).map(drop),
+            ProgramValue::Path => {
+                let path = Path::new(value);
+                (path.is_absolute() && !program_path::is_inside(path, context.root))
+                    .then_some(())
+                    .ok_or_else(|| {
+                        format!("{value:?} is not an absolute path outside the work tree")
+                    })
+            }
+        }
+    }
 }

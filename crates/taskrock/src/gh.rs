@@ -6,8 +6,10 @@ pub use fake::FakeGh;
 
 use std::io::Write as _;
 use std::process::Stdio;
+use std::sync::{Arc, OnceLock};
 
 use crate::error::Error;
+use crate::pr::restack::Sealed;
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +32,29 @@ pub struct RealGh {
     pub retries: u32,
     /// How long to wait before a repeat.
     pub wait: std::time::Duration,
+    /// The sealed environment `gh` runs with, built from this process before the first call.
+    sealed: Option<Arc<OnceLock<Result<Sealed, String>>>>,
+}
+
+impl RealGh {
+    /// Run `gh` through the sealed environment of the work tree this process is in: a `PATH`
+    /// checked once, the absolute `gh` it names, and no other variable than the sealed ones.
+    #[must_use]
+    pub fn sealed(mut self) -> Self {
+        self.sealed = Some(Arc::default());
+        self
+    }
+
+    fn environment(&self) -> Result<Option<&Sealed>, Error> {
+        self.sealed
+            .as_deref()
+            .map(|cell| {
+                cell.get_or_init(Sealed::inherited)
+                    .as_ref()
+                    .map_err(|why| Error::Refused(why.clone()))
+            })
+            .transpose()
+    }
 }
 
 impl Default for RealGh {
@@ -37,15 +62,17 @@ impl Default for RealGh {
         Self {
             retries: 5,
             wait: std::time::Duration::from_secs(60),
+            sealed: None,
         }
     }
 }
 
 impl Gh for RealGh {
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, Error> {
+        let sealed = self.environment()?;
         let mut left = self.retries;
         loop {
-            let output = run_once(args, input);
+            let output = run_once(args, input, sealed);
             match output {
                 Ok(stdout) => return Ok(stdout),
                 Err((stderr, stdout)) => {
@@ -69,9 +96,21 @@ impl Gh for RealGh {
 }
 
 /// One call. A failure is the standard error and the standard output.
-fn run_once(args: &[&str], input: Option<&str>) -> Result<String, (String, String)> {
+fn run_once(
+    args: &[&str],
+    input: Option<&str>,
+    sealed: Option<&Sealed>,
+) -> Result<String, (String, String)> {
     let failed = |message: String| (message, String::new());
-    let mut child = std::process::Command::new("gh")
+    let mut command = match sealed {
+        Some(sealed) => {
+            let mut command = std::process::Command::new(sealed.program("gh").map_err(failed)?);
+            command.env_clear().envs(sealed.vars());
+            command
+        }
+        None => std::process::Command::new("gh"),
+    };
+    let mut child = command
         .args(args)
         .stdin(if input.is_some() {
             Stdio::piped()

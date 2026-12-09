@@ -9,7 +9,7 @@ use std::{
 
 use crate::{gh::FakeGh, scratch::Scratch};
 
-use super::super::{Git, Output, RealGit};
+use super::super::{Git, Output, ProgramValue, RealGit};
 use super::real_git::{Repo, git, isolated};
 use super::support::link;
 
@@ -201,6 +201,14 @@ impl Git for HookGit {
 
     fn check_network(&self, root: &Path) -> Result<(), String> {
         self.real.check_network(root)
+    }
+
+    fn work_tree(&self) -> Option<PathBuf> {
+        self.real.work_tree()
+    }
+
+    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
+        self.real.check_program(value, how)
     }
 
     fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {

@@ -153,3 +153,17 @@ pub enum PrCommand {
         onto_from: Option<String>,
     },
 }
+
+impl Cli {
+    /// Whether the command runs programs next to the work tree, so that `gh` too must run
+    /// through the sealed environment.
+    #[must_use]
+    pub fn needs_sealed_environment(&self) -> bool {
+        matches!(
+            &self.command,
+            Command::Pr {
+                command: PrCommand::Restack { .. }
+            }
+        )
+    }
+}

@@ -7,11 +7,11 @@
 //! The repository's own `.git/config` and `config.worktree` are operator-owned and still read
 //! by Git; the repository-local guard refuses any include of them that reaches the work tree.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::{
     config_guard::Setting,
-    program_path::{Env, canonical, is_inside, plain_program},
+    program_path::{Context, canonical, credential_helper, is_inside, plain_program},
 };
 
 /// What a setting needs before it is passed on.
@@ -41,14 +41,6 @@ fn rule(key: &str) -> Option<Rule> {
     }
 }
 
-/// Where programs are looked for, and what must stay out of.
-pub(super) struct Context<'a> {
-    pub(super) env: &'a Env,
-    pub(super) root: &'a Path,
-    /// The directory of Git's own helpers, searched for `git-credential-<name>`.
-    pub(super) exec_path: &'a [PathBuf],
-}
-
 /// A URL a remote may be rewritten to or from: `https`, `http`, `ssh` or scp form `host:path`.
 fn remote_url_ok(url: &str) -> bool {
     if url.contains("::") {
@@ -63,21 +55,9 @@ fn remote_url_ok(url: &str) -> bool {
 
 fn check(setting: &Setting, rule: &Rule, context: &Context<'_>) -> Result<String, String> {
     let value = setting.value.as_str();
-    let program = |prefix: &str, extra: &[PathBuf]| {
-        plain_program(value, prefix, context.env, extra, context.root)
-    };
     match rule {
-        Rule::Program => program("", &[]),
-        Rule::CredentialHelper if value.is_empty() => Ok(String::new()),
-        Rule::CredentialHelper => {
-            // `git credential-<name>`: pass the absolute helper, so Git looks nowhere else.
-            let bare = !value
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .contains('/');
-            program(if bare { "git-credential-" } else { "" }, context.exec_path)
-        }
+        Rule::Program => plain_program(value, "", false, context),
+        Rule::CredentialHelper => credential_helper(value, context),
         Rule::Variant => ["auto", "simple", "ssh", "putty", "plink", "tortoiseplink"]
             .contains(&value)
             .then(|| value.to_owned())

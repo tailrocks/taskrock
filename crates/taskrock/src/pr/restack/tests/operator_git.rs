@@ -12,7 +12,7 @@ use std::{
 
 use crate::{error::Error, gh::FakeGh, scratch::Scratch};
 
-use super::super::{Git, Output, RealGit};
+use super::super::{Git, Output, ProgramValue, RealGit};
 pub(super) use super::operator_proxy::Proxy;
 use super::real_git::{Repo, git};
 use super::support::link;
@@ -165,6 +165,20 @@ impl Fixture {
         self.launch(&[], None, None, work_tree)
     }
 
+    /// Like `run`, with `env` as the operator's complete environment, duplicates and all.
+    pub(super) fn run_raw(&self, env: Vec<(OsString, OsString)>) -> Result<u8, Error> {
+        let response = include_str!("../../../../fixtures/pull-restack-open.json")
+            .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
+        let gh = FakeGh::new().ok("pulls/5", &response);
+        let operator = OperatorGit {
+            real: RealGit::with_env(env, Some(self.path())),
+            root: self.path(),
+            bare: None,
+            redirect: None,
+        };
+        super::super::run(&gh, &link(), Some(&self.base), &operator)
+    }
+
     fn launch(
         &self,
         ambient: &[(&str, String)],
@@ -261,6 +275,14 @@ impl Git for OperatorGit {
         self.real.check_network(root)
     }
 
+    fn work_tree(&self) -> Option<PathBuf> {
+        self.real.work_tree()
+    }
+
+    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
+        self.real.check_program(value, how)
+    }
+
     fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
         let mut with_redirect: Vec<OsString> = self
             .redirect
@@ -331,8 +353,6 @@ fn plant_tracked_files(path: &Path, out: &Path) -> Vec<&'static str> {
     tracked
 }
 
-mod sealed;
-
 fn scratch(name: &str) -> Scratch {
     Scratch::new(&format!("operator-config-{name}")).expect("scratch folder")
 }
@@ -341,14 +361,14 @@ fn write(path: &Path, name: &str, text: &str) {
     fs::write(path.join(name), text).expect("write file");
 }
 
-fn commit(path: &Path, files: &[&str], message: &str) {
+pub(super) fn commit(path: &Path, files: &[&str], message: &str) {
     let mut add = vec!["add"];
     add.extend_from_slice(files);
     assert!(git(path, &add));
     assert!(git(path, &["commit", "-qm", message]));
 }
 
-fn rev(path: &Path) -> String {
+pub(super) fn rev(path: &Path) -> String {
     Repo(path.to_path_buf())
         .run(&["rev-parse", "HEAD"])
         .expect("rev")

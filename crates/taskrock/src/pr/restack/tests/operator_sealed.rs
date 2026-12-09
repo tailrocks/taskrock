@@ -1,9 +1,20 @@
 //! Round-3 findings: the sealed environment (PATH read once, canonical, deduplicated), every
 //! word of a program value, operator settings in `.git/config`, `GIT_SSH` as one path, and
 //! the config of initialized submodules. Each test fails when the rule it names is removed.
-use std::{os::unix::fs::symlink, time::SystemTime};
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::Path,
+    time::SystemTime,
+};
 
-use super::*;
+use crate::error::Error;
+
+use super::operator_git::{
+    FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, path_with, rev,
+};
+use super::real_git::git;
 
 fn names(result: &Result<u8, Error>, key: &str) -> bool {
     matches!(result, Err(Error::Refused(text)) if text.to_lowercase().contains(&key.to_lowercase()))
@@ -81,16 +92,7 @@ fn a_duplicated_path_variable_cannot_hide_a_work_tree_entry() {
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ("PATH".into(), dirty.into()),
     ];
-    let response = include_str!("../../../../../fixtures/pull-restack-open.json")
-        .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", fx.old));
-    let gh = FakeGh::new().ok("pulls/5", &response);
-    let operator = OperatorGit {
-        real: RealGit::with_env(env, Some(fx.path())),
-        root: fx.path(),
-        bare: None,
-        redirect: None,
-    };
-    let result = super::super::super::run(&gh, &link(), Some(&fx.base), &operator);
+    let result = fx.run_raw(env);
     let seen = fs::read_to_string(fx.marker()).unwrap_or_default();
     assert!(
         !seen.contains("ran"),
@@ -175,7 +177,7 @@ fn accepts_plain_arguments_outside_the_work_tree() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let wrapper = fx.ssh_wrapper("shim", "sshwrap");
     let text = format!(
-        "[core]\n\tsshCommand = {} -o BatchMode=yes -F /dev/null\n[ssh]\n\tvariant = simple\n",
+        "[core]\n\tsshCommand = {} -o BatchMode=yes -F /dev/null -i/dev/null\n[ssh]\n\tvariant = simple\n",
         wrapper.display()
     );
     let result = fx.run(&[fx.global(&text)], false);

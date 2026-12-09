@@ -1,9 +1,8 @@
-//! Which `git` and which programs the operator's `PATH` and config name, and whether any of
-//! them lies inside the work tree.
+//! Which programs a program value names, and whether any of them, or any file they are given,
+//! lies inside the work tree.
 
 use std::{
     ffi::{OsStr, OsString},
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -12,8 +11,18 @@ pub(super) type Env = [(OsString, OsString)];
 
 pub(super) fn lookup<'a>(env: &'a Env, name: &str) -> Option<&'a OsStr> {
     env.iter()
+        .rev()
         .find(|(have, _)| have == name)
         .map(|(_, value)| value.as_os_str())
+}
+
+/// Where programs are looked for, and what must stay out of.
+pub(super) struct Context<'a> {
+    /// The sealed environment: its `PATH` is already checked.
+    pub(super) env: &'a Env,
+    pub(super) root: &'a Path,
+    /// The directory of Git's own helpers, searched for `git-credential-<name>`.
+    pub(super) exec_path: &'a [PathBuf],
 }
 
 /// `path` with symlinks resolved. A missing tail is kept after its nearest existing ancestor.
@@ -39,33 +48,6 @@ pub(super) fn is_inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root) || canonical(path).starts_with(canonical(root))
 }
 
-/// The entries of the operator's `PATH`.
-fn entries(env: &Env) -> Result<Vec<PathBuf>, String> {
-    let path = lookup(env, "PATH").ok_or("PATH is unset")?;
-    Ok(std::env::split_paths(path).collect())
-}
-
-/// Refuse a `PATH` that is unset, or holds an empty, relative or work-tree entry, or a symlink
-/// that dangles. A missing directory that is not a symlink cannot hold a program and is skipped.
-pub(super) fn refuse_path(env: &Env, root: &Path) -> Result<(), String> {
-    for entry in entries(env)? {
-        if !entry.is_absolute() {
-            return Err(format!(
-                "PATH entry {} is empty or relative; restack refuses it",
-                entry.display()
-            ));
-        }
-        let dangling = entry.canonicalize().is_err() && fs::symlink_metadata(&entry).is_ok();
-        if dangling || is_inside(&entry, root) {
-            return Err(format!(
-                "PATH entry {} is a dangling link or inside the work tree; restack refuses it",
-                entry.display()
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// The canonical executable `name` on `dirs`, refused when it lies inside `root`.
 pub(super) fn find_in(name: &str, dirs: &[PathBuf], root: &Path) -> Result<PathBuf, String> {
     let found = dirs
@@ -85,65 +67,121 @@ pub(super) fn find_in(name: &str, dirs: &[PathBuf], root: &Path) -> Result<PathB
     Ok(resolved)
 }
 
-/// The `git` the validated `PATH` names, as a canonical absolute path outside `root`.
-pub(super) fn resolve_git(env: &Env, root: &Path) -> Result<PathBuf, String> {
-    find_in("git", &entries(env)?, root)
+fn path_entries(context: &Context<'_>) -> Result<Vec<PathBuf>, String> {
+    let path = lookup(context.env, "PATH").ok_or("PATH is unset")?;
+    Ok(std::env::split_paths(path).collect())
 }
 
-/// The first word of a program value: an absolute path outside `root`, or a name that the
-/// validated `PATH` (then `extra`) resolves to one. `prefix` is put before a bare name.
+/// A word that names a program: an absolute path outside the tree, or a name that the sealed
+/// `PATH` (then, for a credential helper, Git's exec path) resolves to one.
 pub(super) fn resolve_word(
     word: &str,
     prefix: &str,
-    env: &Env,
-    extra: &[PathBuf],
-    root: &Path,
+    context: &Context<'_>,
 ) -> Result<PathBuf, String> {
-    let resolved = if word.contains('/') {
-        if !Path::new(word).is_absolute() {
+    if word.contains('/') {
+        let path = Path::new(word);
+        if !path.is_absolute() {
             return Err(format!("{word} is a relative path"));
         }
-        let resolved = Path::new(word)
+        let resolved = path
             .canonicalize()
             .map_err(|error| format!("{word}: {error}"))?;
-        if resolved.starts_with(canonical(root)) {
+        if is_inside(&resolved, context.root) {
             return Err(format!("{word} is inside the work tree"));
         }
-        resolved
-    } else {
-        let mut dirs = entries(env)?;
-        dirs.extend_from_slice(extra);
-        find_in(&format!("{prefix}{word}"), &dirs, root)?
-    };
-    if resolved.to_string_lossy().contains(char::is_whitespace) {
-        return Err(format!("{} contains whitespace", resolved.display()));
+        return Ok(resolved);
     }
-    Ok(resolved)
+    let mut dirs = path_entries(context)?;
+    if !prefix.is_empty() {
+        dirs.extend_from_slice(context.exec_path);
+    }
+    find_in(&format!("{prefix}{word}"), &dirs, context.root)
+}
+
+/// A variable that is one program path (`GIT_SSH`, `GIT_ASKPASS`): never split into words.
+pub(super) fn single_program(value: &str, context: &Context<'_>) -> Result<PathBuf, String> {
+    if value.is_empty() {
+        return Err("the program is empty".to_owned());
+    }
+    resolve_word(value, "", context)
 }
 
 /// Characters that make a program value more than a plain argument list.
 const SHELL_SYNTAX: &str = "$`\\\"'()<>|&;*?[]{}#~\n\r";
 
-/// A program value as a plain argument list with its first word resolved to an absolute path.
-/// Any shell syntax is refused, because a lexical check of it cannot be complete.
+/// Refuse a word, or any part of it after `=`, that is a path Git or the program would open
+/// from inside the tree: a path with `/` must be absolute and outside it, and a bare name must
+/// not exist relative to it.
+fn check_operand(word: &str, context: &Context<'_>) -> Result<(), String> {
+    for part in word.split('=') {
+        let part = operand(part);
+        if part.contains('/') {
+            let path = Path::new(part);
+            if !path.is_absolute() {
+                return Err(format!("{part} in {word} is a relative path"));
+            }
+            if is_inside(path, context.root) {
+                return Err(format!("{part} in {word} is inside the work tree"));
+            }
+        } else if !part.is_empty() && context.root.join(part).symlink_metadata().is_ok() {
+            return Err(format!("{part} in {word} names a path in the work tree"));
+        }
+    }
+    Ok(())
+}
+
+/// A program value as a plain argument list. Its first word resolves to an absolute path, and
+/// every other word passes `check_operand`. With `bang`, a leading `!` (a shell command, as
+/// `gh auth setup-git` writes) is kept. Shell syntax is refused, because a lexical check of it
+/// cannot be complete.
 pub(super) fn plain_program(
     value: &str,
     prefix: &str,
-    env: &Env,
-    extra: &[PathBuf],
-    root: &Path,
+    bang: bool,
+    context: &Context<'_>,
 ) -> Result<String, String> {
     if let Some(bad) = value.chars().find(|c| SHELL_SYNTAX.contains(*c)) {
         return Err(format!(
             "{value:?} uses shell syntax ({bad:?}); give a plain command"
         ));
     }
-    let mut words = value.split_whitespace();
+    let (lead, body) = match value.strip_prefix('!') {
+        Some(rest) if bang => ("!", rest),
+        _ => ("", value),
+    };
+    let mut words = body.split_whitespace();
     let first = words.next().ok_or("the program is empty")?;
-    let program = resolve_word(first, prefix, env, extra, root)?;
-    Ok(words.fold(program.display().to_string(), |text, word| {
-        format!("{text} {word}")
-    }))
+    let program = resolve_word(first, if lead.is_empty() { prefix } else { "" }, context)?;
+    if program.to_string_lossy().contains(char::is_whitespace) {
+        return Err(format!("{} contains whitespace", program.display()));
+    }
+    let mut text = format!("{lead}{}", program.display());
+    for word in words {
+        check_operand(word, context)?;
+        text = format!("{text} {word}");
+    }
+    Ok(text)
+}
+
+/// A credential helper: empty (it resets the list), `!<command>`, an absolute program, or a bare
+/// name that becomes the absolute `git-credential-<name>`, so Git looks nowhere else.
+pub(super) fn credential_helper(value: &str, context: &Context<'_>) -> Result<String, String> {
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    let bare = !value.starts_with('!')
+        && !value
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .contains('/');
+    plain_program(
+        value,
+        if bare { "git-credential-" } else { "" },
+        true,
+        context,
+    )
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -156,5 +194,16 @@ fn is_executable(path: &Path) -> bool {
     #[cfg(not(unix))]
     {
         path.is_file()
+    }
+}
+
+/// `-F/path` is the path `/path`: an attached option letter is not part of it.
+fn operand(part: &str) -> &str {
+    match part.strip_prefix('-') {
+        Some(rest) if !rest.starts_with('-') => rest
+            .get(1..)
+            .filter(|tail| tail.contains('/'))
+            .unwrap_or(part),
+        _ => part,
     }
 }
