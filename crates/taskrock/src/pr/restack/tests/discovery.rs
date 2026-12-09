@@ -117,7 +117,11 @@ fn d2_a_pointer_that_cannot_be_followed_is_refused() {
     let fx = fresh();
     let (x, dir) = pointed(&fx);
     let file = fx.path().join("f").display().to_string();
-    let cases: [(&str, Vec<u8>); 7] = [
+    // A link whose name holds a carriage return resolves to the real Git directory, so only the
+    // rule that a pointer line holds no CR (`untrusted::is_plain`) refuses it.
+    let cr_link = x.join("cr\rlink");
+    symlink(x.join(".git"), &cr_link).expect("link");
+    let cases: [(&str, Vec<u8>); 8] = [
         ("empty", Vec::new()),
         (
             "two lines",
@@ -138,6 +142,10 @@ fn d2_a_pointer_that_cannot_be_followed_is_refused() {
             bytes
         }),
         ("target is a file", format!("gitdir: {file}\n").into_bytes()),
+        (
+            "CR in the path, to a real Git directory",
+            format!("gitdir: {}\n", cr_link.display()).into_bytes(),
+        ),
     ];
     let rows = cases
         .into_iter()
