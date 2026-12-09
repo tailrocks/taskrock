@@ -141,17 +141,16 @@ fn o1_ordinary_configs_are_served() {
         ("extensions.worktreeconfig", "true"),
     ];
     for (key, value) in settings {
-        if key == "extensions.relativeWorktrees" && !git_at_least(2, 48) {
-            eprintln!("SKIP O1 {key}: git is older than 2.48 and does not know it");
-            continue;
-        }
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
         if key.starts_with("extensions.relative") {
-            // Git itself refuses this extension in a version 0 repository.
             fx.config("core.repositoryformatversion", "1");
         }
         fx.config(key, value);
-        rows.push(served(&fx, &format!("O1 {key}"), fx.path()));
+        if key == "extensions.relativeWorktrees" && !git_at_least(2, 48) {
+            rows.push(unknown_extension(&fx, key));
+        } else {
+            rows.push(served(&fx, &format!("O1 {key}"), fx.path()));
+        }
     }
     for comment in ["# worktree notes", "; bare minimum", "# include the docs"] {
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
@@ -163,6 +162,27 @@ fn o1_ordinary_configs_are_served() {
         rows.push(served(&fx, &format!("O1 comment {comment}"), fx.path()));
     }
     assert_rows(rows);
+}
+
+/// A Git older than 2.48 does not know `extensions.relativeWorktrees` and refuses a repository
+/// that sets it, so restack refuses with nothing sent or pushed.
+fn unknown_extension(fx: &Fixture, key: &str) -> (String, Result<(), String>) {
+    let name = format!("O1 {key} on a Git that does not know it");
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        server: Some(&server),
+        ..Run::default()
+    }
+    .go(fx);
+    report(&name, &result);
+    let outcome = match &result {
+        Err(crate::error::Error::Refused(_)) if server.requests().is_empty() => Ok(()),
+        other => Err(format!(
+            "wanted a refusal with nothing sent; got {other:?}, {} requests",
+            server.requests().len()
+        )),
+    };
+    (name, outcome)
 }
 
 /// Whether the Git on `PATH` is at least `major.minor`.

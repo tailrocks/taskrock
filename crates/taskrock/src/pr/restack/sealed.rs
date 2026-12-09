@@ -27,6 +27,7 @@ use crate::scratch::Scratch;
 use super::{
     landing,
     launch::Launcher,
+    layout,
     program_path::{Context, Env, Program, check_file, find_in, inside_any, lookup, seal_path},
     untrusted::{Repo, Roots, no_work_tree},
 };
@@ -152,14 +153,13 @@ impl Sealed {
         check_values(&sealed, &all, &own, Some("TMPDIR"))?;
         let empty = empty_dir(&sealed, &all)?;
         let launcher = Launcher::new(&tmp_base(&sealed))?;
-        check_values(&sealed, &all, &own, None)?;
         let git = find_in("git", &path, &all)?;
         let gh = match find_in("gh", &path, &all) {
             Ok(gh) => Some(gh),
             Err(why) if why.ends_with("is not on PATH") => None,
             Err(why) => return Err(why),
         };
-        Ok(Self {
+        let mut sealed = Self {
             env: sealed,
             roots,
             all,
@@ -168,7 +168,49 @@ impl Sealed {
             gh,
             empty,
             launcher,
-        })
+        };
+        sealed.vet_layout()?;
+        check_values(&sealed.env, &sealed.all, &sealed.roots.own(), None)?;
+        Ok(sealed)
+    }
+
+    /// Ask the pinned `git` what the file system does not say (see [`layout`]): refuse a layout
+    /// whose main work tree is unknown, and keep as unrelated only the repositories around the
+    /// operator's directory that are proven so.
+    fn vet_layout(&mut self) -> Result<(), String> {
+        layout::check_main_tree(self, &self.repo)?;
+        let proven = layout::unrelated(self, &self.repo, &self.roots.own());
+        self.roots.keep_unrelated(&proven);
+        Ok(())
+    }
+
+    /// The pinned `git` on the repository at `git_dir`, in the empty directory, with `PATH` only
+    /// and no system or global config: for what is asked before the operator's values are
+    /// checked. Returns the exit code and what it printed.
+    pub(super) fn probe(
+        &self,
+        git_dir: &Path,
+        args: &[&str],
+    ) -> Result<(Option<i32>, Vec<u8>), String> {
+        let path = lookup(&self.env, "PATH").ok_or("PATH is unset")?;
+        let mut command = self.launcher.command(&self.git)?;
+        command
+            .env_clear()
+            .env("PATH", path)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .current_dir(self.empty())
+            .stdin(Stdio::null())
+            .arg(format!("--git-dir={}", git_dir.display()))
+            .args(args);
+        let out = command.output().map_err(|error| error.to_string())?;
+        Ok((out.status.code(), out.stdout))
+    }
+
+    /// The repositories around the operator's directory that restack could follow and has not
+    /// yet proven unrelated.
+    pub(super) fn around_repos(&self) -> Vec<Repo> {
+        self.roots.around_repos()
     }
 
     /// The environment of this process, sealed once for the directory it runs in. `gh` and

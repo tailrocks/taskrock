@@ -37,6 +37,7 @@ mod git;
 mod identity;
 mod landing;
 mod launch;
+mod layout;
 mod program_path;
 mod rebase;
 mod sealed;
@@ -164,8 +165,6 @@ fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<Strin
         ));
     }
     let new = required(git, &["rev-parse", "HEAD"])?;
-    // Git 2.41 counts `--end-of-options` as a range here. `parent` and `old` are full hex ids and
-    // `default` starts `refs/remotes/`, so neither range can be an option.
     let range = git.run(
         Place::Private,
         &[

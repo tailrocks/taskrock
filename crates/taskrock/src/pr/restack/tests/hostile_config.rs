@@ -31,18 +31,26 @@ fn holds_only(dir: &Path, allowed: &[&str]) -> bool {
     })
 }
 
-/// Every spelling, served from a clean `PATH` with a logging `git` outside every root, while the
-/// operator's environment names the hostile directory as `GIT_DIR`, `GIT_WORK_TREE` and
-/// `GIT_COMMON_DIR`. The pushed commit is in the operator's repository with its committer.
-#[test]
-fn h1_every_spelling_is_served() {
+/// How many tests share the spellings of H1: each runs a real restack per spelling, so one test
+/// for all of them outlasts the nextest timeout.
+const H1_CHUNKS: usize = 6;
+
+/// The spellings of chunk `chunk` (and the control, in chunk 0), served from a clean `PATH` with
+/// a logging `git` outside every root, while the operator's environment names the hostile
+/// directory as `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR`. The pushed commit is in the
+/// operator's repository with its committer.
+fn h1_chunk(chunk: usize) {
     let mut rows = Vec::new();
-    let controls = [("control no spelling", None)];
+    let controls = [("control no spelling", None)]
+        .into_iter()
+        .filter(|_| chunk == 0);
     let spellings = SPELLINGS
         .iter()
         .filter(|spelling| spelling.2 != Live::Broken)
-        .map(|spelling| (spelling.0, Some(spelling)));
-    for (name, spelling) in controls.into_iter().chain(spellings) {
+        .enumerate()
+        .filter(|(index, _)| index % H1_CHUNKS == chunk)
+        .map(|(_, spelling)| (spelling.0, Some(spelling)));
+    for (name, spelling) in controls.chain(spellings) {
         let Row { fx, hostile, cwd } = spelling.map_or_else(control_row, row);
         let (bin, log) = logging_git(&fx, "okbin", "");
         let server = Server::start(fx.out.path(), Mode::Open);
@@ -72,6 +80,36 @@ fn h1_every_spelling_is_served() {
         rows.push((name.to_owned(), outcome));
     }
     assert_rows(rows);
+}
+
+#[test]
+fn h1a_every_spelling_is_served() {
+    h1_chunk(0);
+}
+
+#[test]
+fn h1b_every_spelling_is_served() {
+    h1_chunk(1);
+}
+
+#[test]
+fn h1c_every_spelling_is_served() {
+    h1_chunk(2);
+}
+
+#[test]
+fn h1d_every_spelling_is_served() {
+    h1_chunk(3);
+}
+
+#[test]
+fn h1e_every_spelling_is_served() {
+    h1_chunk(4);
+}
+
+#[test]
+fn h1f_every_spelling_is_served() {
+    h1_chunk(5);
 }
 
 /// A config Git itself cannot read is refused naming the identity, which Git then cannot give,

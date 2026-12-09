@@ -250,7 +250,6 @@ fn i5_an_include_inside_a_root_is_refused_for_the_identity() {
         fx.path(),
         "ident.gitconfig",
     ));
-    // An include inside the superproject of a submodule: the PR repository's own surroundings.
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
     let holder = Scratch::new("identity-enclosing").expect("holder");
     let (sub, _) = enclosed(&fx, &holder, Enclosing::Submodule);

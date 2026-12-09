@@ -4,8 +4,9 @@
 //! directory is the Git directory. A file must say exactly `gitdir: <path>` and name a
 //! directory; a symlink is followed as the file system follows it. The common directory is
 //! what `commondir` names, when there is such a file. Anything else is refused. The repository's
-//! own config is never read: Git is told where the repository and its work tree are
-//! (`--git-dir`, `--work-tree`), and `core.worktree` and `core.bare` name nothing.
+//! own config is never read by this discovery: Git is told where the repository and its work tree
+//! are (`--git-dir`, `--work-tree`), and `core.worktree` and `core.bare` name nothing. Git does
+//! read it for the identity query, where `identity::check` judges every entry.
 //!
 //! Every directory a pull request, or a checkout around the operator's directory, can put files
 //! in is a root: the work tree, the Git and common directories, the main work tree (the parent
@@ -36,8 +37,17 @@ pub(super) struct Roots {
     trees: Vec<PathBuf>,
     git_dirs: Vec<PathBuf>,
     /// The roots added only because an ancestor of the operator's directory holds a `.git`
-    /// entry of some other repository: not the pull request's own.
-    around: Vec<PathBuf>,
+    /// entry that is not the pull request's repository. They count as unrelated to it only once
+    /// [`Roots::keep_unrelated`] has proven it; until then they are its own.
+    around: Vec<Around>,
+}
+
+/// An ancestor repository of the operator's directory, and the roots it added.
+#[derive(Debug, Clone)]
+struct Around {
+    /// `None` when its `.git` entry cannot be followed: nothing is known about it.
+    repo: Option<Repo>,
+    roots: Vec<PathBuf>,
 }
 
 impl Roots {
@@ -65,25 +75,54 @@ impl Roots {
     /// `dir`, which holds a `.git` entry: a work tree, and what the entry leads to when it can
     /// be followed. A broken entry adds nothing more. What this adds is the pull request's own
     /// only when `dir` is the superproject `repo` is a submodule of; otherwise it is
-    /// [`Roots::around`].
+    /// `around` until [`Roots::keep_unrelated`] proves it unrelated.
     fn enclosing(&mut self, dir: &Path, repo: &Repo) -> Result<(), String> {
         let before = self.all();
         self.add_tree(dir);
-        let mut superproject = false;
+        let (mut superproject, mut found_repo) = (false, None);
         if let Ok(Some(found)) = repository_at(dir) {
             superproject = canonical(&repo.common).starts_with(canonical(&found.git_dir));
             self.add_git_dir(&found.git_dir);
             self.add_common(&found.common)?;
+            found_repo = Some(found);
         }
         if !superproject {
-            let added: Vec<PathBuf> = self
+            let roots = self
                 .all()
                 .into_iter()
                 .filter(|root| !before.contains(root))
                 .collect();
-            self.around.extend(added);
+            self.around.push(Around {
+                repo: found_repo,
+                roots,
+            });
         }
         Ok(())
+    }
+
+    /// The repositories around the operator's directory whose `.git` entry could be followed.
+    pub(super) fn around_repos(&self) -> Vec<Repo> {
+        self.around
+            .iter()
+            .filter_map(|around| around.repo.clone())
+            .collect()
+    }
+
+    /// Keep as unrelated only the around repositories whose Git directory is in `proven`: every
+    /// other one, a broken entry included, is the pull request's own.
+    pub(super) fn keep_unrelated(&mut self, proven: &[PathBuf]) {
+        self.around.retain(|around| {
+            around
+                .repo
+                .as_ref()
+                .is_some_and(|repo| proven.contains(&repo.git_dir))
+        });
+    }
+
+    fn is_around(&self, root: &Path) -> bool {
+        self.around
+            .iter()
+            .any(|around| around.roots.iter().any(|have| have == root))
     }
 
     /// The common directory, the main work tree it belongs to, and every linked work tree.
@@ -145,7 +184,7 @@ impl Roots {
     pub(super) fn own(&self) -> Vec<PathBuf> {
         self.all()
             .into_iter()
-            .filter(|root| !self.around.contains(root))
+            .filter(|root| !self.is_around(root))
             .collect()
     }
 
@@ -158,7 +197,7 @@ impl Roots {
         let own: Vec<&PathBuf> = self
             .trees
             .iter()
-            .filter(|tree| !self.around.contains(tree))
+            .filter(|tree| !self.is_around(tree))
             .filter(|tree| inside_any(file, std::slice::from_ref(*tree)))
             .collect();
         let depth = |tree: &Path| canonical(tree).components().count();
