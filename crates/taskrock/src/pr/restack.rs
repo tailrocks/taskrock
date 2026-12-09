@@ -147,9 +147,12 @@ fn update_hint(branch: &str) -> String {
 }
 
 /// Check out `old` in the private repository, rebase it onto `default` and verify that every
-/// commit kept its patch. Returns the new head.
+/// commit kept its patch. Returns the new head. `old` is the id Git resolved, checked to be a
+/// full hex id here: it cannot start with `-`, so `checkout --detach` needs no `--end-of-options`
+/// (which Git 2.41 rejects after `--detach`).
 fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<String, Error> {
-    output(git, &["checkout", "-q", "--detach", EOO, old])?;
+    check_object_id(old).map_err(|_| Error::Refused(format!("{old:?} is not a full object id")))?;
+    output(git, &["checkout", "-q", "--detach", old])?;
     let rebased = git.run(Place::Private, &rebase::rebase_args(default, parent));
     if !matches!(rebased, Ok(Output { success: true, .. })) {
         return Err(Error::Refused(
