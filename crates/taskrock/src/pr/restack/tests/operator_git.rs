@@ -144,7 +144,7 @@ impl Fixture {
         serve_origin_locally: bool,
     ) -> Result<u8, Error> {
         let bare = serve_origin_locally.then(|| self.bare());
-        self.launch(ambient, bare, None)
+        self.launch(ambient, bare, None, self.path())
     }
 
     /// Like `run`, but `origin` stays a remote name and `url.<base>.insteadOf` sends it to `base`
@@ -156,7 +156,13 @@ impl Fixture {
     ) -> Result<u8, Error> {
         let base = base.map_or_else(|| self.bare().display().to_string(), str::to_owned);
         let redirect = format!("url.{base}.insteadOf={}", self.origin);
-        self.launch(ambient, None, Some(redirect))
+        self.launch(ambient, None, Some(redirect), self.path())
+    }
+
+    /// Like `run`, but the spawner believes the work tree is `work_tree`, as `RealGit::inherited`
+    /// does when the process runs from a directory that holds a `.git` entry of its own.
+    pub(super) fn run_from(&self, work_tree: PathBuf) -> Result<u8, Error> {
+        self.launch(&[], None, None, work_tree)
     }
 
     fn launch(
@@ -164,6 +170,7 @@ impl Fixture {
         ambient: &[(&str, String)],
         bare: Option<PathBuf>,
         redirect: Option<String>,
+        work_tree: PathBuf,
     ) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
@@ -179,7 +186,7 @@ impl Fixture {
             env.push((name.into(), value.into()));
         }
         let operator = OperatorGit {
-            real: RealGit::with_env(env, Some(self.path())),
+            real: RealGit::with_env(env, Some(work_tree)),
             root: self.path(),
             bare,
             redirect,

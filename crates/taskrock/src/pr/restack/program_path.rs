@@ -122,7 +122,7 @@ pub(super) fn resolve_word(
 }
 
 /// Characters that make a program value more than a plain argument list.
-const SHELL_SYNTAX: &str = "$`\\\"'()<>|&;*?[]{}!#~\n\r";
+const SHELL_SYNTAX: &str = "$`\\\"'()<>|&;*?[]{}#~\n\r";
 
 /// A program value as a plain argument list with its first word resolved to an absolute path.
 /// Any shell syntax is refused, because a lexical check of it cannot be complete.

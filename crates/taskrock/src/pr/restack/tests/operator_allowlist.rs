@@ -351,3 +351,15 @@ fn control_global_identity_names_the_restacked_committer() {
         .expect("log");
     assert_eq!(committer.text.trim(), "op@example.com");
 }
+
+/// A directory with an empty `.git` entry that Git ignores: the process cwd finds it as the work
+/// tree, Git reports the real root.
+#[test]
+fn refuses_when_the_work_tree_found_from_the_cwd_is_not_the_repository_root() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
+    let sub = fx.path().join("sub");
+    fs::create_dir_all(sub.join(".git")).expect("stray .git");
+    exclude(&fx, "sub");
+    let result = fx.run_from(sub);
+    fx.assert_refused_unrun(&result, "work tree");
+}
