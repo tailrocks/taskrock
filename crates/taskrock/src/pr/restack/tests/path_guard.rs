@@ -18,7 +18,7 @@ use super::wrappers::{assert_rows, check_served, executable};
 /// A row: the operator's directory and the `PATH` entry to refuse, made from a fresh fixture.
 type Layout = (&'static str, fn(&Fixture, &Scratch) -> (PathBuf, PathBuf));
 
-const LAYOUTS: [Layout; 9] = [
+const LAYOUTS: [Layout; 10] = [
     ("the work tree", |fx, _| (fx.path(), fx.path().join("bin"))),
     ("a symlink alias of the tree", |fx, _| {
         symlink(fx.path(), fx.out.path().join("alias")).expect("alias");
@@ -46,6 +46,16 @@ const LAYOUTS: [Layout; 9] = [
     ("a worktree of the .bare layout", |fx, _| {
         let (_, feat) = bare_layout(fx);
         (feat.clone(), feat.join("bin"))
+    }),
+    ("a Git directory kept outside the tree", |fx, _| {
+        let separate = fx.out.path().join("separate");
+        fs::rename(fx.path().join(".git"), &separate).expect("move");
+        fs::write(
+            fx.path().join(".git"),
+            format!("gitdir: {}\n", separate.display()),
+        )
+        .expect("pointer");
+        (fx.path(), separate.join("bin"))
     }),
     ("an enclosing checkout", |fx, holder| {
         let (sub, bin) = enclosed(fx, holder, Enclosing::Repository);
