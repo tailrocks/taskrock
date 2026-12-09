@@ -148,6 +148,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/git_floor.rs`
   - `src/pr/restack/tests/identity.rs`
   - `src/pr/restack/tests/identity_layouts.rs`
+  - `src/pr/restack/tests/identity_related.rs`
   - `src/pr/restack/tests/identity_roots.rs`
   - `src/pr/restack/tests/identity_sources.rs`
   - `src/pr/restack/tests/identity_trust.rs`

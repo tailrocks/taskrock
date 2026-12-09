@@ -16,6 +16,7 @@ mod hostile_spellings;
 mod http_remote;
 mod identity;
 mod identity_layouts;
+mod identity_related;
 mod identity_roots;
 mod identity_sources;
 mod identity_trust;
