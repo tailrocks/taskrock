@@ -1,0 +1,113 @@
+//! `taskrock pr restack` runs from the work tree, so a relative or symlinked `PATH` entry
+//! that names a tracked directory must be refused before any Git command starts. The
+//! restack unit tests cannot reproduce this: their process cwd is not the fixture's work tree.
+#![cfg(unix)]
+
+use std::{
+    fs, io,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::Path,
+    process::{Command, Output},
+};
+
+use taskrock::scratch::Scratch;
+
+const PULL: &str = include_str!("../fixtures/pull-restack-open.json");
+
+fn run_git(root: &Path, args: &[&str]) -> io::Result<()> {
+    let status = Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .status()?;
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| io::Error::other(format!("git {args:?} failed")))
+}
+
+fn executable(path: &Path, body: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, body)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+}
+
+/// A work tree that tracks `shimgit/git` (it writes `<out>/marker`) and a fake `gh` in
+/// `<out>/bin` that answers every call with the open pull request.
+struct Setup {
+    root: Scratch,
+    out: Scratch,
+}
+
+impl Setup {
+    fn new() -> io::Result<Self> {
+        let (root, out) = (
+            Scratch::new("restack-path-root")?,
+            Scratch::new("restack-path-out")?,
+        );
+        run_git(root.path(), &["init", "-q", "-b", "main"])?;
+        run_git(root.path(), &["config", "user.name", "T"])?;
+        run_git(root.path(), &["config", "user.email", "t@example.com"])?;
+        let marker = out.path().join("marker");
+        executable(
+            &root.path().join("shimgit/git"),
+            &format!("#!/bin/sh\nprintf ran >> '{}'\nexit 1\n", marker.display()),
+        )?;
+        fs::write(root.path().join("f"), "x\n")?;
+        run_git(root.path(), &["add", "."])?;
+        run_git(root.path(), &["commit", "-qm", "base"])?;
+        let pull = out.write("pull.json", PULL)?;
+        executable(
+            &out.path().join("bin/gh"),
+            &format!("#!/bin/sh\ncat '{}'\n", pull.display()),
+        )?;
+        Ok(Self { root, out })
+    }
+
+    /// Run the restack from `cwd` with `path_head` in front of the real `PATH`.
+    fn restack(&self, cwd: &Path, path_head: &str) -> io::Result<Output> {
+        let real = std::env::var("PATH").unwrap_or_default();
+        let bin = self.out.path().join("bin");
+        Command::new(env!("CARGO_BIN_EXE_taskrock"))
+            .args(["pr", "restack", "o/r#5", "--onto-from", "abc"])
+            .current_dir(cwd)
+            .env("PATH", format!("{path_head}:{}:{real}", bin.display()))
+            .output()
+    }
+
+    fn tracked_git_ran(&self) -> bool {
+        self.out.path().join("marker").exists()
+    }
+}
+
+fn assert_refused_naming_path(setup: &Setup, output: &Output) {
+    assert!(!setup.tracked_git_ran(), "the tracked git ran");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("PATH"),
+        "refusal does not name PATH: {stderr}"
+    );
+}
+
+#[test]
+fn restack_refuses_a_relative_path_entry_before_git_runs() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let output = setup.restack(setup.root.path(), "shimgit")?;
+    assert_refused_naming_path(&setup, &output);
+    Ok(())
+}
+
+#[test]
+fn restack_refuses_a_path_entry_reached_through_a_symlinked_cwd() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let link = setup.out.path().join("link");
+    symlink(setup.root.path(), &link)?;
+    let output = setup.restack(&link, &format!("{}/shimgit", link.display()))?;
+    assert_refused_naming_path(&setup, &output);
+    Ok(())
+}

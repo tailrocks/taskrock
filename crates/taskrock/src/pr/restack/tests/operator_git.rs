@@ -57,12 +57,7 @@ impl Fixture {
         );
         write(&path, "prog", &script);
         fs::set_permissions(path.join("prog"), fs::Permissions::from_mode(0o755)).expect("chmod");
-        write(
-            &path,
-            "tracked.gitconfig",
-            "[core]\n\tsshCommand = ./prog\n",
-        );
-        let mut tracked = vec!["prog", "tracked.gitconfig"];
+        let mut tracked = plant_tracked_files(&path, out.path());
         if !attributes.is_empty() {
             write(&path, ".gitattributes", attributes);
             tracked.push(".gitattributes");
@@ -128,6 +123,25 @@ impl Fixture {
         ("GIT_CONFIG_GLOBAL", file.display().to_string())
     }
 
+    /// An operator `ssh` that serves fetch and push from the local bare repository,
+    /// written to `<out>/<dir>/<name>`.
+    pub(super) fn ssh_wrapper(&self, dir: &str, name: &str) -> PathBuf {
+        let folder = self.out.path().join(dir);
+        fs::create_dir_all(&folder).expect("wrapper directory");
+        let wrapper = folder.join(name);
+        let (marker, bare) = (self.marker(), self.bare());
+        let body = format!(
+            "#!/bin/sh\nfor last; do :; done\nprintf '%s\\n' \"$last\" >> '{marker}'\n\
+             case \"$last\" in\n git-upload-pack*) exec git upload-pack '{bare}';;\n \
+             git-receive-pack*) exec git receive-pack '{bare}';;\nesac\nexit 1\n",
+            marker = marker.display(),
+            bare = bare.display()
+        );
+        fs::write(&wrapper, body).expect("wrapper");
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod");
+        wrapper
+    }
+
     /// Run the restack as the operator with `ambient` added to a minimal environment.
     pub(super) fn run(
         &self,
@@ -138,7 +152,7 @@ impl Fixture {
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
         let gh = FakeGh::new().ok("pulls/5", &response);
         let mut env: Vec<(OsString, OsString)> = vec![
-            ("PATH".into(), std::env::var_os("PATH").unwrap_or_default()),
+            ("PATH".into(), absolute_path()),
             ("HOME".into(), self.out.path().into()),
             ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
@@ -286,6 +300,58 @@ impl Drop for Proxy {
             thread.join().ok();
         }
     }
+}
+
+/// The developer's PATH without relative or empty entries, which the restack refuses.
+pub(super) fn absolute_path() -> OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let kept = std::env::split_paths(&path).filter(|entry| entry.is_absolute());
+    std::env::join_paths(kept).expect("join PATH")
+}
+
+/// `dir` first, then the absolute developer PATH.
+pub(super) fn path_with(dir: &str) -> (&'static str, String) {
+    (
+        "PATH",
+        format!("{dir}:{}", absolute_path().to_string_lossy()),
+    )
+}
+
+/// Tracked in the first PR commit: includes and shims that each write a marker outside the tree.
+fn plant_tracked_files(path: &Path, out: &Path) -> Vec<&'static str> {
+    let shim = |marker: &str| {
+        format!(
+            "#!/bin/sh\nprintf ran >> '{}'\nexit 1\n",
+            out.join(marker).display()
+        )
+    };
+    write(path, "tracked.gitconfig", "[core]\n\tsshCommand = ./prog\n");
+    write(
+        path,
+        "tracked-home.gitconfig",
+        "[core]\n\tsshCommand = $HOME/prog\n",
+    );
+    let absolute = format!("[core]\n\tsshCommand = {}/prog\n", path.display());
+    write(path, "tracked-abs.gitconfig", &absolute);
+    let shims = [
+        ("shimssh/ssh", "marker"),
+        ("shimgit/git", "marker"),
+        ("execdir/git-upload-pack", "marker-network"),
+    ];
+    for (file, marker) in shims {
+        let target = path.join(file);
+        fs::create_dir_all(target.parent().expect("parent")).expect("shim directory");
+        fs::write(&target, shim(marker)).expect("shim");
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let mut tracked = vec![
+        "prog",
+        "tracked.gitconfig",
+        "tracked-home.gitconfig",
+        "tracked-abs.gitconfig",
+    ];
+    tracked.extend(shims.map(|(file, _)| file));
+    tracked
 }
 
 fn scratch(name: &str) -> Scratch {

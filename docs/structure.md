@@ -115,6 +115,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/hooks.rs`
   - `src/pr/restack/tests/operator_config.rs`
   - `src/pr/restack/tests/operator_git.rs`
+  - `src/pr/restack/tests/operator_env.rs`
   - `src/pr/restack/tests/refs.rs`
   - `src/pr/restack/tests/state.rs`
   - `src/pr/restack/tests/support.rs`
