@@ -1,4 +1,7 @@
-use std::{ffi::OsString, path::PathBuf, process::Command};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Output {
@@ -41,6 +44,39 @@ pub trait Git {
             .map(|output| (output.success, output.text.into_bytes()))
     }
 
+    /// Run a Git command that talks to a remote. `git_dir` is the absolute repository
+    /// directory. A spawner may run it from outside the work tree. The default ignores
+    /// `git_dir`, which is right for fakes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the command is refused or cannot be started.
+    fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
+        let _ = git_dir;
+        self.run_os(args)
+    }
+
+    /// Refuse before a network command when the operator's environment or config would run
+    /// a program from inside the work tree `root`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal text.
+    fn check_network(&self, root: &Path) -> Result<(), String> {
+        let _ = root;
+        Ok(())
+    }
+
+    /// Run Git with the operator's own environment and config, for commands that only read
+    /// settings such as the committer identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the process cannot be started.
+    fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
+        self.run_os(args)
+    }
+
     /// Run Git with text arguments and return its exit status and standard output bytes.
     ///
     /// # Errors
@@ -52,45 +88,45 @@ pub trait Git {
     }
 }
 
-#[derive(Debug)]
-pub struct RealGit;
-
 pub(super) struct HardenedGit<'a> {
     pub(super) git: &'a dyn Git,
 }
 
+fn hardened(args: &[OsString]) -> Vec<OsString> {
+    let mut hardened = vec![
+        OsString::from("-c"),
+        OsString::from("core.hooksPath=/dev/null"),
+        OsString::from("-c"),
+        OsString::from("core.fsmonitor=false"),
+    ];
+    hardened.extend_from_slice(args);
+    hardened
+}
+
 impl Git for HardenedGit<'_> {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let mut hardened = vec![
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ];
-        hardened.extend_from_slice(args);
-        self.git.run(&hardened)
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        self.run_os(&args)
     }
 
     fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
-        let mut hardened = vec![
-            OsString::from("-c"),
-            OsString::from("core.hooksPath=/dev/null"),
-            OsString::from("-c"),
-            OsString::from("core.fsmonitor=false"),
-        ];
-        hardened.extend_from_slice(args);
-        self.git.run_os(&hardened)
+        self.git.run_os(&hardened(args))
     }
 
     fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
-        let mut hardened = vec![
-            OsString::from("-c"),
-            OsString::from("core.hooksPath=/dev/null"),
-            OsString::from("-c"),
-            OsString::from("core.fsmonitor=false"),
-        ];
-        hardened.extend_from_slice(args);
-        self.git.run_os_bytes(&hardened)
+        self.git.run_os_bytes(&hardened(args))
+    }
+
+    fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
+        self.git.network_os(git_dir, &hardened(args))
+    }
+
+    fn check_network(&self, root: &Path) -> Result<(), String> {
+        self.git.check_network(root)
+    }
+
+    fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
+        self.git.operator_os(args)
     }
 }
 
@@ -99,48 +135,38 @@ pub(super) struct RootGit<'a> {
     pub(super) root: PathBuf,
 }
 
-impl Git for RootGit<'_> {
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let mut rooted = vec![OsString::from("-C"), self.root.as_os_str().to_os_string()];
-        rooted.extend(args.iter().map(OsString::from));
-        self.git.run_os(&rooted)
-    }
-
-    fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
+impl RootGit<'_> {
+    fn rooted(&self, args: &[OsString]) -> Vec<OsString> {
         let mut rooted = vec![OsString::from("-C"), self.root.as_os_str().to_os_string()];
         rooted.extend_from_slice(args);
-        self.git.run_os(&rooted)
+        rooted
     }
 
-    fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
-        let mut rooted = vec![OsString::from("-C"), self.root.as_os_str().to_os_string()];
-        rooted.extend_from_slice(args);
-        self.git.run_os_bytes(&rooted)
+    /// Run a command that talks to a remote, from outside the work tree.
+    pub(super) fn network(&self, args: &[&str]) -> Result<Output, String> {
+        self.git.check_network(&self.root)?;
+        let git_dir = self.run(&["rev-parse", "--absolute-git-dir"])?;
+        let git_dir = PathBuf::from(git_dir.text.trim());
+        let args: Vec<_> = args.iter().map(OsString::from).collect();
+        self.git.network_os(&git_dir, &args)
     }
 }
 
-impl Git for RealGit {
+impl Git for RootGit<'_> {
     fn run(&self, args: &[&str]) -> Result<Output, String> {
         let args: Vec<_> = args.iter().map(OsString::from).collect();
         self.run_os(&args)
     }
 
     fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
-        let result = Command::new("git")
-            .args(args)
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok(Output {
-            success: result.status.success(),
-            text: String::from_utf8_lossy(&result.stdout).into_owned(),
-        })
+        self.git.run_os(&self.rooted(args))
     }
 
     fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
-        Command::new("git")
-            .args(args)
-            .output()
-            .map(|result| (result.status.success(), result.stdout))
-            .map_err(|error| error.to_string())
+        self.git.run_os_bytes(&self.rooted(args))
+    }
+
+    fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
+        self.git.operator_os(&self.rooted(args))
     }
 }

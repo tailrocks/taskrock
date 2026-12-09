@@ -55,7 +55,7 @@ pub fn run(gh: &dyn Gh, command: &PrCommand) -> Result<u8, Error> {
             gh,
             &link.parse::<PullLink>()?,
             onto_from.as_deref(),
-            &restack::RealGit,
+            &restack::RealGit::inherited(),
         ),
     }
 }

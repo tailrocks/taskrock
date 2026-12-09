@@ -57,6 +57,8 @@ impl Script {
                     "remote get-url --push --all origin".into(),
                     ok("https://github.com/o/r"),
                 ),
+                ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
+                ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
                 ("rev-list --merges".into(), ok("")),
                 (
                     "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main".into(),

@@ -8,13 +8,15 @@ use crate::{
 };
 
 mod collision;
+mod command;
 mod git;
 mod paths;
 mod rebase;
 mod submodule_ranges;
 mod symlink_ranges;
 use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
-pub use git::{Git, Output, RealGit};
+pub use command::RealGit;
+pub use git::{Git, Output};
 use git::{HardenedGit, RootGit};
 use paths::changed_paths;
 
@@ -61,10 +63,8 @@ pub fn run(
     preflight(&root_git, link, parent, &old)?;
     let default = format!("refs/remotes/origin/{}", pull.default_branch);
     let branch_ref = format!("+refs/heads/{}:{default}", pull.default_branch);
-    let fetched = root_git.run(&rebase::fetch_args(&branch_ref));
-    if !successful(&fetched) {
-        return Err(Error::Refused("fetch of default branch failed".to_owned()));
-    }
+    let fetched = root_git.network(&rebase::fetch_args(&branch_ref));
+    network_outcome(fetched, "fetch of default branch failed")?;
     let changed = changed_paths(&root_git, parent, &old, &default)?;
     symlink_ranges::refuse_symlink_ancestors(&root_git, parent, &old, &default)?;
     refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
@@ -91,7 +91,7 @@ pub fn run(
 }
 
 fn verify_and_push(
-    git: &dyn Git,
+    git: &RootGit<'_>,
     parent: &str,
     default: &str,
     old: &str,
@@ -114,10 +114,8 @@ fn verify_and_push(
     }
     let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
     let refspec = format!("HEAD:refs/heads/{branch}");
-    let pushed = git.run(&rebase::push_args(&lease, &refspec));
-    if !successful(&pushed) {
-        return Err(Error::Refused("push failed".to_owned()));
-    }
+    let pushed = git.network(&rebase::push_args(&lease, &refspec));
+    network_outcome(pushed, "push failed")?;
     println!("{new}");
     Ok(0)
 }
@@ -217,6 +215,15 @@ fn equal_pairs(output: &Output) -> bool {
                 && columns[3].ends_with(':')
                 && columns[3][..columns[3].len() - 1].parse::<u32>().is_ok()
         })
+}
+
+/// A refused or failed network command: the refusal text, or `failed` when Git exited non-zero.
+fn network_outcome(result: Result<Output, String>, failed: &str) -> Result<(), Error> {
+    match result {
+        Ok(Output { success: true, .. }) => Ok(()),
+        Ok(_) => Err(Error::Refused(failed.to_owned())),
+        Err(refusal) => Err(Error::Refused(refusal)),
+    }
 }
 
 fn successful(result: &Result<Output, String>) -> bool {

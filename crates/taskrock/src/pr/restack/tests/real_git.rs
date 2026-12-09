@@ -132,7 +132,7 @@ fn nul_delimited_non_ascii_ignored_directory_collides() {
 
 #[test]
 fn real_git_keeps_raw_output() {
-    let Ok(output) = RealGit.run(&["--version"]) else {
+    let Ok(output) = RealGit::inherited().run(&["--version"]) else {
         eprintln!("skipping: git is unavailable");
         return;
     };
