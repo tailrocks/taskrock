@@ -39,7 +39,11 @@ fn merge_commit_in_range_refuses_before_rebase() {
 #[test]
 fn moved_head_refuses_before_rebase() {
     let git = bare(Vec::new());
-    git.set("private: rev-parse --verify", 0, "otherhead\n");
+    git.set(
+        "private: rev-parse --verify",
+        0,
+        "3333333333333333333333333333333333333333\n",
+    );
     let error = super::super::run(&gh(), &link(), Some(PARENT), &git).expect_err("moved");
     assert!(error.to_string().contains("head moved"), "{error}");
     assert!(!git.ran("rebase") && !git.ran("push"));
