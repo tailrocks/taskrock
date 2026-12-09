@@ -2,6 +2,27 @@
 //! repository, verify every commit kept its patch, and push it with a lease.
 //!
 //! The operator's repository is only read: its branch, work tree and index never change.
+//!
+//! # Threat model
+//!
+//! Hostile: work-tree content, from the pull request or any checkout. That includes a `.git`
+//! file in the tree, a gitlink, a symlink and a config the tree includes. Restack refuses each
+//! of these before any program runs (`untrusted::Roots::discover`, `landing::check`,
+//! `sealed::Sealed::with_roots`).
+//!
+//! Trusted: the operator's own `.git` directory, its metadata files and the operator's
+//! environment. They are still validated defensively (`landing::check`,
+//! `alternates::Alternates::read`, `untrusted::Roots::discover`), but restack makes no claim
+//! against an attacker who can write them: that attacker already controls the repository, and
+//! work-tree content alone cannot write `.git/objects/info/alternates`,
+//! `.git/worktrees/*/commondir` or `.git/objects`.
+//!
+//! Two residuals are accepted because both need that write access:
+//! - the primary store is wherever `commondir` points: `untrusted::common_dir` follows it and
+//!   `landing::check` compares `<common>/objects` with the canonical common directory, not
+//!   the common directory with the work trees, so a store inside a work tree is read;
+//! - `landing::check` reads the alternates file once and `Sealed` caches the result, while
+//!   each later Git spawn reads the file again, so a concurrent rewrite of it is not seen.
 
 use crate::{
     error::Error,
