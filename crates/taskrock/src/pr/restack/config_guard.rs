@@ -61,7 +61,7 @@ pub(super) fn names_a_program(key: &str) -> bool {
 /// `file:` setting listed here is repository-local or included from it.
 pub(super) fn refuse_repository_programs(git: &dyn Git) -> Result<(), Error> {
     let (success, listing) = git
-        .run_bytes(&["config", "--local", "--show-origin", "--null", "--list"])
+        .run_bytes(&["config", "--show-origin", "--null", "--list"])
         .map_err(Error::Refused)?;
     if !success {
         return Err(Error::Refused(

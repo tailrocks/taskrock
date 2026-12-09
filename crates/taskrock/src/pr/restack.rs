@@ -11,6 +11,7 @@ mod collision;
 mod command;
 mod config_guard;
 mod git;
+mod network_config;
 mod paths;
 mod program_path;
 mod rebase;

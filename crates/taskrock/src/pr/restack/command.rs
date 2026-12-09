@@ -1,13 +1,13 @@
 //! The one place that starts Git processes for a restack.
 //!
-//! Every command runs `git` by the absolute path the validated `PATH` names, from an empty
-//! scratch directory, with the repository named by `-C` or `--git-dir`. Three kinds:
+//! Every command runs the `git` that the validated `PATH` names (canonical, outside the work
+//! tree), from an empty scratch directory, with the repository named by `-C` or `--git-dir`.
+//! No command sees `GIT_CONFIG`, `GIT_EXEC_PATH`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`
+//! or an injected `GIT_CONFIG_*` setting. Three kinds:
 //! - content commands read or rewrite the pull request's tree. They see no operator config,
-//!   no program-bearing or config-injecting environment variables and never sign, so a file
-//!   the pull request tracks cannot be named as a program they run;
-//! - network commands (`fetch`, `push`) keep the operator's environment and config, which hold
-//!   the operator's credentials, run with no work tree, and are refused when the operator
-//!   points them at a program or config file inside the work tree;
+//!   no program-bearing variables and never sign;
+//! - network commands (`fetch`, push) get an empty operator config plus the allowlisted
+//!   settings of `network_config`, and run with no work tree;
 //! - operator commands only read settings, such as the committer identity.
 
 use std::{
@@ -21,8 +21,9 @@ use crate::scratch::Scratch;
 
 use super::{
     Git, Output,
-    config_guard::{names_a_program, parse_listing},
-    program_path::{self, Env, canonical, is_inside, points_into},
+    config_guard::parse_listing,
+    network_config::{self, Context},
+    program_path::{self, canonical, plain_program},
 };
 
 /// Variables that name a program or inject config. Content commands never see them.
@@ -61,15 +62,18 @@ const PROGRAM_VARIABLES: [&str; 5] = [
     "GIT_PROXY_COMMAND",
 ];
 
+type Cached<T> = OnceLock<Result<T, String>>;
+
 /// Starts the real `git` with an explicit operator environment.
 #[derive(Debug)]
 pub struct RealGit {
     env: Vec<(OsString, OsString)>,
     /// The canonical work tree the process runs in: the nearest ancestor of its cwd that holds
-    /// `.git`.
+    /// `.git`. Every spawn is refused when there is none.
     root: Option<PathBuf>,
-    program: OnceLock<Result<PathBuf, String>>,
-    empty: OnceLock<Result<Scratch, String>>,
+    program: Cached<PathBuf>,
+    empty: Cached<Scratch>,
+    forwarded: Cached<Vec<String>>,
 }
 
 impl RealGit {
@@ -85,31 +89,34 @@ impl RealGit {
     /// An explicit, complete operator environment and the work tree it runs in.
     #[must_use]
     pub fn with_env(env: Vec<(OsString, OsString)>, root: Option<PathBuf>) -> Self {
-        let root = root.map(|root| canonical(&root));
         Self {
             env,
-            root,
+            root: root.map(|root| canonical(&root)),
             program: OnceLock::new(),
             empty: OnceLock::new(),
+            forwarded: OnceLock::new(),
         }
     }
 
-    /// The work tree this spawner guards, when it was found.
-    #[must_use]
-    pub fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
+    fn root(&self) -> Result<&Path, String> {
+        self.root.as_deref().ok_or_else(|| {
+            "the work tree is not found from the current directory; run restack inside it"
+                .to_owned()
+        })
     }
 
     /// `git` from a validated `PATH`, started from the empty directory, with `keep` deciding
     /// which operator variables the command sees.
     fn command(&self, keep: impl Fn(&OsStr) -> bool) -> Result<Command, String> {
+        let root = self.root()?;
         let program = self
             .program
             .get_or_init(|| {
-                program_path::refuse_path(&self.env, self.root.as_deref())?;
-                program_path::resolve_git(&self.env)
+                program_path::refuse_path(&self.env, root)?;
+                program_path::resolve_git(&self.env, root)
             })
-            .clone()?;
+            .as_ref()
+            .map_err(Clone::clone)?;
         let empty = self
             .empty
             .get_or_init(|| Scratch::new("restack-spawn").map_err(|error| error.to_string()))
@@ -121,7 +128,7 @@ impl RealGit {
             .envs(
                 self.env
                     .iter()
-                    .filter(|(name, _)| !redirecting(name) && keep(name))
+                    .filter(|(name, _)| !redirecting(name) && !injects_config(name) && keep(name))
                     .cloned(),
             )
             .current_dir(empty.path());
@@ -139,16 +146,55 @@ impl RealGit {
         command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["-c", "commit.gpgSign=false"]);
-        if let Some(root) = &self.root {
-            command.arg("-C").arg(root);
-        }
-        command.args(args);
+            .args(["-c", "commit.gpgSign=false", "-C"])
+            .arg(self.root()?)
+            .args(args);
         Ok(command)
     }
 
-    fn variable(&self, name: &str) -> Option<&OsStr> {
-        program_path::lookup(&self.env, name)
+    /// The operator settings a network command may use, read once from the work tree.
+    fn forwarded(&self) -> Result<&[String], String> {
+        self.forwarded
+            .get_or_init(|| {
+                let root = self.root()?;
+                for name in PROGRAM_VARIABLES {
+                    if let Some(value) = program_path::lookup(&self.env, name) {
+                        plain_program(&value.to_string_lossy(), "", &self.env, &[], root)
+                            .map_err(|why| format!("{name} is refused: {why}"))?;
+                    }
+                }
+                let listing = finish(self.operator(&[
+                    "-C".into(),
+                    root.into(),
+                    "config".into(),
+                    "--show-origin".into(),
+                    "--null".into(),
+                    "--list".into(),
+                ]))?;
+                if !listing.success {
+                    return Err("cannot read the operator config".to_owned());
+                }
+                let exec_path = self.exec_path();
+                let context = Context {
+                    env: &self.env,
+                    root,
+                    exec_path: &exec_path,
+                };
+                network_config::forward(&parse_listing(listing.text.as_bytes()), &context)
+            })
+            .as_ref()
+            .map(Vec::as_slice)
+            .map_err(Clone::clone)
+    }
+
+    fn exec_path(&self) -> Vec<PathBuf> {
+        self.operator(&["--exec-path".into()])
+            .and_then(|command| finish(Ok(command)))
+            .ok()
+            .filter(|output| output.success)
+            .map(|output| PathBuf::from(output.text.trim()))
+            .into_iter()
+            .collect()
     }
 }
 
@@ -166,11 +212,16 @@ fn redirecting(name: &OsStr) -> bool {
     REDIRECTING.contains(&name.to_string_lossy().as_ref())
 }
 
-fn scrubbed(name: &OsStr) -> bool {
+/// Settings injected through the environment, which an empty config file does not stop.
+fn injects_config(name: &OsStr) -> bool {
     let name = name.to_string_lossy();
-    SCRUBBED.contains(&name.as_ref())
+    matches!(name.as_ref(), "GIT_CONFIG_COUNT" | "GIT_CONFIG_PARAMETERS")
         || name.starts_with("GIT_CONFIG_KEY_")
         || name.starts_with("GIT_CONFIG_VALUE_")
+}
+
+fn scrubbed(name: &OsStr) -> bool {
+    SCRUBBED.contains(&name.to_string_lossy().as_ref())
 }
 
 fn finish(command: Result<Command, String>) -> Result<Output, String> {
@@ -179,46 +230,6 @@ fn finish(command: Result<Command, String>) -> Result<Output, String> {
         success: result.status.success(),
         text: String::from_utf8_lossy(&result.stdout).into_owned(),
     })
-}
-
-/// The file a config origin (`file:<path>`) names. A relative path is relative to `root`.
-fn origin_file(origin: &str, root: &Path) -> Option<PathBuf> {
-    let path = Path::new(origin.strip_prefix("file:")?);
-    Some(if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        root.join(path)
-    })
-}
-
-/// Why `setting` makes a network command run something inside `root`, if it does.
-fn tree_program(setting: &super::config_guard::Setting, root: &Path, env: &Env) -> Option<String> {
-    let git_dir = canonical(root).join(".git");
-    let origin = origin_file(&setting.origin, root);
-    if let Some(file) = &origin
-        && is_inside(file, root)
-        && !canonical(file).starts_with(&git_dir)
-    {
-        return Some(format!("it is read from {}", file.display()));
-    }
-    let key = setting.key.as_str();
-    if key == "include.path"
-        || (key.starts_with("includeif.") && key.rsplit('.').next() == Some("path"))
-    {
-        let target = origin.as_deref().and_then(Path::parent).map_or_else(
-            || PathBuf::from(&setting.value),
-            |dir| dir.join(&setting.value),
-        );
-        if points_into(&setting.value, root, env) || is_inside(&target, root) {
-            return Some(format!("it includes {}", setting.value));
-        }
-    } else if names_a_program(key)
-        && !matches!(key, "core.hookspath" | "core.fsmonitor")
-        && points_into(&setting.value, root, env)
-    {
-        return Some(format!("it runs {}", setting.value));
-    }
-    None
 }
 
 impl Git for RealGit {
@@ -243,50 +254,41 @@ impl Git for RealGit {
         finish(self.operator(args))
     }
 
-    /// Run with no work tree, from the empty directory, so a relative program in the
-    /// operator's config resolves to nothing instead of to a file of the pull request.
+    /// Run with no work tree and an empty operator config plus the allowlisted settings.
     fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
-        let mut command = self.operator(&[])?;
+        let forwarded = self.forwarded()?;
+        let mut command = self.command(|name| !scrubbed_config_files(name))?;
+        command
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "protocol.ext.allow=never"]);
+        for setting in forwarded {
+            command.args(["-c", setting]);
+        }
         command
             .arg(format!("--git-dir={}", git_dir.display()))
             .args(args);
         finish(Ok(command))
     }
 
-    /// Refuse when the operator's environment or config makes a network command run a program,
-    /// or read a config file, inside the work tree `root`.
+    /// Refuse when the work tree differs from the one Git reports, or when the operator's
+    /// environment or config makes a network command run or read something inside it.
     fn check_network(&self, root: &Path) -> Result<(), String> {
-        for name in PROGRAM_VARIABLES {
-            if let Some(value) = self.variable(name)
-                && points_into(&value.to_string_lossy(), root, &self.env)
-            {
-                return Err(format!(
-                    "{name} runs a program inside the work tree {}",
-                    root.display()
-                ));
-            }
+        let ours = self.root()?;
+        if ours != canonical(root) {
+            return Err(format!(
+                "the work tree found from the current directory ({}) is not the repository root ({})",
+                ours.display(),
+                root.display()
+            ));
         }
-        let listing = finish(self.operator(&[
-            "-C".into(),
-            root.into(),
-            "config".into(),
-            "--show-origin".into(),
-            "--null".into(),
-            "--list".into(),
-        ]))?;
-        if !listing.success {
-            return Err("cannot read the operator config".to_owned());
-        }
-        for setting in parse_listing(listing.text.as_bytes()) {
-            if let Some(why) = tree_program(&setting, root, &self.env) {
-                return Err(format!(
-                    "{} ({}) is refused: {why}, inside the work tree {}",
-                    setting.key,
-                    setting.origin,
-                    root.display()
-                ));
-            }
-        }
-        Ok(())
+        self.forwarded().map(drop)
     }
+}
+
+fn scrubbed_config_files(name: &OsStr) -> bool {
+    matches!(
+        name.to_string_lossy().as_ref(),
+        "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_CONFIG_NOSYSTEM"
+    )
 }
