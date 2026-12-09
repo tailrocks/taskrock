@@ -6,6 +6,8 @@ mod guards;
 mod hooks;
 mod merge_type_change;
 mod nested_submodules;
+mod operator_config;
+mod operator_git;
 mod push_flags;
 mod raw_modes;
 mod real_git;

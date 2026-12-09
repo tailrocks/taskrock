@@ -1,17 +1,21 @@
 #![cfg(unix)]
 
-use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{
+    ffi::OsString,
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
 
 use crate::{gh::FakeGh, scratch::Scratch};
 
-use super::super::{Git, Output};
+use super::super::{Git, Output, RealGit};
 use super::real_git::{Repo, git, isolated};
-use super::real_git_paths::NoNetworkGit;
 use super::support::link;
 
 #[test]
 fn rebase_does_not_run_hooks_from_the_pr_branch() {
-    let (_folder, _bare_folder, repo, path, bare_origin, base, old) = setup_hook_repo();
+    let (_folder, bare_folder, _repo, path, bare_origin, base, old) = setup_hook_repo();
     clear_marker(&path);
     assert!(
         isolated()
@@ -29,10 +33,17 @@ fn rebase_does_not_run_hooks_from_the_pr_branch() {
     let response = include_str!("../../../../fixtures/pull-restack-open.json")
         .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{old}\""));
     let gh = FakeGh::new().ok("pulls/5", &response);
-    let git = HookGit {
-        inner: NoNetworkGit::new(repo),
-        bare_origin,
-    };
+    // The operator keeps hooks in the PR tree through global config, by absolute path.
+    let global = bare_folder.path().join("gitconfig");
+    fs::write(
+        &global,
+        format!(
+            "[core]\n\thooksPath = {}\n",
+            path.join(".githooks").display()
+        ),
+    )
+    .expect("global config");
+    let git = HookGit::new(path.clone(), bare_origin, &global);
 
     let result = super::super::run(&gh, &link(), Some(&base), &git);
     assert!(result.is_ok(), "{result:?}");
@@ -138,9 +149,33 @@ fn create_pr_hooks(path: &Path) {
     executable(&path.join(".githooks/reference-transaction"));
 }
 
+/// The production spawner with the operator's global config, a fetch that does nothing, and
+/// `origin` served by a local bare repository.
 struct HookGit {
-    inner: NoNetworkGit,
-    bare_origin: std::path::PathBuf,
+    real: RealGit,
+    root: PathBuf,
+    bare_origin: PathBuf,
+}
+
+impl HookGit {
+    fn new(root: PathBuf, bare_origin: PathBuf, global: &Path) -> Self {
+        let env = vec![
+            ("PATH".into(), std::env::var_os("PATH").unwrap_or_default()),
+            ("HOME".into(), root.clone().into()),
+            ("GIT_CONFIG_GLOBAL".into(), global.into()),
+        ];
+        Self {
+            real: RealGit::with_env(env),
+            root,
+            bare_origin,
+        }
+    }
+
+    fn rooted(&self, args: &[OsString]) -> Vec<OsString> {
+        let mut rooted = vec![OsString::from("-C"), self.root.clone().into_os_string()];
+        rooted.extend_from_slice(args);
+        rooted
+    }
 }
 
 impl Git for HookGit {
@@ -150,38 +185,39 @@ impl Git for HookGit {
     }
 
     fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
-        let is_push = args.iter().any(|arg| arg == "push");
-        if !is_push && !args.iter().any(|arg| arg == "rebase") {
-            return self.inner.run_os(args);
-        }
-        let args = if is_push {
-            args.iter()
-                .map(|arg| {
-                    if arg == "origin" {
-                        self.bare_origin.as_os_str().to_os_string()
-                    } else {
-                        arg.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
-        } else {
-            args.to_vec()
-        };
-        let result = Command::new("git")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(args)
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok(Output {
-            success: result.status.success(),
-            text: String::from_utf8_lossy(&result.stdout).into_owned(),
-        })
+        self.real.run_os(&self.rooted(args))
     }
 
     fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
-        let result = self.run_os(args)?;
-        Ok((result.success, result.text.into_bytes()))
+        self.real.run_os_bytes(&self.rooted(args))
+    }
+
+    fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
+        self.real.operator_os(&self.rooted(args))
+    }
+
+    fn check_network(&self, root: &Path) -> Result<(), String> {
+        self.real.check_network(root)
+    }
+
+    fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
+        if args.iter().any(|arg| arg == "fetch") {
+            return Ok(Output {
+                success: true,
+                text: String::new(),
+            });
+        }
+        let args: Vec<_> = args
+            .iter()
+            .map(|arg| {
+                if arg == "origin" {
+                    self.bare_origin.clone().into_os_string()
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect();
+        self.real.network_os(git_dir, &args)
     }
 }
 
