@@ -1,6 +1,7 @@
 //! Fixtures for the operator-config tests: a repository whose pull request tracks a program,
 //! the operator's environment, and a local bare origin. The test double only rewrites the
-//! `origin` operand (or adds `url.<base>.insteadOf`). Every environment and working-directory decision belongs to `RealGit`.
+//! origin URL operand of a network command. Every environment and working-directory decision
+//! belongs to `RealGit`.
 #![cfg(unix)]
 
 use std::{
@@ -12,7 +13,7 @@ use std::{
 
 use crate::{error::Error, gh::FakeGh, scratch::Scratch};
 
-use super::super::{Git, Output, ProgramValue, RealGit};
+use super::super::{Git, Output, Place, Query, RealGit};
 pub(super) use super::operator_proxy::Proxy;
 use super::real_git::{Repo, git};
 use super::support::link;
@@ -27,7 +28,7 @@ pub(super) const NO_ATTRIBUTES: &str = "";
 pub(super) struct Fixture {
     repo: Scratch,
     pub(super) out: Scratch,
-    base: String,
+    pub(super) base: String,
     origin: String,
     pub(super) old: String,
 }
@@ -144,30 +145,29 @@ impl Fixture {
         serve_origin_locally: bool,
     ) -> Result<u8, Error> {
         let bare = serve_origin_locally.then(|| self.bare());
-        self.launch(ambient, bare, None, self.path())
+        self.launch(ambient, bare, None)
     }
 
     /// Like `run`, served by the operator's own ssh settings, with `parent` as `--onto-from`.
     pub(super) fn run_onto(&self, ambient: &[(&str, String)], parent: &str) -> Result<u8, Error> {
-        self.launch_onto(ambient, None, None, self.path(), parent)
+        self.launch_onto(ambient, None, None, (parent, &self.old))
     }
 
-    /// Like `run`, but `origin` stays a remote name and `url.<base>.insteadOf` sends it to `base`
-    /// (the local bare repository when `None`), so the remote's own settings apply.
+    /// Like `run`, served by the operator's own ssh settings, with the pull request reporting
+    /// `head` as its head.
+    pub(super) fn run_at(&self, ambient: &[(&str, String)], head: &str) -> Result<u8, Error> {
+        self.launch_onto(ambient, None, None, (&self.base, head))
+    }
+
+    /// Like `run`, with the origin URL sent to `base` (the local bare repository when `None`) and
+    /// the operator's own ssh settings unused.
     pub(super) fn run_redirected(
         &self,
         ambient: &[(&str, String)],
         base: Option<&str>,
     ) -> Result<u8, Error> {
         let base = base.map_or_else(|| self.bare().display().to_string(), str::to_owned);
-        let redirect = format!("url.{base}.insteadOf={}", self.origin);
-        self.launch(ambient, None, Some(redirect), self.path())
-    }
-
-    /// Like `run`, but the spawner believes the work tree is `work_tree`, as `RealGit::inherited`
-    /// does when the process runs from a directory that holds a `.git` entry of its own.
-    pub(super) fn run_from(&self, work_tree: PathBuf) -> Result<u8, Error> {
-        self.launch(&[], None, None, work_tree)
+        self.launch(ambient, None, Some(base))
     }
 
     /// Like `run`, with `env` as the operator's complete environment, duplicates and all.
@@ -177,9 +177,8 @@ impl Fixture {
         let gh = FakeGh::new().ok("pulls/5", &response);
         let operator = OperatorGit {
             real: RealGit::with_env(env, Some(self.path())),
-            root: self.path(),
-            bare: None,
-            redirect: None,
+            origin: self.origin.clone(),
+            target: None,
         };
         super::super::run(&gh, &link(), Some(&self.base), &operator)
     }
@@ -188,22 +187,20 @@ impl Fixture {
         &self,
         ambient: &[(&str, String)],
         bare: Option<PathBuf>,
-        redirect: Option<String>,
-        work_tree: PathBuf,
+        target: Option<String>,
     ) -> Result<u8, Error> {
-        self.launch_onto(ambient, bare, redirect, work_tree, &self.base)
+        self.launch_onto(ambient, bare, target, (&self.base, &self.old))
     }
 
     fn launch_onto(
         &self,
         ambient: &[(&str, String)],
         bare: Option<PathBuf>,
-        redirect: Option<String>,
-        work_tree: PathBuf,
-        parent: &str,
+        target: Option<String>,
+        (parent, head): (&str, &str),
     ) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
-            .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
+            .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{head}\""));
         let gh = FakeGh::new().ok("pulls/5", &response);
         let mut env: Vec<(OsString, OsString)> = vec![
             ("PATH".into(), absolute_path()),
@@ -216,10 +213,9 @@ impl Fixture {
             env.push((name.into(), value.into()));
         }
         let operator = OperatorGit {
-            real: RealGit::with_env(env, Some(work_tree)),
-            root: self.path(),
-            bare,
-            redirect,
+            real: RealGit::with_env(env, Some(self.path())),
+            origin: self.origin.clone(),
+            target: target.or_else(|| bare.map(|bare| bare.display().to_string())),
         };
         super::super::run(&gh, &link(), Some(parent), &operator)
     }
@@ -252,69 +248,29 @@ impl Fixture {
     }
 }
 
-/// Delegates to the production spawner. It adds `-C <root>` to the commands that run in the
-/// work tree (the CLI runs inside it) and rewrites the `origin` operand of a network command
-/// to the local bare repository when asked. It sets no environment variable.
+/// Delegates to the production spawner. It only rewrites the origin URL operand of a network
+/// command to `target` (the local bare repository, or another URL) when one is set. It sets no
+/// environment variable and no config.
 pub(super) struct OperatorGit {
     real: RealGit,
-    root: PathBuf,
-    bare: Option<PathBuf>,
-    redirect: Option<String>,
-}
-
-impl OperatorGit {
-    fn rooted(&self, args: &[OsString]) -> Vec<OsString> {
-        let mut rooted = vec![OsString::from("-C"), self.root.clone().into_os_string()];
-        rooted.extend_from_slice(args);
-        rooted
-    }
+    origin: String,
+    target: Option<String>,
 }
 
 impl Git for OperatorGit {
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let args: Vec<_> = args.iter().map(OsString::from).collect();
-        self.run_os(&args)
+    fn query(&self, query: Query) -> Result<Output, String> {
+        self.real.query(query)
     }
 
-    fn run_os(&self, args: &[OsString]) -> Result<Output, String> {
-        self.real.run_os(&self.rooted(args))
-    }
-
-    fn run_os_bytes(&self, args: &[OsString]) -> Result<(bool, Vec<u8>), String> {
-        self.real.run_os_bytes(&self.rooted(args))
-    }
-
-    fn operator_os(&self, args: &[OsString]) -> Result<Output, String> {
-        self.real.operator_os(&self.rooted(args))
-    }
-
-    fn check_network(&self, root: &Path) -> Result<(), String> {
-        self.real.check_network(root)
-    }
-
-    fn work_tree(&self) -> Option<PathBuf> {
-        self.real.work_tree()
-    }
-
-    fn check_program(&self, value: &str, how: ProgramValue) -> Result<(), String> {
-        self.real.check_program(value, how)
-    }
-
-    fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
-        let mut with_redirect: Vec<OsString> = self
-            .redirect
+    fn run(&self, place: Place, args: &[&str]) -> Result<Output, String> {
+        let args: Vec<&str> = args
             .iter()
-            .flat_map(|setting| ["-c".into(), setting.into()])
-            .collect();
-        let args: Vec<OsString> = args
-            .iter()
-            .map(|arg| match (&self.bare, arg == "origin") {
-                (Some(bare), true) => bare.clone().into_os_string(),
-                _ => arg.clone(),
+            .map(|arg| match &self.target {
+                Some(target) if place == Place::Network && *arg == self.origin => target.as_str(),
+                _ => arg,
             })
             .collect();
-        with_redirect.extend(args);
-        self.real.network_os(git_dir, &with_redirect)
+        self.real.run(place, &args)
     }
 }
 

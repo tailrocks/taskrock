@@ -173,6 +173,10 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
         ("GIT_ASKPASS", text(prog.clone())),
         ("SSH_ASKPASS", text(link.join("prog"))),
         ("GIT_SSH_COMMAND", format!("/bin/sh {}", prog.display())),
+        (
+            "GIT_SSH_COMMAND",
+            format!("/bin/sh {}", link.join("prog").display()),
+        ),
         ("GH_TOKEN", format!("tok{}", raw.display())),
     ];
     let accepted: Vec<String> = rows

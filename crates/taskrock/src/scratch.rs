@@ -25,7 +25,15 @@ impl Scratch {
     ///
     /// Returns the error of `std::fs::create_dir`, except for a name that is already taken.
     pub fn new(prefix: &str) -> std::io::Result<Self> {
-        let tmp = std::env::temp_dir();
+        Self::new_in(&std::env::temp_dir(), prefix)
+    }
+
+    /// Makes the folder `taskrock-<prefix>-<process id>-<n>` in `tmp`, as [`Scratch::new`] does.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `std::fs::create_dir`, except for a name that is already taken.
+    pub fn new_in(tmp: &Path, prefix: &str) -> std::io::Result<Self> {
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = tmp.join(format!("taskrock-{prefix}-{}-{n}", std::process::id()));

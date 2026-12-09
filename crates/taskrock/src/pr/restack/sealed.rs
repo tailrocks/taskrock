@@ -1,9 +1,11 @@
 //! The one process environment of a restack, built before anything is spawned.
 //!
-//! `gh` and every Git command run with exactly this map after `env_clear()`: `PATH` read once,
-//! every entry canonical, existing and outside the work tree; the variables that move Git to
-//! other files removed; each name once, the last value winning as `Command::envs` would keep
-//! it. `git` and `gh` are resolved to absolute paths on that `PATH`.
+//! `gh` and every Git command run with exactly this map after `env_clear()`. It is an
+//! allowlist: a variable that is not named below never reaches a child, whatever it does
+//! (`BASH_ENV`, `LD_PRELOAD`, `PYTHONPATH`, `GIT_COMMON_DIR`, …). Each kept value is checked
+//! for its kind and refused when it names the work tree. `PATH` is read once, every entry
+//! canonical, existing and outside the work tree, and each name keeps its last value, as
+//! `Command::envs` would. Children run from an empty directory outside the work tree.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -11,24 +13,78 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::program_path::{Env, canonical, find_in, is_inside, lookup};
+use crate::scratch::Scratch;
 
-/// Variables that move Git to other files or helpers. No command ever sees them.
-const REDIRECTING: [&str; 5] = [
-    "GIT_CONFIG",
-    "GIT_EXEC_PATH",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
+use super::program_path::{
+    Context, Env, canonical, check_command, check_file, check_program, find_in, is_inside, lookup,
+};
+
+/// What a kept value must satisfy, beyond not naming the work tree.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Plain,
+    /// An absolute path outside the work tree.
+    Dir,
+    /// One program path, never split.
+    Program,
+    /// A command line the shell runs.
+    Command,
+}
+
+/// The variables a child may see. `LC_*` names are `Plain` too.
+const ALLOWED: [(&str, Kind); 32] = [
+    ("PATH", Kind::Plain),
+    ("HOME", Kind::Dir),
+    ("USER", Kind::Plain),
+    ("LOGNAME", Kind::Plain),
+    ("LANG", Kind::Plain),
+    ("TERM", Kind::Plain),
+    ("TMPDIR", Kind::Dir),
+    ("SSH_AUTH_SOCK", Kind::Dir),
+    ("GH_TOKEN", Kind::Plain),
+    ("GITHUB_TOKEN", Kind::Plain),
+    ("GH_HOST", Kind::Plain),
+    ("GH_CONFIG_DIR", Kind::Dir),
+    ("XDG_CONFIG_HOME", Kind::Dir),
+    ("GIT_CONFIG_GLOBAL", Kind::Dir),
+    ("GIT_TERMINAL_PROMPT", Kind::Plain),
+    ("GIT_AUTHOR_NAME", Kind::Plain),
+    ("GIT_AUTHOR_EMAIL", Kind::Plain),
+    ("GIT_COMMITTER_NAME", Kind::Plain),
+    ("GIT_COMMITTER_EMAIL", Kind::Plain),
+    ("EMAIL", Kind::Plain),
+    ("GIT_SSH", Kind::Program),
+    ("GIT_ASKPASS", Kind::Program),
+    ("SSH_ASKPASS", Kind::Program),
+    ("GIT_SSH_COMMAND", Kind::Command),
+    ("http_proxy", Kind::Plain),
+    ("https_proxy", Kind::Plain),
+    ("HTTP_PROXY", Kind::Plain),
+    ("HTTPS_PROXY", Kind::Plain),
+    ("ALL_PROXY", Kind::Plain),
+    ("all_proxy", Kind::Plain),
+    ("NO_PROXY", Kind::Plain),
+    ("no_proxy", Kind::Plain),
 ];
 
-/// The sealed environment, the canonical work tree and the resolved `git`.
-#[derive(Debug, Clone)]
+fn kind(name: &OsStr) -> Option<Kind> {
+    let name = name.to_str()?;
+    ALLOWED
+        .iter()
+        .find(|(allowed, _)| *allowed == name)
+        .map(|(_, kind)| *kind)
+        .or_else(|| (name.starts_with("LC_")).then_some(Kind::Plain))
+}
+
+/// The sealed environment, the work tree, the resolved `git` and an empty directory to run in.
+#[derive(Debug)]
 pub struct Sealed {
     env: Vec<(OsString, OsString)>,
-    root: PathBuf,
+    /// The work tree, canonical first, then as the caller spelled it when that differs.
+    roots: Vec<PathBuf>,
     path: Vec<PathBuf>,
     git: PathBuf,
+    empty: Scratch,
 }
 
 impl Sealed {
@@ -36,34 +92,46 @@ impl Sealed {
     ///
     /// # Errors
     ///
-    /// Returns the refusal text when `PATH` is unset, holds an empty, relative, dangling or
-    /// work-tree entry, or does not name a `git` outside the work tree.
+    /// Returns the refusal text when `PATH` is unset or holds an empty, relative, dangling or
+    /// work-tree entry, when it names no `git` outside the work tree, or when a kept value
+    /// names the work tree or fails the check of its kind.
     pub fn new(env: &[(OsString, OsString)], root: &Path) -> Result<Self, String> {
-        let root = canonical(root);
+        let mut roots = vec![canonical(root)];
+        if root != roots[0] {
+            roots.push(root.to_path_buf());
+        }
         let mut sealed: Vec<(OsString, OsString)> = Vec::new();
-        for (name, value) in env {
-            if redirecting(name) || injects_config(name) {
-                continue;
-            }
+        for (name, value) in env.iter().filter(|(name, _)| kind(name).is_some()) {
             match sealed.iter_mut().find(|(have, _)| have == name) {
                 Some(entry) => entry.1.clone_from(value),
                 None => sealed.push((name.clone(), value.clone())),
             }
         }
         let raw = lookup(&sealed, "PATH").ok_or("PATH is unset")?;
-        let path = seal_path(raw, &root)?;
+        let path = seal_path(raw, &roots[0])?;
         let joined = std::env::join_paths(&path).map_err(|error| format!("PATH: {error}"))?;
         for (name, value) in &mut sealed {
             if name == "PATH" {
                 value.clone_from(&joined);
             }
         }
-        let git = find_in("git", &path, &root)?;
+        let empty = empty_dir(&sealed, &roots)?;
+        let context = Context {
+            env: &sealed,
+            roots: &roots,
+            cwd: empty.path(),
+            exec_path: &[],
+        };
+        for (name, value) in &sealed {
+            check_value(name, value, &context)?;
+        }
+        let git = find_in("git", &path, &roots)?;
         Ok(Self {
             env: sealed,
-            root,
+            roots,
             path,
             git,
+            empty,
         })
     }
 
@@ -84,27 +152,81 @@ impl Sealed {
         &self.env
     }
 
+    /// The canonical work tree.
     pub(super) fn root(&self) -> &Path {
-        &self.root
+        &self.roots[0]
+    }
+
+    pub(super) fn roots(&self) -> &[PathBuf] {
+        &self.roots
     }
 
     pub(super) fn git(&self) -> &Path {
         &self.git
     }
 
-    /// The canonical absolute `name` on the sealed `PATH`, outside the work tree.
+    /// An empty directory outside the work tree, for a child's cwd.
+    #[must_use]
+    pub fn empty(&self) -> &Path {
+        self.empty.path()
+    }
+
+    /// `name` on the sealed `PATH`, as found there, after checking that its canonical path lies
+    /// outside the work tree. The name is kept, so a multicall binary still dispatches on it.
     ///
     /// # Errors
     ///
     /// Returns the refusal text when `name` is not found or lies inside the work tree.
     pub fn program(&self, name: &str) -> Result<PathBuf, String> {
-        find_in(name, &self.path, &self.root)
+        find_in(name, &self.path, &self.roots)
     }
 
     /// The sealed variables as a `Command` takes them.
     pub fn vars(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
         self.env.iter().map(|(n, v)| (n.as_os_str(), v.as_os_str()))
     }
+}
+
+fn check_value(name: &OsStr, value: &OsStr, context: &Context<'_>) -> Result<(), String> {
+    let Some(kind) = kind(name) else {
+        return Ok(());
+    };
+    let name = name.to_string_lossy();
+    let text = value.to_string_lossy();
+    let refuse = |why: String| format!("{name} is refused: {why}");
+    if name != "PATH"
+        && context
+            .roots
+            .iter()
+            .any(|root| text.contains(&*root.to_string_lossy()))
+    {
+        return Err(refuse("it names the work tree".to_owned()));
+    }
+    match kind {
+        Kind::Plain => Ok(()),
+        Kind::Dir => check_file(&text, context),
+        Kind::Program => check_program(&text, context),
+        Kind::Command => check_command(&text, false, "", context),
+    }
+    .map_err(refuse)
+}
+
+/// A fresh empty directory under the sealed `TMPDIR` (or the system one), outside the work tree.
+fn empty_dir(env: &Env, roots: &[PathBuf]) -> Result<Scratch, String> {
+    let base = lookup(env, "TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    let empty = Scratch::new_in(&base, "restack-empty").map_err(|error| {
+        format!(
+            "cannot make an empty directory in {}: {error}",
+            base.display()
+        )
+    })?;
+    if roots.iter().any(|root| is_inside(empty.path(), root)) {
+        return Err(format!(
+            "the temporary directory {} is inside the work tree",
+            base.display()
+        ));
+    }
+    Ok(empty)
 }
 
 pub(super) fn no_work_tree() -> String {
@@ -166,16 +288,4 @@ fn resolve_entry(entry: &Path) -> Result<Option<PathBuf>, ()> {
         }
     }
     Ok(None)
-}
-
-fn redirecting(name: &OsStr) -> bool {
-    REDIRECTING.contains(&name.to_string_lossy().as_ref())
-}
-
-/// Settings injected through the environment, which an empty config file does not stop.
-fn injects_config(name: &OsStr) -> bool {
-    let name = name.to_string_lossy();
-    matches!(name.as_ref(), "GIT_CONFIG_COUNT" | "GIT_CONFIG_PARAMETERS")
-        || name.starts_with("GIT_CONFIG_KEY_")
-        || name.starts_with("GIT_CONFIG_VALUE_")
 }

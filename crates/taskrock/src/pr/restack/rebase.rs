@@ -1,68 +1,44 @@
-use super::{Git, Output};
+//! The arguments of the commands that move commits: fetch, rebase and push.
 
-pub(super) fn fetch_args(branch_ref: &str) -> [&str; 3] {
-    ["fetch", "origin", branch_ref]
+/// Fetch the default branch and the pull request head into the private repository.
+pub(super) fn fetch_args(url: &str, default: &str, head: &str) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "fetch",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--recurse-submodules=no",
+        url,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    for branch in [default, head] {
+        args.push(format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"));
+    }
+    args
 }
 
-pub(super) fn push_args<'a>(lease: &'a str, refspec: &'a str) -> [&'a str; 6] {
+/// Replay `parent..HEAD` onto `default`. Directory renames are off: they move a file the
+/// pull request added, which keeps the patch but changes where it lands.
+pub(super) fn rebase_args<'a>(default: &'a str, parent: &'a str) -> [&'a str; 7] {
     [
-        "push",
-        "--no-follow-tags",
-        "--recurse-submodules=no",
-        lease,
-        "origin",
-        refspec,
+        "-c",
+        "merge.directoryRenames=false",
+        "rebase",
+        "--no-update-refs",
+        "--onto",
+        default,
+        parent,
     ]
 }
 
-pub(super) fn reset_args(old: &str) -> [&str; 4] {
-    ["reset", "--hard", "--no-recurse-submodules", old]
-}
-
-/// Replay onto `default`. `identity` is the operator's committer name and email, passed
-/// as `-c` values because content commands read no operator config.
-pub(super) fn run(
-    git: &dyn Git,
-    default: &str,
-    parent: &str,
-    identity: &[(&str, String)],
-) -> Result<Output, String> {
-    let mut args: Vec<String> = identity
-        .iter()
-        .flat_map(|(key, value)| ["-c".to_owned(), format!("{key}={value}")])
-        .collect();
-    args.extend(
-        [
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "merge.directoryRenames=false",
-            "rebase",
-            "--no-update-refs",
-            "--onto",
-            default,
-            parent,
-        ]
-        .map(str::to_owned),
-    );
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    git.run(&args)
-}
-
-/// The committer identity of the operator's own config, which wins over the repository's.
-pub(super) fn identity(git: &dyn Git) -> Vec<(&'static str, String)> {
-    ["user.name", "user.email"]
-        .into_iter()
-        .filter_map(|key| {
-            let out = git
-                .operator_os(&["config".into(), "--get".into(), key.into()])
-                .ok()?;
-            let value = out.text.trim().to_owned();
-            (out.success && !value.is_empty()).then_some((key, value))
-        })
-        .collect()
-}
-
-pub(super) fn abort(git: &dyn Git) -> Result<Output, String> {
-    git.run(&["-c", "submodule.recurse=false", "rebase", "--abort"])
+/// Push `new` to `branch` at `url`, only if the branch still points at `old`.
+pub(super) fn push_args(url: &str, branch: &str, old: &str, new: &str) -> Vec<String> {
+    vec![
+        "push".to_owned(),
+        "--no-follow-tags".to_owned(),
+        "--recurse-submodules=no".to_owned(),
+        format!("--force-with-lease=refs/heads/{branch}:{old}"),
+        url.to_owned(),
+        format!("{new}:refs/heads/{branch}"),
+    ]
 }

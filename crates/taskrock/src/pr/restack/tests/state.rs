@@ -1,6 +1,5 @@
-//! A pull request that is not open is refused before any Git command.
-
-use std::cell::RefCell;
+//! The order of the Git calls, the states that are refused before any of them, and the
+//! minimum Git version.
 
 use crate::gh::FakeGh;
 
@@ -14,107 +13,30 @@ fn equal_pairs_push_with_lease() {
         0
     );
     let calls = git.calls.borrow();
-    let fetch = calls
-        .iter()
-        .position(|call| call == "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main")
-        .expect("fetch");
-    let rebase = calls
-        .iter()
-        .position(|call| {
-            call.starts_with("-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto")
-        })
-        .expect("rebase");
-    assert!(fetch < rebase);
-    assert!(calls.iter().any(|call| call == "-c core.hooksPath=/dev/null push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feat/child:oldhead origin HEAD:refs/heads/feat/child"));
-    let invocations = git.invocations.borrow();
-    for invocation in invocations.iter() {
-        assert!(
-            invocation.starts_with("-c core.hooksPath=/dev/null -c core.fsmonitor=false "),
-            "{invocation}"
-        );
-        assert_eq!(
-            invocation.matches("core.hooksPath=/dev/null").count(),
-            1,
-            "{invocation}"
-        );
-        assert_eq!(
-            invocation.matches("core.fsmonitor=false").count(),
-            1,
-            "{invocation}"
-        );
-    }
-}
-
-#[test]
-fn conflict_side_ignored_destination_refuses_before_rebase() {
-    conflict_side_ignored_destination_refuses("dir~1234567 (subject)/\0");
-}
-
-#[test]
-fn conflict_side_ignored_file_inside_destination_refuses_before_rebase() {
-    conflict_side_ignored_destination_refuses("dir~1234567 (subject)/nested/file\0");
-}
-
-fn conflict_side_ignored_destination_refuses(ignored: &str) {
-    let git = Script::new("1: a = 1: b same", true);
-    let mut replies = git.replies.borrow_mut();
-    replies
-        .iter_mut()
-        .find(|(call, _)| call == "ls-files -z --others")
-        .expect("ignored listing")
-        .1
-        .text = ignored.into();
-    replies
-        .iter_mut()
-        .find(|(call, _)| {
-            call == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
-        })
-        .expect("changed paths")
-        .1
-        .text = "dir\0dir/file\0".into();
-    drop(replies);
-    let error = super::super::run(&gh(), &link(), Some("parent"), &git).expect_err("collision");
-    assert!(
-        error.to_string().contains("ignored files collide"),
-        "{error}"
-    );
-    assert!(
-        !git.calls
-            .borrow()
+    let position = |want: &str| {
+        calls
             .iter()
-            .any(|call| { is_command(call, "rebase") || is_command(call, "push") })
+            .position(|call| call.starts_with(want))
+            .unwrap_or_else(|| panic!("{want} in {calls:#?}"))
+    };
+    let fetch = position(
+        "network: fetch --no-tags --no-write-fetch-head --recurse-submodules=no https://github.com/o/r \
+         +refs/heads/main:refs/remotes/origin/main +refs/heads/feat/child:refs/remotes/origin/feat/child",
     );
-}
-
-#[test]
-fn unrelated_ignored_prefix_does_not_refuse() {
-    let git = Script::new("1: a = 1: b same", true);
-    let mut replies = git.replies.borrow_mut();
-    replies
-        .iter_mut()
-        .find(|(call, _)| call == "ls-files -z --others")
-        .expect("ignored listing")
-        .1
-        .text = "dir-old\0".into();
-    replies
-        .iter_mut()
-        .find(|(call, _)| {
-            call == "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
-        })
-        .expect("changed paths")
-        .1
-        .text = "dir\0dir/file\0".into();
-    drop(replies);
-    super::super::run(&gh(), &link(), Some("parent"), &git).expect("unrelated ignored path");
+    let checkout = position("private: checkout -q --detach oldhead");
+    let rebase = position(
+        "private: -c merge.directoryRenames=false rebase --no-update-refs --onto refs/remotes/origin/main parent",
+    );
+    let push = position(
+        "network: push --no-follow-tags --recurse-submodules=no \
+         --force-with-lease=refs/heads/feat/child:oldhead https://github.com/o/r newhead:refs/heads/feat/child",
+    );
+    assert!(fetch < checkout && checkout < rebase && rebase < push);
 }
 
 fn refused(fixture: &str) {
     let gh = FakeGh::new().ok("pulls/5", fixture);
-    let git = Script {
-        replies: RefCell::new(Vec::new()),
-        calls: RefCell::new(Vec::new()),
-        invocations: RefCell::new(Vec::new()),
-    };
+    let git = Script::with(Vec::new());
     let error = super::super::run(&gh, &link(), Some("parent"), &git).expect_err("refused");
     assert!(error.to_string().contains("must be open"), "{error}");
     assert!(git.calls.borrow().is_empty());
@@ -135,37 +57,66 @@ fn merged_pull_request_refuses_before_git() {
 }
 
 #[test]
-fn dirty_tree_refuses_before_git_mutation() {
-    let git = Script {
-        replies: RefCell::new(vec![
-            ("config --show-origin --null --list".into(), ok("")),
-            ("status --porcelain".into(), ok(" M file")),
-        ]),
-        calls: RefCell::new(Vec::new()),
-        invocations: RefCell::new(Vec::new()),
-    };
-    assert!(super::super::run(&gh(), &link(), Some("parent"), &git).is_err());
-    assert!(git.calls.borrow()[1].starts_with("status --porcelain"));
+fn post_rebase_head_failure_pushes_nothing() {
+    let git = Script::new("1: a = 1: b same", true);
+    git.fail("private: rev-parse HEAD", 0);
+    let error = super::super::run(&gh(), &link(), Some("parent"), &git)
+        .expect_err("post-rebase HEAD failure");
+    assert!(
+        error.to_string().contains("git rev-parse HEAD failed"),
+        "{error}"
+    );
+    assert!(!git.ran("push"));
 }
 
+// Test review A17 (D4): Git older than 2.40 has no `GIT_ATTR_SOURCE`.
+
 #[test]
-fn post_rebase_head_failure_restores_before_push() {
+fn old_git_is_refused() {
+    for (version, accepted) in [
+        ("git version 2.39.5 (Apple Git-154)\n", false),
+        ("git version 2.9.5\n", false),
+        ("not a version\n", false),
+        ("git version 2.40.0\n", true),
+        ("git version 2.100.0\n", true),
+    ] {
+        let git = Script::new("1: a = 1: b same", true);
+        git.set("operator: version", 0, version);
+        let result = super::super::run(&gh(), &link(), Some("parent"), &git);
+        assert_eq!(result.is_ok(), accepted, "{version}: {result:?}");
+        if !accepted {
+            let error = result.expect_err("refused").to_string();
+            assert!(error.contains("GIT_ATTR_SOURCE"), "{error}");
+            let calls = git.calls.borrow();
+            assert!(
+                calls
+                    .iter()
+                    .all(|call| call.starts_with("operator: version")),
+                "{calls:?}"
+            );
+        }
+    }
+}
+
+// D3: a rerun after the push finds the head already on the default branch.
+
+#[test]
+fn head_already_on_the_default_branch_is_a_no_op() {
     let git = Script::new("1: a = 1: b same", true);
     git.replies
         .borrow_mut()
-        .iter_mut()
-        .filter(|(call, _)| call == "rev-parse HEAD")
-        .nth(1)
-        .expect("post-rebase HEAD reply")
-        .1
-        .success = false;
-
-    let error = super::super::run(&gh(), &link(), Some("parent"), &git)
-        .expect_err("post-rebase HEAD failure");
-    assert!(error.to_string().contains("git rev-parse HEAD failed"));
+        .retain(|(call, _)| !call.starts_with("private: merge-base"));
+    git.replies
+        .borrow_mut()
+        .push(("private: merge-base --is-ancestor".into(), ok("")));
+    assert_eq!(
+        super::super::run(&gh(), &link(), Some("parent"), &git).expect("no-op"),
+        0
+    );
     let calls = git.calls.borrow();
-    assert!(calls.iter().any(|call| {
-        call == "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead"
-    }));
-    assert!(!calls.iter().any(|call| is_command(call, "push")));
+    assert!(
+        !calls
+            .iter()
+            .any(|call| is_command(call, "rebase") || is_command(call, "push"))
+    );
 }

@@ -1,9 +1,12 @@
-//! Which programs a program value names, and whether any of them, or any file they are given,
-//! lies inside the work tree.
+//! Whether an operator value (a program, a command line or a file path) stays out of every
+//! guarded root: the work tree, and the private repository once it exists.
+//!
+//! A value is checked as the shell that Git starts would read it, and then passed on unchanged,
+//! so a program keeps the name it was given (a multicall binary dispatches on it).
 
 use std::{
     ffi::{OsStr, OsString},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 /// The operator environment, as name and value pairs.
@@ -16,26 +19,40 @@ pub(super) fn lookup<'a>(env: &'a Env, name: &str) -> Option<&'a OsStr> {
         .map(|(_, value)| value.as_os_str())
 }
 
-/// Where programs are looked for, and what must stay out of.
+/// Where programs are looked for, and what they must stay out of.
 pub(super) struct Context<'a> {
-    /// The sealed environment: its `PATH` is already checked.
+    /// The sealed environment: its `PATH` is already checked, and `HOME` expands `~`.
     pub(super) env: &'a Env,
-    pub(super) root: &'a Path,
+    /// Every guarded root, canonical.
+    pub(super) roots: &'a [PathBuf],
+    /// The empty directory a command runs from: a relative path is read from it.
+    pub(super) cwd: &'a Path,
     /// The directory of Git's own helpers, searched for `git-credential-<name>`.
     pub(super) exec_path: &'a [PathBuf],
 }
 
-/// `path` with symlinks resolved. A missing tail is kept after its nearest existing ancestor.
+/// Characters a forwarded command may not hold: the shell would expand or split on them.
+const BANNED: &str = "$`*?[;|&<>\\{}\n\r";
+
+/// `path` with symlinks and `..` resolved. A missing tail is kept after its nearest existing
+/// ancestor.
 pub(super) fn canonical(path: &Path) -> PathBuf {
     let mut tail = Vec::new();
     let mut head = path;
     loop {
         if let Ok(resolved) = head.canonicalize() {
-            return tail.iter().rev().fold(resolved, |acc, part| acc.join(part));
+            return tail
+                .iter()
+                .rev()
+                .fold(resolved, |acc: PathBuf, part| match part {
+                    Component::ParentDir => acc.parent().map_or(acc.clone(), Path::to_path_buf),
+                    Component::CurDir => acc,
+                    other => acc.join(other),
+                });
         }
-        match (head.parent(), head.file_name()) {
-            (Some(parent), Some(name)) => {
-                tail.push(name);
+        match (head.parent(), head.components().next_back()) {
+            (Some(parent), Some(last)) => {
+                tail.push(last);
                 head = parent;
             }
             _ => return path.to_path_buf(),
@@ -48,8 +65,13 @@ pub(super) fn is_inside(path: &Path, root: &Path) -> bool {
     path.starts_with(root) || canonical(path).starts_with(canonical(root))
 }
 
-/// The canonical executable `name` on `dirs`, refused when it lies inside `root`.
-pub(super) fn find_in(name: &str, dirs: &[PathBuf], root: &Path) -> Result<PathBuf, String> {
+fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| is_inside(path, root))
+}
+
+/// `name` on `dirs` as it was found (not canonical), refused when its canonical path lies inside
+/// one of `roots`.
+pub(super) fn find_in(name: &str, dirs: &[PathBuf], roots: &[PathBuf]) -> Result<PathBuf, String> {
     let found = dirs
         .iter()
         .map(|dir| dir.join(name))
@@ -58,133 +80,148 @@ pub(super) fn find_in(name: &str, dirs: &[PathBuf], root: &Path) -> Result<PathB
     let resolved = found
         .canonicalize()
         .map_err(|error| format!("{name}: {error}"))?;
-    if resolved.starts_with(canonical(root)) {
+    if inside_any(&resolved, roots) {
         return Err(format!(
             "{name} resolves to {}, inside the work tree",
             resolved.display()
         ));
     }
-    Ok(resolved)
+    Ok(found)
 }
 
-fn path_entries(context: &Context<'_>) -> Result<Vec<PathBuf>, String> {
-    let path = lookup(context.env, "PATH").ok_or("PATH is unset")?;
-    Ok(std::env::split_paths(path).collect())
-}
-
-/// A word that names a program: an absolute path outside the tree, or a name that the sealed
-/// `PATH` (then, for a credential helper, Git's exec path) resolves to one.
-pub(super) fn resolve_word(
-    word: &str,
-    prefix: &str,
-    context: &Context<'_>,
-) -> Result<PathBuf, String> {
-    if word.contains('/') {
-        let path = Path::new(word);
-        if !path.is_absolute() {
-            return Err(format!("{word} is a relative path"));
+/// `~` and `~/…` expanded with the sealed `HOME`; a relative path read from the empty cwd.
+fn expand(word: &str, context: &Context<'_>) -> Result<PathBuf, String> {
+    let path = match word.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            let home = lookup(context.env, "HOME").ok_or("~ needs HOME")?;
+            PathBuf::from(format!("{}{rest}", Path::new(home).display()))
         }
-        let resolved = path
-            .canonicalize()
-            .map_err(|error| format!("{word}: {error}"))?;
-        if is_inside(&resolved, context.root) {
-            return Err(format!("{word} is inside the work tree"));
-        }
-        return Ok(resolved);
-    }
-    let mut dirs = path_entries(context)?;
-    if !prefix.is_empty() {
-        dirs.extend_from_slice(context.exec_path);
-    }
-    find_in(&format!("{prefix}{word}"), &dirs, context.root)
+        Some(_) => return Err(format!("{word}: only ~ and ~/ are expanded")),
+        None => PathBuf::from(word),
+    };
+    Ok(if path.is_absolute() {
+        path
+    } else {
+        context.cwd.join(path)
+    })
 }
 
-/// A variable that is one program path (`GIT_SSH`, `GIT_ASKPASS`): never split into words.
-pub(super) fn single_program(value: &str, context: &Context<'_>) -> Result<PathBuf, String> {
-    if value.is_empty() {
+/// A file Git opens or a directory it reads: absolute or `~/`, and outside every root.
+pub(super) fn check_file(value: &str, context: &Context<'_>) -> Result<(), String> {
+    if !(Path::new(value).is_absolute() || value == "~" || value.starts_with("~/")) {
+        return Err(format!("{value:?} is not an absolute path"));
+    }
+    let path = expand(value, context)?;
+    if inside_any(&path, context.roots) {
+        return Err(format!("{value:?} is inside the work tree"));
+    }
+    Ok(())
+}
+
+/// One program path, never split: absolute or `~/` and outside every root, or a name that the
+/// sealed `PATH` resolves outside them. A program that does not exist cannot run, so it passes.
+pub(super) fn check_program(value: &str, context: &Context<'_>) -> Result<(), String> {
+    if value.contains('/') {
+        return check_file(value, context);
+    }
+    match program_word(value, "", context) {
+        Err(why) if why.ends_with("is not on PATH") => Ok(()),
+        other => other,
+    }
+}
+
+fn program_word(word: &str, prefix: &str, context: &Context<'_>) -> Result<(), String> {
+    if word.is_empty() {
         return Err("the program is empty".to_owned());
     }
-    resolve_word(value, "", context)
+    if !word.contains('/') {
+        let path = lookup(context.env, "PATH").ok_or("PATH is unset")?;
+        let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
+        if !prefix.is_empty() {
+            dirs.extend_from_slice(context.exec_path);
+        }
+        return find_in(&format!("{prefix}{word}"), &dirs, context.roots).map(drop);
+    }
+    if !(Path::new(word).is_absolute() || word.starts_with("~/")) {
+        return Err(format!("{word} is a relative path"));
+    }
+    let resolved = expand(word, context)?
+        .canonicalize()
+        .map_err(|error| format!("{word}: {error}"))?;
+    if inside_any(&resolved, context.roots) {
+        return Err(format!("{word} is inside the work tree"));
+    }
+    Ok(())
 }
 
-/// Characters that make a program value more than a plain argument list.
-const SHELL_SYNTAX: &str = "$`\\\"'()<>|&;*?[]{}#~\n\r";
+/// The words of `text` after quote removal, as the shell splits them. Unbalanced quotes fail.
+fn words(text: &str) -> Result<Vec<String>, String> {
+    let (mut words, mut word, mut quote, mut open) = (Vec::new(), String::new(), None, false);
+    for c in text.chars() {
+        match (quote, c) {
+            (None, '\'' | '"') => (quote, open) = (Some(c), true),
+            (Some(q), _) if c == q => quote = None,
+            (None, _) if c.is_whitespace() => {
+                if open || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                open = false;
+            }
+            _ => word.push(c),
+        }
+    }
+    if quote.is_some() {
+        return Err(format!("{text:?} has an unbalanced quote"));
+    }
+    if open || !word.is_empty() {
+        words.push(word);
+    }
+    Ok(words)
+}
 
-/// Refuse a word, or any part of it after `=`, that is a path Git or the program would open
-/// from inside the tree: a path with `/` must be absolute and outside it, and a bare name must
-/// not exist relative to it.
-fn check_operand(word: &str, context: &Context<'_>) -> Result<(), String> {
-    for part in word.split('=') {
-        let part = operand(part);
-        if part.contains('/') {
-            let path = Path::new(part);
-            if !path.is_absolute() {
-                return Err(format!("{part} in {word} is a relative path"));
+/// A command line Git runs through the shell (`core.sshCommand`, `GIT_SSH_COMMAND`, a credential
+/// helper). With `bang`, a leading `!` is allowed; `prefix` names a bare helper
+/// (`git-credential-<name>`). The program must resolve outside every root, every path an
+/// argument names must lie outside them, and no root may be spelled in the text.
+pub(super) fn check_command(
+    value: &str,
+    bang: bool,
+    prefix: &str,
+    context: &Context<'_>,
+) -> Result<(), String> {
+    if let Some(bad) = value.chars().find(|c| BANNED.contains(*c)) {
+        return Err(format!(
+            "{value:?} uses shell syntax ({bad:?}); give a plain command"
+        ));
+    }
+    let (prefix, body) = match value.strip_prefix('!') {
+        Some(rest) if bang => ("", rest),
+        _ => (prefix, value),
+    };
+    let words = words(body)?;
+    let (first, rest) = words.split_first().ok_or("the program is empty")?;
+    program_word(first, prefix, context)?;
+    for word in rest {
+        for part in word.split('=') {
+            let part = operand(part);
+            if part.contains('/') || part.starts_with('~') {
+                let path = expand(part, context)?;
+                if inside_any(&path, context.roots) {
+                    return Err(format!("{part} in {word} is inside the work tree"));
+                }
             }
-            if is_inside(path, context.root) {
-                return Err(format!("{part} in {word} is inside the work tree"));
-            }
-        } else if !part.is_empty() && context.root.join(part).symlink_metadata().is_ok() {
-            return Err(format!("{part} in {word} names a path in the work tree"));
+        }
+    }
+    let text = words.join(" ");
+    for root in context.roots {
+        if text.contains(&*root.to_string_lossy()) {
+            return Err(format!("{value:?} names the work tree"));
         }
     }
     Ok(())
 }
 
-/// A program value as a plain argument list. Its first word resolves to an absolute path, and
-/// every other word passes `check_operand`. With `bang`, a leading `!` (a shell command, as
-/// `gh auth setup-git` writes) is kept. Shell syntax is refused, because a lexical check of it
-/// cannot be complete.
-pub(super) fn plain_program(
-    value: &str,
-    prefix: &str,
-    bang: bool,
-    context: &Context<'_>,
-) -> Result<String, String> {
-    if let Some(bad) = value.chars().find(|c| SHELL_SYNTAX.contains(*c)) {
-        return Err(format!(
-            "{value:?} uses shell syntax ({bad:?}); give a plain command"
-        ));
-    }
-    let (lead, body) = match value.strip_prefix('!') {
-        Some(rest) if bang => ("!", rest),
-        _ => ("", value),
-    };
-    let mut words = body.split_whitespace();
-    let first = words.next().ok_or("the program is empty")?;
-    let program = resolve_word(first, if lead.is_empty() { prefix } else { "" }, context)?;
-    if program.to_string_lossy().contains(char::is_whitespace) {
-        return Err(format!("{} contains whitespace", program.display()));
-    }
-    let mut text = format!("{lead}{}", program.display());
-    for word in words {
-        check_operand(word, context)?;
-        text = format!("{text} {word}");
-    }
-    Ok(text)
-}
-
-/// A credential helper: empty (it resets the list), `!<command>`, an absolute program, or a bare
-/// name that becomes the absolute `git-credential-<name>`, so Git looks nowhere else.
-pub(super) fn credential_helper(value: &str, context: &Context<'_>) -> Result<String, String> {
-    if value.is_empty() {
-        return Ok(String::new());
-    }
-    let bare = !value.starts_with('!')
-        && !value
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .contains('/');
-    plain_program(
-        value,
-        if bare { "git-credential-" } else { "" },
-        true,
-        context,
-    )
-}
-
-fn is_executable(path: &Path) -> bool {
+pub(super) fn is_executable(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -202,7 +239,7 @@ fn operand(part: &str) -> &str {
     match part.strip_prefix('-') {
         Some(rest) if !rest.starts_with('-') => rest
             .get(1..)
-            .filter(|tail| tail.contains('/'))
+            .filter(|tail| tail.contains('/') || tail.starts_with('~'))
             .unwrap_or(part),
         _ => part,
     }

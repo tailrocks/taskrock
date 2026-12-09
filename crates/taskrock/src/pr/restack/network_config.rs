@@ -1,100 +1,99 @@
-//! The operator settings a network command (`fetch`, push) may use.
+//! The operator settings that reach `fetch`, `push` and the rebase.
 //!
-//! A network command runs with an empty global and system config. Only the settings below are
-//! passed on, each as a `-c` value, and only after they are checked: a program must be a plain
-//! command that resolves outside the work tree, and a URL must use an allowed scheme. Every
-//! other operator setting is dropped, so a program-bearing key the list misses has no effect.
-//! The repository's own `.git/config` and `config.worktree` are operator-owned and still read
-//! by Git; the repository-local guard refuses any include of them that reaches the work tree.
+//! A network command runs on the private repository with no system or global config. Only the
+//! keys below are passed on, each as a `-c` value, after its check; every other operator
+//! setting is dropped, so `remote.*`, `url.*`, `hook.*`, `gpg.*`, `core.hooksPath` and any key
+//! this list misses have no effect. A listed key read from a file inside the work tree (outside
+//! its `.git`) is refused, whatever its value. `user.name` and `user.email` are the committer
+//! identity of the rebase.
 
 use std::path::Path;
 
-use super::{
-    config_guard::Setting,
-    program_path::{Context, canonical, credential_helper, is_inside, plain_program},
-};
+use super::program_path::{Context, canonical, check_command, check_file, is_inside};
+
+/// One setting of a Git config listing: where it was read, its name and its value.
+pub(super) struct Setting {
+    pub(super) origin: String,
+    /// Lowercased by Git, except for the middle (subsection) part.
+    pub(super) key: String,
+    pub(super) value: String,
+}
+
+/// Parse `git config --show-origin --null --list` output.
+pub(super) fn parse_listing(bytes: &[u8]) -> Vec<Setting> {
+    let mut parts = bytes.split(|byte| *byte == 0);
+    let mut settings = Vec::new();
+    while let (Some(origin), Some(entry)) = (parts.next(), parts.next()) {
+        let entry = String::from_utf8_lossy(entry);
+        let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+        settings.push(Setting {
+            origin: String::from_utf8_lossy(origin).into_owned(),
+            key: key.to_owned(),
+            value: value.to_owned(),
+        });
+    }
+    settings
+}
+
+/// The checked settings: `-c` values for network commands, and the committer identity.
+#[derive(Debug, Default)]
+pub(super) struct Forwarded {
+    pub(super) network: Vec<String>,
+    pub(super) identity: Vec<String>,
+}
 
 /// What a setting needs before it is passed on.
 enum Rule {
-    Program,
+    Command,
     CredentialHelper,
     Variant,
     ProxyUrl,
-    CaFile,
-    RemoteUrls,
+    File,
     Plain,
+    Identity,
 }
 
 fn rule(key: &str) -> Option<Rule> {
+    let first = key.split('.').next().unwrap_or_default();
     let last = key.rsplit('.').next().unwrap_or_default();
-    match key {
-        "core.sshcommand" => Some(Rule::Program),
-        "ssh.variant" => Some(Rule::Variant),
-        "http.proxy" => Some(Rule::ProxyUrl),
-        "http.sslcainfo" => Some(Rule::CaFile),
-        "user.name" | "user.email" => Some(Rule::Plain),
-        _ if key.starts_with("credential.") && last == "helper" => Some(Rule::CredentialHelper),
-        _ if key.starts_with("url.") && matches!(last, "insteadof" | "pushinsteadof") => {
-            Some(Rule::RemoteUrls)
-        }
+    match (first, last) {
+        _ if key == "core.sshcommand" => Some(Rule::Command),
+        _ if key == "ssh.variant" => Some(Rule::Variant),
+        _ if key == "user.name" || key == "user.email" => Some(Rule::Identity),
+        ("credential", "helper") => Some(Rule::CredentialHelper),
+        ("credential", "username") | ("http", "sslverify") => Some(Rule::Plain),
+        ("http", "proxy") => Some(Rule::ProxyUrl),
+        ("http", "sslcainfo" | "sslcapath" | "sslcert" | "sslkey") => Some(Rule::File),
         _ => None,
     }
 }
 
-/// A URL a remote may be rewritten to or from: `https`, `http`, `ssh` or scp form `host:path`.
-fn remote_url_ok(url: &str) -> bool {
-    if url.contains("::") {
-        return false;
-    }
-    if let Some((scheme, rest)) = url.split_once("://") {
-        return matches!(scheme, "https" | "http" | "ssh") && !rest.is_empty();
-    }
-    url.split_once(':')
-        .is_some_and(|(host, _)| !host.is_empty() && !host.contains('/') && host != "file")
-}
-
-fn check(setting: &Setting, rule: &Rule, context: &Context<'_>) -> Result<String, String> {
-    let value = setting.value.as_str();
+fn check(value: &str, rule: &Rule, context: &Context<'_>) -> Result<(), String> {
     match rule {
-        Rule::Program => plain_program(value, "", false, context),
-        Rule::CredentialHelper => credential_helper(value, context),
+        Rule::Command => check_command(value, false, "", context),
+        Rule::CredentialHelper if value.is_empty() => Ok(()),
+        Rule::CredentialHelper => check_command(value, true, "git-credential-", context),
         Rule::Variant => ["auto", "simple", "ssh", "putty", "plink", "tortoiseplink"]
             .contains(&value)
-            .then(|| value.to_owned())
+            .then_some(())
             .ok_or_else(|| format!("{value:?} is not an ssh variant")),
         Rule::ProxyUrl => (value.is_empty()
             || value.split_once("://").is_some_and(|(scheme, _)| {
                 ["http", "https", "socks4", "socks4a", "socks5", "socks5h"].contains(&scheme)
             }))
-        .then(|| value.to_owned())
+        .then_some(())
         .ok_or_else(|| format!("{value:?} is not a proxy URL with an allowed scheme")),
-        Rule::CaFile => {
-            let path = Path::new(value);
-            (path.is_absolute() && !is_inside(path, context.root))
-                .then(|| value.to_owned())
-                .ok_or_else(|| format!("{value:?} is not an absolute path outside the work tree"))
-        }
-        Rule::RemoteUrls => {
-            let base = setting
-                .key
-                .strip_prefix("url.")
-                .and_then(|rest| rest.rsplit_once('.'))
-                .map_or("", |(base, _)| base);
-            (remote_url_ok(base) && remote_url_ok(value))
-                .then(|| value.to_owned())
-                .ok_or_else(|| {
-                    format!("{base:?} to {value:?} must use https, http, ssh or scp form")
-                })
-        }
-        Rule::Plain => Ok(value.to_owned()),
+        Rule::File => check_file(value, context),
+        Rule::Plain | Rule::Identity => Ok(()),
     }
 }
 
-/// The `-c key=value` pairs to pass on, or the refusal for the first allowlisted setting that
-/// fails its check or is read from a file inside the work tree.
-pub(super) fn forward(settings: &[Setting], context: &Context<'_>) -> Result<Vec<String>, String> {
-    let git_dir = canonical(context.root).join(".git");
-    let mut forwarded = Vec::new();
+/// The settings to pass on, or the refusal for the first listed setting that fails its check
+/// or is read from a file inside the work tree. `context.roots[0]` is the work tree.
+pub(super) fn forward(settings: &[Setting], context: &Context<'_>) -> Result<Forwarded, String> {
+    let root = context.roots.first().ok_or("no work tree")?;
+    let git_dir = canonical(root).join(".git");
+    let mut forwarded = Forwarded::default();
     for setting in settings {
         let Some(rule) = rule(&setting.key) else {
             continue;
@@ -106,17 +105,21 @@ pub(super) fn forward(settings: &[Setting], context: &Context<'_>) -> Result<Vec
             let file = if file.is_absolute() {
                 file.to_path_buf()
             } else {
-                context.root.join(file)
+                root.join(file)
             };
-            if is_inside(&file, context.root) && !canonical(&file).starts_with(&git_dir) {
+            if is_inside(&file, root) && !canonical(&file).starts_with(&git_dir) {
                 return Err(refuse(format!(
                     "it is read from {}, inside the work tree",
                     file.display()
                 )));
             }
         }
-        let value = check(setting, &rule, context).map_err(refuse)?;
-        forwarded.push(format!("{}={value}", setting.key));
+        check(&setting.value, &rule, context).map_err(refuse)?;
+        let pair = format!("{}={}", setting.key, setting.value);
+        match rule {
+            Rule::Identity => forwarded.identity.push(pair),
+            _ => forwarded.network.push(pair),
+        }
     }
     Ok(forwarded)
 }

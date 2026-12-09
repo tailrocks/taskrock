@@ -155,3 +155,19 @@ fn gh_sees_only_allowlisted_variables() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn refuses_a_gh_that_a_path_symlink_points_into_the_work_tree() -> io::Result<()> {
+    let setup = Setup::new()?;
+    fs::create_dir_all(setup.out("bin"))?;
+    symlink(setup.root.path().join("evil-gh"), setup.out("bin/gh"))?;
+    let output = setup.restack(&setup.out("bin"), &[])?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(!setup.out("marker").exists(), "the tracked gh ran");
+    assert!(
+        stderr.contains("gh") && stderr.contains("work tree"),
+        "{stderr}"
+    );
+    Ok(())
+}

@@ -105,7 +105,10 @@ fn run_once(
     let mut command = match sealed {
         Some(sealed) => {
             let mut command = std::process::Command::new(sealed.program("gh").map_err(failed)?);
-            command.env_clear().envs(sealed.vars());
+            command
+                .env_clear()
+                .envs(sealed.vars())
+                .current_dir(sealed.empty());
             command
         }
         None => std::process::Command::new("gh"),

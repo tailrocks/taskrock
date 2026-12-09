@@ -1,4 +1,7 @@
-//! `taskrock pr restack`: verify a rebased stack before pushing it.
+//! `taskrock pr restack`: rebase a pull request onto its default branch in a private
+//! repository, verify every commit kept its patch, and push it with a lease.
+//!
+//! The operator's repository is only read: its branch, work tree and index never change.
 
 use crate::{
     error::Error,
@@ -7,23 +10,19 @@ use crate::{
     pr::snapshot::{self, PullState},
 };
 
-mod collision;
 mod command;
-mod config_guard;
 mod git;
 mod network_config;
-mod paths;
 mod program_path;
 mod rebase;
 mod sealed;
-mod submodule_ranges;
-mod symlink_ranges;
-use collision::{refuse_changed_submodule_edits, refuse_ignored_collisions};
 pub use command::RealGit;
-pub use git::{Git, Output, ProgramValue};
-use git::{HardenedGit, RootGit};
-use paths::changed_paths;
+pub use git::{Git, Output, Place, Query};
 pub use sealed::Sealed;
+
+/// The first Git release with `GIT_ATTR_SOURCE`, which keeps the pull request's
+/// `.gitattributes` out of the rebase.
+const MIN_GIT: (u32, u32) = (2, 40);
 
 /// Rebase, verify with range-diff, and push the pull request branch.
 ///
@@ -37,8 +36,6 @@ pub fn run(
     onto_from: Option<&str>,
     git: &dyn Git,
 ) -> Result<u8, Error> {
-    let hardened_git = HardenedGit { git };
-    let git = &hardened_git;
     let parent = onto_from.ok_or_else(|| Error::Refused("pass --onto-from <sha>".to_owned()))?;
     let pull = snapshot::pull(gh, link)?;
     if pull.state != PullState::Open {
@@ -51,104 +48,118 @@ pub fn run(
             "fork pull requests are not supported; restack from the head repository".to_owned(),
         ));
     }
-    config_guard::refuse_repository_programs(git)?;
-    let clean = git.run(&["status", "--porcelain", "--ignore-submodules=none"]);
-    if !matches!(clean, Ok(Output { success: true, ref text }) if text.is_empty()) {
-        return Err(Error::Refused("working tree must be clean".to_owned()));
-    }
-    let branch = required(git, &["branch", "--show-current"])?;
-    let old = required(git, &["rev-parse", "HEAD"])?;
-    if pull.base_ref != pull.default_branch || pull.head_ref != branch || pull.head_sha != old {
+    if pull.base_ref != pull.default_branch {
         return Err(Error::Refused(
-            "the checked out branch must be the open pull request on its default base".to_owned(),
+            "the pull request must target the default branch".to_owned(),
         ));
     }
-    let root = paths::required_root(git)?;
-    let root_git = RootGit { git, root };
-    paths::refuse_hidden_tracked_edits(&root_git, parent, &old)?;
-    preflight(&root_git, link, parent, &old)?;
+    refuse_old_git(git)?;
+    let (url, push_urls) = origin_urls(git, link)?;
+    let branch = pull.head_ref.as_str();
     let default = format!("refs/remotes/origin/{}", pull.default_branch);
-    let branch_ref = format!("+refs/heads/{}:{default}", pull.default_branch);
-    let fetched = root_git.network(&rebase::fetch_args(&branch_ref));
-    network_outcome(fetched, "fetch of default branch failed")?;
-    let changed = changed_paths(&root_git, parent, &old, &default)?;
-    symlink_ranges::refuse_symlink_ancestors(&root_git, parent, &old, &default)?;
-    refuse_ignored_collisions(&root_git, &root_git.root, &changed)?;
-    refuse_changed_submodule_edits(&root_git, parent, &old, &default, &changed)?;
-    let identity = rebase::identity(&root_git);
-    let rebased = rebase::run(&root_git, &default, parent, &identity);
-    if !successful(&rebased) {
-        return Err(match rebase::abort(&root_git) {
-            Ok(out) if out.success => Error::Refused("rebase failed; branch restored".to_owned()),
-            _ => Error::Refused("rebase failed; abort failed; inspect git status".to_owned()),
-        });
+    let fetch = rebase::fetch_args(&url, &pull.default_branch, branch);
+    network_outcome(run_owned(git, Place::Network, &fetch), "fetch failed")?;
+    let head = format!("refs/remotes/origin/{branch}^{{commit}}");
+    let old = required(git, &["rev-parse", "--verify", "--quiet", &head])?;
+    if old != pull.head_sha {
+        return Err(Error::Refused(format!(
+            "the pull request head moved from {} to {old}; rerun",
+            pull.head_sha
+        )));
     }
-    match verify_and_push(&root_git, parent, &default, &old, &branch) {
-        Ok(code) => Ok(code),
-        Err(error) => {
-            if restore_if_clean(&root_git, &old) {
-                Err(Error::Refused(format!("{error}; branch restored")))
-            } else {
-                Err(Error::Refused(format!(
-                    "{error}; branch was NOT restored to {old}; rollback failed; inspect git status"
-                )))
-            }
-        }
+    let based = git.run(
+        Place::Private,
+        &["merge-base", "--is-ancestor", &default, &old],
+    );
+    if matches!(based, Ok(Output { success: true, .. })) {
+        println!("{old}");
+        return Ok(0);
     }
-}
-
-fn verify_and_push(
-    git: &RootGit<'_>,
-    parent: &str,
-    default: &str,
-    old: &str,
-    branch: &str,
-) -> Result<u8, Error> {
-    let new = required(git, &["rev-parse", "HEAD"])?;
-    let range = git.run(&[
-        "range-diff",
-        "--no-color",
-        &format!("{parent}..{old}"),
-        &format!("{default}..{new}"),
-    ]);
-    if !range.is_ok_and(|out| equal_pairs(&out)) {
+    let merges = git.run(
+        Place::Private,
+        &["rev-list", "--merges", &format!("{parent}..{old}")],
+    );
+    if !matches!(merges, Ok(Output { success: true, ref text }) if text.is_empty()) {
         return Err(Error::Refused(
-            "range-diff found changed commits".to_owned(),
+            "the range holds a merge commit, or --onto-from is not an ancestor; restack it by hand"
+                .to_owned(),
         ));
     }
-    if !same_commit_patches(git, parent, old, default, &new) {
-        return Err(Error::Refused("commit patches changed".to_owned()));
+    let new = replay(git, &default, parent, &old)?;
+    for push_url in &push_urls {
+        let push = rebase::push_args(push_url, branch, &old, &new);
+        network_outcome(run_owned(git, Place::Network, &push), "push failed")?;
     }
-    let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
-    let refspec = format!("HEAD:refs/heads/{branch}");
-    let pushed = git.network(&rebase::push_args(&lease, &refspec));
-    network_outcome(pushed, "push failed")?;
     println!("{new}");
+    eprintln!(
+        "local branch unchanged; to update it run: git fetch origin && git reset --keep origin/{branch}"
+    );
     Ok(0)
 }
 
-/// Refuse before any mutation when `origin` is not the pull request's repository, or when
-/// the range holds a merge commit, whose changes `rebase` and `range-diff` would skip.
-fn preflight(git: &dyn Git, link: &PullLink, parent: &str, old: &str) -> Result<(), Error> {
-    let url = required(git, &["remote", "get-url", "origin"])?;
-    let push_urls = required(git, &["remote", "get-url", "--push", "--all", "origin"])?;
-    if !repository_url(&url, link)
-        || push_urls
-            .lines()
-            .any(|push_url| !repository_url(push_url, link))
-    {
+/// Check out `old` in the private repository, rebase it onto `default` and verify that every
+/// commit kept its patch. Returns the new head.
+fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<String, Error> {
+    output(git, &["checkout", "-q", "--detach", old])?;
+    let rebased = git.run(Place::Private, &rebase::rebase_args(default, parent));
+    if !matches!(rebased, Ok(Output { success: true, .. })) {
+        return Err(Error::Refused(
+            "rebase failed; nothing was pushed".to_owned(),
+        ));
+    }
+    let new = required(git, &["rev-parse", "HEAD"])?;
+    let range = git.run(
+        Place::Private,
+        &[
+            "range-diff",
+            "--no-color",
+            "--no-textconv",
+            &format!("{parent}..{old}"),
+            &format!("{default}..{new}"),
+        ],
+    );
+    if !range.is_ok_and(|out| equal_pairs(&out)) {
+        return Err(Error::Refused(
+            "range-diff found changed commits; nothing was pushed".to_owned(),
+        ));
+    }
+    if !same_commit_patches(git, parent, old, default, &new) {
+        return Err(Error::Refused(
+            "commit patches changed; nothing was pushed".to_owned(),
+        ));
+    }
+    Ok(new)
+}
+
+/// Refuse a Git older than [`MIN_GIT`], or one whose version cannot be read.
+fn refuse_old_git(git: &dyn Git) -> Result<(), Error> {
+    let out = git.query(Query::Version).map_err(Error::Refused)?;
+    let version = out.text.split_whitespace().nth(2).unwrap_or_default();
+    let mut parts = version.split('.').map(str::parse::<u32>);
+    match (out.success, parts.next(), parts.next()) {
+        (true, Some(Ok(major)), Some(Ok(minor))) if (major, minor) >= MIN_GIT => Ok(()),
+        _ => Err(Error::Refused(format!(
+            "restack needs Git {}.{} or newer (for GIT_ATTR_SOURCE); found {:?}",
+            MIN_GIT.0,
+            MIN_GIT.1,
+            out.text.trim()
+        ))),
+    }
+}
+
+/// The fetch URL and every push URL of `origin`, each refused unless it is the pull request's
+/// repository on GitHub.
+fn origin_urls(git: &dyn Git, link: &PullLink) -> Result<(String, Vec<String>), Error> {
+    let url = query(git, Query::RemoteUrl)?;
+    let push_urls = query(git, Query::PushUrls)?;
+    let push: Vec<String> = push_urls.lines().map(str::to_owned).collect();
+    if !repository_url(&url, link) || push.iter().any(|push_url| !repository_url(push_url, link)) {
         return Err(Error::Refused(format!(
             "origin and every push URL must be {}/{}; they are {url} and {push_urls}",
             link.owner, link.repo
         )));
     }
-    let merges = git.run(&["rev-list", "--merges", &format!("{parent}..{old}")]);
-    if !matches!(merges, Ok(Output { success: true, ref text }) if text.is_empty()) {
-        return Err(Error::Refused(
-            "the range holds a merge commit; restack it by hand".to_owned(),
-        ));
-    }
-    Ok(())
+    Ok((url, push))
 }
 
 fn repository_url(url: &str, link: &PullLink) -> bool {
@@ -187,24 +198,26 @@ fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, ne
 
 /// The raw change of one commit: for each path, its old and new mode and blob id. Paths
 /// are C-quoted (`core.quotePath`, no `-z`), so the text is ASCII and no byte is lost when
-/// it is read as UTF-8. Equal raw
-/// changes mean byte-identical results, whatever attributes, filters or encodings say. A
-/// rebase where the default branch also changed one of these files is therefore refused, and
-/// that commit must be restacked by hand.
+/// it is read as UTF-8. Equal raw changes mean byte-identical results, whatever attributes,
+/// filters or encodings say. A rebase where the default branch also changed one of these
+/// files is therefore refused, and that commit must be restacked by hand.
 fn patch(git: &dyn Git, commit: &str) -> Option<String> {
     let result = git
-        .run(&[
-            "-c",
-            "core.quotePath=true",
-            "diff-tree",
-            "--no-commit-id",
-            "-r",
-            "--raw",
-            "--no-abbrev",
-            "--no-renames",
-            "--ignore-submodules=none",
-            commit,
-        ])
+        .run(
+            Place::Private,
+            &[
+                "-c",
+                "core.quotePath=true",
+                "diff-tree",
+                "--no-commit-id",
+                "-r",
+                "--raw",
+                "--no-abbrev",
+                "--no-renames",
+                "--ignore-submodules=none",
+                commit,
+            ],
+        )
         .ok()?;
     result.success.then_some(result.text)
 }
@@ -233,55 +246,40 @@ fn network_outcome(result: Result<Output, String>, failed: &str) -> Result<(), E
     }
 }
 
-fn successful(result: &Result<Output, String>) -> bool {
-    matches!(result, Ok(Output { success: true, .. }))
+fn run_owned(git: &dyn Git, place: Place, args: &[String]) -> Result<Output, String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    git.run(place, &args)
 }
 
-fn required(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
-    match git.run(args) {
+fn query(git: &dyn Git, query: Query) -> Result<String, Error> {
+    match git.query(query) {
         Ok(output) if output.success && !output.text.trim().is_empty() => {
             Ok(output.text.trim().to_owned())
         }
-        Ok(_) => Err(Error::Refused(format!("git {} failed", args.join(" ")))),
+        Ok(_) => Err(Error::Refused(format!(
+            "git {} failed",
+            query.args().join(" ")
+        ))),
         Err(error) => Err(Error::Refused(error)),
     }
 }
 
+/// A private command whose trimmed output must not be empty.
+fn required(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
+    let text = output(git, args)?;
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Error::Refused(format!("git {} failed", args.join(" "))));
+    }
+    Ok(text.to_owned())
+}
+
 fn output(git: &dyn Git, args: &[&str]) -> Result<String, Error> {
-    match git.run(args) {
+    match git.run(Place::Private, args) {
         Ok(result) if result.success => Ok(result.text),
         Ok(_) => Err(Error::Refused(format!("git {} failed", args.join(" ")))),
         Err(error) => Err(Error::Refused(error)),
     }
-}
-
-fn restore_if_clean(git: &dyn Git, old: &str) -> bool {
-    // Ignored files such as build output are kept: the reset is refused only when one of
-    // them sits on a path that differs between the rebased head and the old head.
-    let clean = matches!(git.run(&["status", "--porcelain", "--ignore-submodules=none"]), Ok(Output { success: true, ref text }) if text.is_empty());
-    // `reset --hard` writes only the paths that differ between the two heads.
-    let endpoint = paths::command_bytes(
-        git,
-        &[
-            "diff",
-            "--ignore-submodules=none",
-            "-z",
-            "--name-only",
-            "HEAD",
-            old,
-        ],
-    );
-    if !clean
-        || endpoint
-            .and_then(|paths| {
-                let root = paths::required_root(git)?;
-                refuse_ignored_collisions(git, &root, &paths)
-            })
-            .is_err()
-    {
-        return false;
-    }
-    matches!(git.run(&rebase::reset_args(old)), Ok(out) if out.success)
 }
 
 #[cfg(test)]

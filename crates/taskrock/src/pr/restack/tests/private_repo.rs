@@ -6,7 +6,7 @@
 
 use crate::{error::Error, scratch::Scratch};
 
-use super::super::{Git, RealGit};
+use super::super::{Git, Place, RealGit};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, rev};
 use super::real_git::{Repo, git};
 use super::wrappers::{assert_rows, check_served, logging_ssh, served, ssh_config};
@@ -233,8 +233,10 @@ fn private_rebase_ignores_tracked_attributes() {
         ("HOME".into(), fx.out.path().into()),
     ];
     let git = RealGit::with_env(env, Some(path.clone()));
+    let checkout = git.run(Place::Private, &["checkout", "-q", "--detach", &fx.old]);
+    assert!(checkout.is_ok_and(|out| out.success), "private checkout");
     let rebased = git
-        .run(&["rebase", "-q", "--onto", &main, &base])
+        .run(Place::Private, &["rebase", "-q", "--onto", &main, &base])
         .expect("spawn");
     assert!(
         !rebased.success,

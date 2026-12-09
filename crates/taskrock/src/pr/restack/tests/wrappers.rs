@@ -10,9 +10,8 @@ use std::{
 
 use crate::error::Error;
 
-use super::super::Git;
 use super::operator_git::{Fixture, commit, rev};
-use super::real_git::{Repo, git};
+use super::real_git::{Repo, git, isolated};
 
 impl Fixture {
     /// The bare origin still holds the head the pull request had before the run.
@@ -58,6 +57,17 @@ impl Fixture {
             &root,
             &["push", "-q", "-f", &bare, "feat/child:feat/child"]
         ));
+    }
+
+    /// Test review A14: plain Git in the operator's repository runs the planted program, so the
+    /// plant is live. The marker is then cleared for the restack run.
+    pub(super) fn assert_plant_runs(&self, args: &[&str]) {
+        let ran = isolated().arg("-C").arg(self.path()).args(args).output();
+        assert!(
+            self.marker().exists(),
+            "control: git {args:?} ran nothing: {ran:?}"
+        );
+        fs::remove_file(self.marker()).expect("clear the marker");
     }
 
     /// A tracked script that writes the marker, for a config value or variable to point at.
@@ -110,13 +120,29 @@ pub(super) fn served(fx: &Fixture) -> Vec<(&'static str, String)> {
 pub(super) fn check_served(fx: &Fixture, result: &Result<u8, Error>) -> Result<(), String> {
     let ran = fx.marker().exists();
     let log = fx.ssh_log();
-    if matches!(result, Ok(0)) && !ran && fx.pushed() != fx.old && log.contains("git-receive-pack")
-    {
+    let committer = committer(fx);
+    let pushed = fx.pushed() != fx.old && log.contains("git-receive-pack");
+    if matches!(result, Ok(0)) && !ran && pushed && committer.is_ok() {
         Ok(())
     } else {
         Err(format!(
-            "result={result:?} tracked_ran={ran} ssh.log={log:?}"
+            "result={result:?} tracked_ran={ran} committer={committer:?} ssh.log={log:?}"
         ))
+    }
+}
+
+/// The pushed head's committer email is the one the operator's repository config names, when it
+/// names one.
+pub(super) fn committer(fx: &Fixture) -> Result<(), String> {
+    let wanted = Repo(fx.path()).run(&["config", "user.email"]);
+    let Ok(wanted) = wanted.map(|out| out.success.then_some(out.text)) else {
+        return Err("cannot read user.email".to_owned());
+    };
+    let got = Repo(fx.bare()).run(&["log", "-1", "--format=%ce", "refs/heads/feat/child"]);
+    let got = got.map_or_else(|_| String::new(), |out| out.text);
+    match wanted {
+        Some(wanted) if wanted.trim() != got.trim() => Err(format!("{got:?}, not {wanted:?}")),
+        _ => Ok(()),
     }
 }
 

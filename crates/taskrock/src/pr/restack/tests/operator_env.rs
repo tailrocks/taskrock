@@ -43,7 +43,7 @@ fn network_operations_refuse_a_tracked_include_with_a_home_relative_program() {
     let include = repo_text(&fx, "/tracked-home.gitconfig");
     let global = fx.global(&format!("[include]\n\tpath = {include}\n"));
     let result = fx.run(&[global, ("HOME", repo_text(&fx, ""))], false);
-    fx.assert_refused_unrun(&result, "tracked-home.gitconfig");
+    fx.assert_refused_unrun(&result, "HOME");
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn network_operations_refuse_a_tracked_includeif_gitdir_with_a_home_relative_pro
         canonical.display()
     ));
     let result = fx.run(&[global, ("HOME", repo_text(&fx, ""))], false);
-    fx.assert_refused_unrun(&result, "tracked-home.gitconfig");
+    fx.assert_refused_unrun(&result, "HOME");
 }
 
 #[test]
@@ -67,11 +67,12 @@ fn network_operations_refuse_a_global_config_file_that_is_tracked() {
         &[("GIT_CONFIG_GLOBAL", file), ("HOME", repo_text(&fx, ""))],
         false,
     );
-    fx.assert_refused_unrun(&result, "tracked-home.gitconfig");
+    fx.assert_refused_unrun(&result, "GIT_CONFIG_GLOBAL");
 }
 
-/// Green pins, not red rows: an absolute program in a tracked include is already refused by
-/// the program-value check. The origin rule adds defence in depth for the same shapes.
+/// Green pins, not red rows: an absolute program in a tracked include is refused by the
+/// program-value check and the origin rule; a tracked global file is refused when the
+/// environment is sealed.
 #[test]
 fn pins_absolute_tracked_includes_stay_refused() {
     let mut rows = Vec::new();
@@ -89,7 +90,9 @@ fn pins_absolute_tracked_includes_stay_refused() {
         rows.push((kind.to_owned(), result, fx));
     }
     assert_eq!(rows.len(), 3);
-    assert_rows_refused(&rows, "tracked-abs.gitconfig");
+    let (global, includes) = rows.split_last().expect("rows");
+    assert_rows_refused(includes, "tracked-abs.gitconfig");
+    assert_rows_refused(std::slice::from_ref(global), "GIT_CONFIG_GLOBAL");
 }
 
 #[test]
@@ -136,7 +139,7 @@ fn network_operations_refuse_a_home_relative_program_in_the_work_tree() {
         let result = fx.run(&[global, ("HOME", repo_text(&fx, home_tail))], false);
         ran.push((format!("{value} (HOME=repo{home_tail})"), result, fx));
     }
-    assert_rows_refused(&ran, "core.sshcommand");
+    assert_rows_refused(&ran, "HOME");
 }
 
 // Finding 3: PATH.
@@ -218,14 +221,6 @@ fn control_operator_path_entry_outside_the_work_tree_still_provides_ssh() {
 // Finding 4: more environment variables.
 
 #[test]
-fn guard_reads_the_repository_config_even_when_git_config_points_elsewhere() {
-    let fx = Fixture::new(FAIL, "f merge=x\n", SSH);
-    fx.config("merge.x.driver", "./prog %O %A %B");
-    let result = fx.run(&[("GIT_CONFIG", "/dev/null".to_owned())], true);
-    fx.assert_refused_unrun(&result, "merge.x.driver");
-}
-
-#[test]
 fn exec_path_from_the_environment_does_not_reach_a_network_command() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let result = fx.run(&[("GIT_EXEC_PATH", repo_text(&fx, "/execdir"))], true);
@@ -299,7 +294,7 @@ fn network_operations_refuse_any_setting_read_from_a_tracked_global_file() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let file = split_config(&fx);
     let result = fx.run(&[("GIT_CONFIG_GLOBAL", file.display().to_string())], false);
-    fx.assert_refused_unrun(&result, "split.gitconfig");
+    fx.assert_refused_unrun(&result, "GIT_CONFIG_GLOBAL");
 }
 
 #[test]

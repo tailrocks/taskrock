@@ -2,121 +2,126 @@ use std::cell::RefCell;
 
 use crate::{gh::FakeGh, link::PullLink};
 
-use super::super::{Git, Output};
+use super::super::{Git, Output, Place, Query};
 
+/// A scripted Git. Each call is recorded as `<place>: <args>` (`operator`, `private`,
+/// `network`) and answered by the reply with the longest matching prefix, which is then used up.
 pub(super) struct Script {
     pub(super) replies: RefCell<Vec<(String, Output)>>,
     pub(super) calls: RefCell<Vec<String>>,
-    pub(super) invocations: RefCell<Vec<String>>,
 }
 
+/// Whether `call` runs the Git command `command`, after its place and any `-c` pairs.
 pub(super) fn is_command(call: &str, command: &str) -> bool {
-    let mut args = call.split_whitespace().peekable();
+    let mut args = call.split_whitespace().skip(1).peekable();
     while args.peek() == Some(&"-c") {
-        let mut pair = args.clone();
-        pair.next();
-        let Some(config) = pair.next() else {
-            break;
-        };
-        if config.split_once('=').is_none_or(|(key, _)| key.is_empty()) {
-            break;
-        }
         args.next();
         args.next();
     }
     args.next() == Some(command)
 }
 
-#[cfg(windows)]
-pub(super) fn root() -> &'static str {
-    "C:\\repo"
-}
-
-#[cfg(not(windows))]
-pub(super) fn root() -> &'static str {
-    "/repo"
-}
-
 impl Script {
+    /// A run that pushes when `range` holds only equal pairs and `rebase` succeeds.
     pub(super) fn new(range: &str, rebase: bool) -> Self {
-        let root = format!("{}\n", root());
+        Self::with(vec![
+            ("operator: version", ok("git version 2.54.0\n")),
+            (
+                "operator: remote get-url origin",
+                ok("https://github.com/o/r"),
+            ),
+            (
+                "operator: remote get-url --push --all origin",
+                ok("https://github.com/o/r"),
+            ),
+            ("network: fetch", ok("")),
+            (
+                "private: rev-parse --verify --quiet refs/remotes/origin/feat/child^{commit}",
+                ok("oldhead\n"),
+            ),
+            ("private: merge-base --is-ancestor", outcome(false)),
+            ("private: rev-list --merges", ok("")),
+            ("private: checkout -q --detach oldhead", ok("")),
+            (
+                "private: -c merge.directoryRenames=false rebase --no-update-refs --onto",
+                outcome(rebase),
+            ),
+            ("private: rev-parse HEAD", ok("newhead\n")),
+            ("private: range-diff", ok(range)),
+            (
+                "private: rev-list --reverse parent..oldhead",
+                ok("oldcommit\n"),
+            ),
+            (
+                "private: rev-list --reverse refs/remotes/origin/main..newhead",
+                ok("newcommit\n"),
+            ),
+            (
+                "private: -c core.quotePath=true diff-tree --no-commit-id -r",
+                ok(":100644 100644 aaa bbb M\ta\n"),
+            ),
+            (
+                "private: -c core.quotePath=true diff-tree --no-commit-id -r",
+                ok(":100644 100644 aaa bbb M\ta\n"),
+            ),
+            ("network: push", ok("")),
+        ])
+    }
+
+    pub(super) fn with(replies: Vec<(&str, Output)>) -> Self {
         Self {
-            replies: RefCell::new(vec![
-                ("status --porcelain".into(), ok("")),
-                ("branch --show-current".into(), ok("feat/child")),
-                ("rev-parse HEAD".into(), ok("oldhead")),
-                ("rev-parse --show-toplevel".into(), ok(&root)),
-                ("ls-files -v -z".into(), ok("")),
-                (
-                    "log -z --name-only --format= --no-renames parent..oldhead".into(),
-                    ok(""),
-                ),
-                ("rev-parse --show-toplevel".into(), ok(&root)),
-                ("remote get-url origin".into(), ok("https://github.com/o/r")),
-                (
-                    "remote get-url --push --all origin".into(),
-                    ok("https://github.com/o/r"),
-                ),
-                ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
-                ("rev-parse --absolute-git-dir".into(), ok("/repo/.git\n")),
-                (
-                    "config --show-origin --null --list".into(),
-                    ok(""),
-                ),
-                ("rev-list --merges".into(), ok("")),
-                (
-                    "-c core.hooksPath=/dev/null fetch origin +refs/heads/main:refs/remotes/origin/main".into(),
-                    ok(""),
-                ),
-                ("ls-files -z --others".into(), ok("")),
-                ("ls-files -z".into(), ok("src/lib.rs\0")),
-                ("ls-files -z".into(), ok("src/lib.rs\0")),
-                (
-                    "diff --ignore-submodules=none -z --name-only oldhead refs/remotes/origin/main"
-                        .into(),
-                    ok(""),
-                ),
-                ("log --ignore-submodules=none -z --name-only".into(), ok("")),
-                ("ls-tree -r -z".into(), ok("")),
-                ("ls-tree -r -z".into(), ok("")),
-                (
-                    "-c core.hooksPath=/dev/null -c submodule.recurse=false -c merge.directoryRenames=false rebase --no-update-refs --onto".into(),
-                    outcome(rebase),
-                ),
-                ("-c core.hooksPath=/dev/null -c submodule.recurse=false rebase --abort".into(), ok("")),
-                ("rev-parse HEAD".into(), ok("newhead")),
-                ("range-diff".into(), ok(range)),
-                (
-                    "rev-list --reverse parent..oldhead".into(),
-                    ok("oldcommit\n"),
-                ),
-                (
-                    "rev-list --reverse refs/remotes/origin/main..newhead".into(),
-                    ok("newcommit\n"),
-                ),
-                (
-                    "-c core.quotePath=true diff-tree --no-commit-id -r".into(),
-                    ok(":100644 100644 aaa bbb M\ta\n"),
-                ),
-                (
-                    "-c core.quotePath=true diff-tree --no-commit-id -r".into(),
-                    ok(":100644 100644 aaa bbb M\ta\n"),
-                ),
-                ("status --porcelain".into(), ok("")),
-                ("ls-files -z --others".into(), ok("target/\0")),
-                (
-                    "diff --ignore-submodules=none -z --name-only HEAD oldhead".into(),
-                    ok("src/lib.rs\0"),
-                ),
-                (
-                    "-c core.hooksPath=/dev/null reset --hard --no-recurse-submodules oldhead".into(),
-                    ok(""),
-                ),
-                ("-c core.hooksPath=/dev/null push".into(), ok("")),
-            ]),
+            replies: RefCell::new(
+                replies
+                    .into_iter()
+                    .map(|(p, o)| (p.to_owned(), o))
+                    .collect(),
+            ),
             calls: RefCell::new(Vec::new()),
-            invocations: RefCell::new(Vec::new()),
         }
+    }
+
+    /// Replace the text of the `nth` reply whose pattern starts with `prefix`.
+    pub(super) fn set(&self, prefix: &str, nth: usize, text: &str) {
+        self.reply(prefix, nth).text = text.into();
+    }
+
+    /// Make the `nth` reply whose pattern starts with `prefix` fail.
+    pub(super) fn fail(&self, prefix: &str, nth: usize) {
+        self.reply(prefix, nth).success = false;
+    }
+
+    fn reply(&self, prefix: &str, nth: usize) -> std::cell::RefMut<'_, Output> {
+        std::cell::RefMut::map(self.replies.borrow_mut(), |replies| {
+            &mut replies
+                .iter_mut()
+                .filter(|(call, _)| call.starts_with(prefix))
+                .nth(nth)
+                .expect("scripted reply")
+                .1
+        })
+    }
+
+    pub(super) fn ran(&self, command: &str) -> bool {
+        self.calls
+            .borrow()
+            .iter()
+            .any(|call| is_command(call, command))
+    }
+
+    fn answer(&self, call: &str) -> Result<Output, String> {
+        self.calls.borrow_mut().push(call.to_owned());
+        let mut replies = self.replies.borrow_mut();
+        let longest = replies
+            .iter()
+            .filter(|(pattern, _)| call.starts_with(pattern))
+            .map(|(pattern, _)| pattern.len())
+            .max()
+            .ok_or_else(|| call.to_owned())?;
+        let at = replies
+            .iter()
+            .position(|(pattern, _)| pattern.len() == longest && call.starts_with(pattern))
+            .ok_or_else(|| call.to_owned())?;
+        Ok(replies.remove(at).1)
     }
 }
 
@@ -126,18 +131,21 @@ fn outcome(success: bool) -> Output {
         text: String::new(),
     }
 }
+
 pub(super) fn ok(text: &str) -> Output {
     Output {
         success: true,
         text: text.into(),
     }
 }
+
 pub(super) fn gh() -> FakeGh {
     FakeGh::new().ok(
         "pulls/5",
         include_str!("../../../../fixtures/pull-restack-open.json"),
     )
 }
+
 pub(super) fn link() -> PullLink {
     PullLink {
         owner: "o".into(),
@@ -147,64 +155,16 @@ pub(super) fn link() -> PullLink {
 }
 
 impl Git for Script {
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
-        self.invocations.borrow_mut().push(args.join(" "));
-        let normalized = if args.starts_with(&[
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ]) {
-            &args[4..]
-        } else {
-            args
-        };
-        let normalized = if normalized.first() == Some(&"-C") {
-            normalized.get(2..).unwrap_or_default()
-        } else {
-            normalized
-        };
-        let call = legacy_call(normalized);
-        self.calls.borrow_mut().push(call.clone());
-        if call.starts_with("config --bool --get core.") {
-            return Ok(outcome(false));
-        }
-        let mut replies = self.replies.borrow_mut();
-        if call.starts_with("rev-list parent..oldhead")
-            || call.starts_with("rev-list parent..refs/remotes/origin/main")
-        {
-            return Ok(ok(""));
-        }
-        let longest = replies
-            .iter()
-            .filter(|(pattern, _)| call.starts_with(pattern))
-            .map(|(pattern, _)| pattern.len())
-            .max()
-            .ok_or_else(|| call.clone())?;
-        let at = replies
-            .iter()
-            .position(|(pattern, _)| pattern.len() == longest && call.starts_with(pattern))
-            .ok_or_else(|| call.clone())?;
-        Ok(replies.remove(at).1)
+    fn query(&self, query: Query) -> Result<Output, String> {
+        self.answer(&format!("operator: {}", query.args().join(" ")))
     }
-}
 
-fn legacy_call(args: &[&str]) -> String {
-    let call = args.join(" ");
-    if [
-        "fetch ",
-        "push ",
-        "reset ",
-        "rebase ",
-        "-c submodule.recurse=false",
-        "-c merge.directoryRenames=false",
-    ]
-    .iter()
-    .any(|prefix| call.starts_with(prefix))
-    {
-        format!("-c core.hooksPath=/dev/null {call}")
-    } else {
-        call
+    fn run(&self, place: Place, args: &[&str]) -> Result<Output, String> {
+        let place = match place {
+            Place::Private => "private",
+            Place::Network => "network",
+        };
+        self.answer(&format!("{place}: {}", args.join(" ")))
     }
 }
 
@@ -213,10 +173,10 @@ mod tests {
     use super::is_command;
 
     #[test]
-    fn recognizes_commands_after_only_valid_config_pairs() {
-        assert!(is_command("-c submodule.recurse=false rebase", "rebase"));
-        assert!(is_command("rebase", "rebase"));
-        assert!(!is_command("-c rebase", "rebase"));
-        assert!(is_command("-c a=b -c c=d reset", "reset"));
+    fn recognizes_commands_after_their_place_and_config_pairs() {
+        assert!(is_command("private: -c a=b rebase", "rebase"));
+        assert!(is_command("network: push x", "push"));
+        assert!(is_command("private: -c a=b -c c=d checkout", "checkout"));
+        assert!(!is_command("private: rebase", "push"));
     }
 }

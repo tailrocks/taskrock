@@ -46,6 +46,7 @@ fn clean_filter_from_repository_config_never_runs() {
     fs::write(fx.path().join("f"), "local\n").expect("local edit");
     assert!(git(&fx.path(), &["update-index", "--skip-worktree", "f"]));
     fx.config("filter.x.clean", "./prog");
+    fx.assert_plant_runs(&["hash-object", "f"]);
     let result = fx.run(&[], true);
     fx.assert_never_ran(&result);
 }
@@ -70,6 +71,7 @@ fn textconv_from_repository_config_never_runs() {
 fn include_path_of_a_tracked_file_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("include.path", "../tracked.gitconfig");
+    fx.assert_plant_runs(&["ls-remote", "origin"]);
     let result = fx.run(&[], false);
     fx.assert_never_ran(&result);
 }
@@ -78,6 +80,7 @@ fn include_path_of_a_tracked_file_from_repository_config_never_runs() {
 fn includeif_onbranch_of_a_tracked_file_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("includeIf.onbranch:feat/**.path", "../tracked.gitconfig");
+    fx.assert_plant_runs(&["ls-remote", "origin"]);
     let result = fx.run(&[], false);
     fx.assert_never_ran(&result);
 }

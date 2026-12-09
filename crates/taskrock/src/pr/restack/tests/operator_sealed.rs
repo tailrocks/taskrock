@@ -103,7 +103,7 @@ fn a_duplicated_path_variable_cannot_hide_a_work_tree_entry() {
 
 // Interrogate 4 and security review 1: every word of a program value.
 
-const WORDS: [&str; 11] = [
+const WORDS: [&str; 7] = [
     "/bin/sh {t}/prog",
     "/usr/bin/env {t}/prog",
     "/usr/bin/env X=1 {t}/prog",
@@ -111,10 +111,6 @@ const WORDS: [&str; 11] = [
     "/bin/sh -oProxyCommand={t}/prog",
     "/bin/sh -F {t}/tracked.gitconfig",
     "/bin/sh -F{t}/tracked.gitconfig",
-    "/bin/sh -F tracked.gitconfig",
-    "/bin/sh -F ../tracked.gitconfig",
-    "/bin/sh prog",
-    "/bin/sh Config=prog",
 ];
 
 fn refused_rows(
@@ -304,6 +300,7 @@ fn a_filter_in_an_initialized_submodule_config_never_runs() {
         .open(p.join("sub/file"))
         .and_then(|file| file.set_modified(later))
         .expect("mtime");
+    fx.assert_plant_runs(&["status", "--porcelain", "--ignore-submodules=none"]);
     let result = fx.run(&[], false);
     fx.assert_never_ran(&result);
 }

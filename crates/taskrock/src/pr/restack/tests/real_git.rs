@@ -4,13 +4,14 @@ use std::{
     process::Command,
 };
 
-use super::super::{Git, Output, RealGit};
+use super::super::{Git, Output, Place, Query, RealGit};
 use crate::scratch::Scratch;
 
 pub(super) struct Repo(pub(super) PathBuf);
 
-impl Git for Repo {
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
+impl Repo {
+    /// Run `git -C <repo> <args>` with no user or system config.
+    pub(super) fn run(&self, args: &[&str]) -> Result<Output, String> {
         let result = isolated()
             .arg("-C")
             .arg(&self.0)
@@ -21,32 +22,16 @@ impl Git for Repo {
             success: result.status.success(),
             text: String::from_utf8_lossy(&result.stdout).into_owned(),
         })
-    }
-
-    fn run_os_bytes(&self, args: &[std::ffi::OsString]) -> Result<(bool, Vec<u8>), String> {
-        let result = isolated()
-            .arg("-C")
-            .arg(&self.0)
-            .args(args)
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok((result.status.success(), result.stdout))
     }
 }
 
-struct CwdRepo(PathBuf);
+impl Git for Repo {
+    fn query(&self, query: Query) -> Result<Output, String> {
+        Self::run(self, query.args())
+    }
 
-impl Git for CwdRepo {
-    fn run(&self, args: &[&str]) -> Result<Output, String> {
-        let result = isolated()
-            .current_dir(&self.0)
-            .args(args)
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok(Output {
-            success: result.status.success(),
-            text: String::from_utf8_lossy(&result.stdout).into_owned(),
-        })
+    fn run(&self, _place: Place, args: &[&str]) -> Result<Output, String> {
+        Self::run(self, args)
     }
 }
 
@@ -88,51 +73,8 @@ pub(super) fn git(path: &Path, args: &[&str]) -> bool {
 }
 
 #[test]
-fn nul_delimited_non_ascii_ignored_directory_collides() {
-    if Command::new("git").arg("--version").output().is_err() {
-        eprintln!("skipping: git is unavailable");
-        return;
-    }
-    let folder = Scratch::new("restack-git").expect("create repository directory");
-    let path = folder.path().to_path_buf();
-    let repo = Repo(path.clone());
-    assert!(git(&path, &["init", "-q"]));
-    assert!(git(&path, &["config", "user.email", "test@example.com"]));
-    assert!(git(&path, &["config", "user.name", "Test"]));
-    fs::write(path.join("tracked"), "one").expect("tracked file");
-    fs::write(path.join(".gitignore"), "ignored-é/\n").expect("ignore rule");
-    assert!(git(&path, &["add", "tracked", ".gitignore"]));
-    assert!(git(&path, &["commit", "-qm", "base"]));
-    let base = repo
-        .run(&["rev-parse", "HEAD"])
-        .expect("base")
-        .text
-        .trim()
-        .to_owned();
-    assert!(git(&path, &["branch", "target"]));
-    assert!(git(&path, &["checkout", "-q", "target"]));
-    fs::create_dir_all(path.join("ignored-é")).expect("ignored directory");
-    fs::write(path.join("ignored-é/new.txt"), "target").expect("changed target file");
-    assert!(git(&path, &["add", "-f", "ignored-é/new.txt"]));
-    assert!(git(&path, &["commit", "-qm", "target change"]));
-    assert!(git(&path, &["checkout", "-q", &base]));
-    fs::create_dir_all(path.join("ignored-é")).expect("restore ignored directory");
-    fs::write(path.join("ignored-é/local.txt"), "local").expect("ignored local file");
-    let result = super::super::refuse_ignored_collisions(
-        &repo,
-        &path,
-        &super::super::changed_paths(&repo, &base, &base, "target").expect("paths"),
-    );
-    let error = result.expect_err("ignored directory collision should be refused");
-    assert!(
-        error.to_string().contains("ignored files collide"),
-        "{error}"
-    );
-}
-
-#[test]
 fn real_git_keeps_raw_output() {
-    let Ok(output) = RealGit::inherited().run(&["--version"]) else {
+    let Ok(output) = RealGit::inherited().query(Query::Version) else {
         eprintln!("skipping: git is unavailable");
         return;
     };
@@ -203,72 +145,6 @@ fn an_unchanged_rebase_passes_patch_verification() {
     assert!(super::super::same_commit_patches(
         &repo, &base, &old, &target, &new
     ));
-}
-
-#[test]
-fn root_ignored_collision_is_found_when_git_starts_in_a_subdirectory() {
-    let folder = Scratch::new("restack-subdir").expect("create repository directory");
-    let path = folder.path().to_path_buf();
-    let nested = path.join("nested");
-    fs::create_dir(&nested).expect("nested directory");
-    let repo = Repo(path.clone());
-    init(&path);
-    fs::write(path.join(".gitignore"), "root-cache/\n").expect("ignore rule");
-    assert!(git(&path, &["add", ".gitignore"]));
-    assert!(git(&path, &["commit", "-qm", "base"]));
-    let base = rev(&repo, "HEAD");
-    assert!(git(&path, &["checkout", "-qb", "target"]));
-    fs::create_dir(path.join("root-cache")).expect("target directory");
-    fs::write(path.join("root-cache/item"), "target").expect("target path");
-    assert!(git(&path, &["add", "-f", "root-cache/item"]));
-    assert!(git(&path, &["commit", "-qm", "target"]));
-    assert!(git(&path, &["checkout", "-q", "--detach", &base]));
-    fs::create_dir(path.join("root-cache")).expect("ignored directory");
-    fs::write(path.join("root-cache/local"), "local").expect("ignored local file");
-    let cwd_repo = CwdRepo(nested);
-    let root_git = super::super::RootGit {
-        git: &cwd_repo,
-        root: path.clone(),
-    };
-    let changed =
-        super::super::changed_paths(&root_git, &base, &base, "target").expect("changed paths");
-    let error = super::super::refuse_ignored_collisions(&root_git, &path, &changed)
-        .expect_err("root ignored entry collision");
-    assert!(
-        error.to_string().contains("ignored files collide"),
-        "{error}"
-    );
-}
-
-#[test]
-fn case_insensitive_ignored_path_collision_is_refused() {
-    let folder = Scratch::new("restack-case").expect("create repository directory");
-    let path = folder.path().to_path_buf();
-    fs::write(path.join("probe"), "probe").expect("filesystem probe");
-    if !path.join("PROBE").exists() {
-        eprintln!("skipping: Scratch folder is case-sensitive");
-        return;
-    }
-    let repo = Repo(path.clone());
-    init(&path);
-    fs::write(path.join(".gitignore"), ".env\n").expect("ignore rule");
-    assert!(git(&path, &["add", ".gitignore"]));
-    assert!(git(&path, &["commit", "-qm", "base"]));
-    let base = rev(&repo, "HEAD");
-    assert!(git(&path, &["checkout", "-qb", "target"]));
-    fs::write(path.join(".ENV"), "target").expect("target uppercase path");
-    assert!(git(&path, &["add", "-f", ".ENV"]));
-    assert!(git(&path, &["commit", "-qm", "target"]));
-    assert!(git(&path, &["checkout", "-q", "--detach", &base]));
-    fs::write(path.join(".env"), "local").expect("ignored lowercase path");
-    let changed =
-        super::super::changed_paths(&repo, &base, &base, "target").expect("changed paths");
-    let error = super::super::refuse_ignored_collisions(&repo, &path, &changed)
-        .expect_err("case-insensitive path collision");
-    assert!(
-        error.to_string().contains("ignored files collide"),
-        "{error}"
-    );
 }
 
 #[test]

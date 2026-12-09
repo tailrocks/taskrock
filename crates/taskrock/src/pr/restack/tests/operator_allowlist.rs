@@ -8,7 +8,6 @@ use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
 
 use crate::error::Error;
 
-use super::super::Git;
 use super::operator_git::{FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH, path_with};
 use super::real_git::{Repo, git};
 
@@ -58,6 +57,7 @@ fn an_include_in_config_worktree_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let file = fx.path().join("tracked-abs.gitconfig");
     worktree_config(&fx, &format!("[include]\n\tpath = {}\n", file.display()));
+    fx.assert_plant_runs(&["ls-remote", "origin"]);
     let result = fx.run(&[], false);
     fx.assert_never_ran(&result);
 }
@@ -112,6 +112,8 @@ fn dropped_git_proxy_never_runs() {
         "[core]\n\tgitProxy = {}\n",
         fx.path().join("prog").display()
     ));
+    let proxy = format!("core.gitProxy={}", fx.path().join("prog").display());
+    fx.assert_plant_runs(&["-c", &proxy, "ls-remote", "git://127.0.0.1:1/o/r"]);
     let result = fx.run_redirected(&[global], Some("git://127.0.0.1:1/o/r"));
     assert!(!fx.marker().exists(), "the proxy ran: {result:?}");
     fx.assert_untouched();
@@ -210,7 +212,7 @@ fn refuses_a_forwarded_setting_that_a_tracked_include_supplies() {
     );
     let global = fx.global(&format!("[include]\n\tpath = {}\n", file.display()));
     let result = fx.run(&[global], false);
-    fx.assert_refused_unrun(&result, "redirect.gitconfig");
+    fx.assert_refused_unrun(&result, "origin and every push URL");
 }
 
 // Shell forms in a program value are refused whatever they expand to.
@@ -342,20 +344,8 @@ fn control_global_identity_names_the_restacked_committer() {
     let global = fx.global("[user]\n\tname = Op Erator\n\temail = op@example.com\n");
     let result = fx.run(&[global], true);
     assert!(matches!(result, Ok(0)), "{result:?}");
-    let committer = Repo(fx.path())
-        .run(&["log", "-1", "--format=%ce"])
+    let committer = Repo(fx.bare())
+        .run(&["log", "-1", "--format=%ce", "refs/heads/feat/child"])
         .expect("log");
     assert_eq!(committer.text.trim(), "op@example.com");
-}
-
-/// A directory with an empty `.git` entry that Git ignores: the process cwd finds it as the work
-/// tree, Git reports the real root.
-#[test]
-fn refuses_when_the_work_tree_found_from_the_cwd_is_not_the_repository_root() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let sub = fx.path().join("sub");
-    fs::create_dir_all(sub.join(".git")).expect("stray .git");
-    exclude(&fx, "sub");
-    let result = fx.run_from(sub);
-    fx.assert_refused_unrun(&result, "work tree");
 }
