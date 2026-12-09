@@ -85,3 +85,22 @@ fn cb3_an_absorbed_submodule_is_served() {
         sub,
     )]);
 }
+
+/// Round-8 follow-up: a keyword in a quoted subsection or a value is not a key. Branches named
+/// `worktree-x`, `include-y` and `barely` are served.
+#[test]
+fn k1_branch_names_with_keywords_are_served() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    for branch in ["worktree-x", "include-y", "barely"] {
+        fx.config(&format!("branch.{branch}.remote"), "origin");
+        fx.config(
+            &format!("branch.{branch}.merge"),
+            &format!("refs/heads/{branch}"),
+        );
+    }
+    assert_rows(vec![served(
+        &fx,
+        "K1 branches worktree-x, include-y, barely",
+        fx.path(),
+    )]);
+}

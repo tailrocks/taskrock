@@ -36,7 +36,7 @@ enum File {
 /// One spelling: its name, its file, and its bytes made from the hostile directory.
 type Spelling = (&'static str, File, fn(&str) -> Vec<u8>);
 
-const SPELLINGS: [Spelling; 16] = [
+const SPELLINGS: [Spelling; 17] = [
     ("W1 [core] worktree = H", File::Config, |h| {
         format!("[core] worktree = {h}\n").into_bytes()
     }),
@@ -79,6 +79,12 @@ const SPELLINGS: [Spelling; 16] = [
     ("W12a [CORE] worktree", File::Config, |h| {
         format!("[CORE]\n\tworktree = {h}\n").into_bytes()
     }),
+    // Round-8 follow-up: a key after a quoted subsection on the header line is still a key.
+    (
+        "W19 [branch \"worktree\"] worktree = H",
+        File::Config,
+        |h| format!("[branch \"worktree\"] worktree = {h}\n").into_bytes(),
+    ),
     ("W13 escape", File::Config, |h| {
         format!("[core]\n\tworktree = {h}\\\\x\n").into_bytes()
     }),
