@@ -7,7 +7,7 @@ use std::fs;
 use super::layouts::{refused_with, report};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, commit, rev};
 use super::real_git::git;
-use super::wrappers::{assert_rows, check_served, served};
+use super::wrappers::{assert_rows, check_served};
 
 const FORMAT: &str = "--onto-from must be a full lowercase hex object id";
 const ANCESTOR: &str = "is not an ancestor of the pull request head";
@@ -20,7 +20,7 @@ fn refused_row(
 ) -> (String, Result<(), String>) {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let parent = parent(&fx);
-    let result = fx.run_onto(&served(&fx), &parent);
+    let result = fx.run_onto(&[], &parent);
     let name = format!("{row} ({parent})");
     report(&name, &result);
     let outcome = refused_with(&result, parts).and_then(|()| {
@@ -36,7 +36,7 @@ fn onto_from_is_never_read_as_an_option() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let written = fx.out.path().join("written");
     let parent = format!("--output={}", written.display());
-    let result = fx.run_onto(&served(&fx), &parent);
+    let result = fx.run_onto(&[], &parent);
     report("--output", &result);
     let files: Vec<String> = fs::read_dir(fx.out.path())
         .expect("out")
@@ -98,7 +98,7 @@ fn onto_from_must_be_an_ancestor_of_the_head() {
 fn a_full_lowercase_ancestor_is_served() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let base = fx.base.clone();
-    let result = fx.run_onto(&served(&fx), &base);
+    let result = fx.run_onto(&[], &base);
     report("lowercase twin", &result);
     assert_rows(vec![(
         "lowercase twin".to_owned(),

@@ -4,37 +4,17 @@
 //! config outside the work tree keeps working through the production spawner.
 #![cfg(unix)]
 
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::fs;
 
-use crate::error::Error;
-
-use super::operator_git::{COMMITTER, FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH};
+use super::operator_git::{COMMITTER, FAIL, Fixture, HTTPS, NO_ATTRIBUTES, SSH};
 use super::real_git::git;
-
-#[test]
-fn refuses_ssh_command_from_repository_config() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    fx.config("core.sshCommand", "./prog");
-    let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "core.sshcommand");
-}
-
-#[test]
-fn refuses_credential_helper_from_repository_config() {
-    let proxy = Proxy::start();
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    fx.config("http.proxy", &proxy.url());
-    fx.config("credential.helper", "!./prog");
-    let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "credential.helper");
-}
 
 #[test]
 fn gpg_program_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     fx.config("commit.gpgSign", "true");
     fx.config("gpg.program", "./prog");
-    let result = fx.run(&[], true);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -47,7 +27,7 @@ fn clean_filter_from_repository_config_never_runs() {
     assert!(git(&fx.path(), &["update-index", "--skip-worktree", "f"]));
     fx.config("filter.x.clean", "./prog");
     fx.assert_plant_runs(&["hash-object", "f"]);
-    let result = fx.run(&[], true);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -55,7 +35,7 @@ fn clean_filter_from_repository_config_never_runs() {
 fn merge_driver_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, "f merge=x\n", HTTPS);
     fx.config("merge.x.driver", "./prog %O %A %B");
-    let result = fx.run(&[], true);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -63,7 +43,7 @@ fn merge_driver_from_repository_config_never_runs() {
 fn textconv_from_repository_config_never_runs() {
     let fx = Fixture::new("cat \"$1\"\n", "f diff=x\n", HTTPS);
     fx.config("diff.x.textconv", "./prog");
-    let result = fx.run(&[], true);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -72,7 +52,7 @@ fn include_path_of_a_tracked_file_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("include.path", "../tracked.gitconfig");
     fx.assert_plant_runs(&["ls-remote", "origin"]);
-    let result = fx.run(&[], false);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -81,35 +61,8 @@ fn includeif_onbranch_of_a_tracked_file_from_repository_config_never_runs() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("includeIf.onbranch:feat/**.path", "../tracked.gitconfig");
     fx.assert_plant_runs(&["ls-remote", "origin"]);
-    let result = fx.run(&[], false);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
-}
-
-#[test]
-fn refuses_global_program_that_lives_in_the_work_tree() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let inside = fx.path().join("prog");
-    let global = fx.global(&format!("[core]\n\tsshCommand = {}\n", inside.display()));
-    let result = fx.run(&[global], false);
-    fx.assert_refused_unrun(&result, "core.sshcommand");
-}
-
-#[test]
-fn network_operations_do_not_resolve_a_relative_program_in_the_work_tree() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let global = fx.global("[core]\n\tsshCommand = ./prog\n");
-    let result = fx.run(&[global], false);
-    assert!(!fx.marker().exists(), "the tracked program ran: {result:?}");
-    assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
-    fx.assert_untouched();
-}
-
-#[test]
-fn network_operations_refuse_an_ssh_program_from_the_environment_inside_the_work_tree() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let inside = fx.path().join("prog").display().to_string();
-    let result = fx.run(&[("GIT_SSH_COMMAND", inside)], false);
-    fx.assert_refused_unrun(&result, "GIT_SSH_COMMAND");
 }
 
 #[test]
@@ -120,7 +73,7 @@ fn content_operations_ignore_config_injected_through_the_environment() {
         ("GIT_CONFIG_KEY_0", "merge.x.driver".to_owned()),
         ("GIT_CONFIG_VALUE_0", "./prog".to_owned()),
     ];
-    let result = fx.run(&injected, true);
+    let result = fx.run(&injected);
     fx.assert_never_ran(&result);
 }
 
@@ -142,7 +95,7 @@ fn program_keys_the_other_tests_do_not_reach_never_run() {
     for (key, value) in rows {
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
         fx.config(key, value);
-        let result = fx.run(&[], true);
+        let result = fx.run(&[]);
         let pushed_anyway = result.is_err() && fx.pushed() != fx.old;
         if fx.marker().exists() || pushed_anyway {
             failing.push(format!("{key}: {result:?}"));
@@ -156,58 +109,9 @@ fn program_keys_the_other_tests_do_not_reach_never_run() {
 }
 
 #[test]
-fn control_global_ssh_program_outside_the_work_tree_serves_fetch_and_push() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let wrapper = fx.out.path().join("sshwrap");
-    let bare = fx.bare();
-    let body = format!(
-        "#!/bin/sh\nfor last; do :; done\nprintf '%s\\n' \"$last\" >> '{marker}'\n\
-         case \"$last\" in\n git-upload-pack*) exec git upload-pack '{bare}';;\n \
-         git-receive-pack*) exec git receive-pack '{bare}';;\nesac\nexit 1\n",
-        marker = fx.marker().display(),
-        bare = bare.display()
-    );
-    fs::write(&wrapper, body).expect("wrapper");
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let global = fx.global(&format!(
-        "[core]\n\tsshCommand = {}\n[ssh]\n\tvariant = simple\n",
-        wrapper.display()
-    ));
-    let result = fx.run(&[global], false);
-    assert!(matches!(result, Ok(0)), "{result:?}");
-    let seen = fs::read_to_string(fx.marker()).expect("wrapper ran");
-    assert!(
-        seen.contains("git-upload-pack"),
-        "fetch skipped the operator program: {seen}"
-    );
-    assert!(
-        seen.contains("git-receive-pack"),
-        "push skipped the operator program: {seen}"
-    );
-    fx.assert_pushed_by(COMMITTER);
-}
-
-#[test]
-fn control_global_credential_helper_outside_the_work_tree_still_runs() {
-    let proxy = Proxy::start();
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let global = fx.global(&format!(
-        "[http]\n\tproxy = {}\n[credential]\n\thelper = {}\n",
-        proxy.url(),
-        fx.outside_prog().display()
-    ));
-    let result = fx.run(&[global], false);
-    assert!(
-        fx.marker().exists(),
-        "the operator credential helper never ran: {result:?}"
-    );
-    assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
-}
-
-#[test]
 fn control_plain_repository_restacks() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let result = fx.run(&[], true);
+    let result = fx.run(&[]);
     assert!(matches!(result, Ok(0)), "{result:?}");
     fx.assert_pushed_by(COMMITTER);
     assert!(!fx.marker().exists());

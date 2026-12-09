@@ -21,7 +21,7 @@ use std::{
 use crate::{error::Error, gh::FakeGh};
 
 use super::super::{Git, Output, Place, Query, RealGit};
-use super::operator_git::{Fixture, absolute_path};
+use super::operator_git::{Fixture, absolute_path, retargeted};
 use super::support::link;
 
 /// The URL restack derives from the pull request link `o/r#5`.
@@ -254,15 +254,8 @@ impl Git for HttpGit {
         self.real.query(query)
     }
 
-    fn run(&self, place: Place, args: &[&str]) -> Result<Output, String> {
-        let args: Vec<&str> = args
-            .iter()
-            .map(|arg| match &self.target {
-                Some(target) if place == Place::Network && *arg == DERIVED => target.as_str(),
-                _ => arg,
-            })
-            .collect();
-        self.real.run(place, &args)
+    fn run(&self, place: Place<'_>, args: &[&str]) -> Result<Output, String> {
+        retargeted(&self.real, place, args, self.target.as_deref())
     }
 }
 
@@ -291,6 +284,9 @@ impl Run<'_> {
     /// Restack `fx` as the operator: a minimal environment plus `ambient`, `gh` answering the
     /// pull request and `auth token`.
     pub(super) fn go(&self, fx: &Fixture) -> Result<u8, Error> {
+        if let Some(server) = self.server {
+            server.log.lock().expect("log").clear();
+        }
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", fx.old));
         let gh = FakeGh::new()

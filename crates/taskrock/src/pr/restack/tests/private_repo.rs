@@ -4,12 +4,14 @@
 //! planted setting, which must push, and then the planted run.
 #![cfg(unix)]
 
+use std::fs;
+
 use crate::{error::Error, scratch::Scratch};
 
 use super::super::{Git, Place, RealGit};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, rev};
 use super::real_git::{Repo, git};
-use super::wrappers::{assert_rows, check_served, logging_ssh, served, ssh_config};
+use super::wrappers::{assert_rows, check_served, network_probe};
 
 /// Run `plant` on a fresh fixture after a control run without it; both must push cleanly.
 fn served_rows(
@@ -19,14 +21,14 @@ fn served_rows(
     plant: impl Fn(&mut Fixture, &str),
 ) -> Vec<(String, Result<(), String>)> {
     let control = Fixture::new(prog, attributes, SSH);
-    let result = control.run(&served(&control), false);
+    let result = control.run(&[]);
     check_served(&control, &result).expect("control");
     rows.iter()
         .map(|row| {
             let mut fx = Fixture::new(prog, attributes, SSH);
-            let ambient = served(&fx);
+            let ambient: Vec<(&str, String)> = Vec::new();
             plant(&mut fx, row);
-            let result = fx.run(&ambient, false);
+            let result = fx.run(&ambient);
             ((*row).to_owned(), check_served(&fx, &result))
         })
         .collect()
@@ -71,16 +73,16 @@ fn ssh_signing_key_command_never_runs() {
 #[test]
 fn pr_attributes_select_no_operator_merge_driver() {
     let control = Fixture::new(FAIL, "f merge=x\n", SSH);
-    let result = control.run(&served(&control), false);
+    let result = control.run(&[]);
     assert!(
         matches!(result, Err(Error::Refused(_))),
         "control: {result:?}"
     );
     let fx = Fixture::new(FAIL, "f merge=x\n", SSH);
-    let ambient = served(&fx);
+    let ambient: Vec<(&str, String)> = Vec::new();
     let driver = format!("{} %O %A %B", fx.outside_prog().display());
     fx.config("merge.x.driver", &driver);
-    let result = fx.run(&ambient, false);
+    let result = fx.run(&ambient);
     assert!(
         !fx.marker().exists(),
         "the operator merge driver ran: {result:?}"
@@ -145,7 +147,7 @@ fn git_common_and_object_directories_from_the_tree_are_ignored() {
     let mut outcomes = Vec::new();
     for name in rows {
         let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-        let mut ambient = served(&fx);
+        let mut ambient: Vec<(&str, String)> = Vec::new();
         let config = format!("[core]\n\tsshCommand = {}\n", fx.outside_prog().display());
         fx.track(&[("cd/config", &config), ("cd/objects/.keep", "")]);
         let dir = fx.path().join(if name == "GIT_COMMON_DIR" {
@@ -154,7 +156,7 @@ fn git_common_and_object_directories_from_the_tree_are_ignored() {
             "cd/objects"
         });
         ambient.push((name, dir.display().to_string()));
-        let result = fx.run(&ambient, false);
+        let result = fx.run(&ambient);
         outcomes.push((name.to_owned(), check_served(&fx, &result)));
     }
     assert_rows(outcomes);
@@ -173,7 +175,7 @@ fn remote_upload_and_receive_pack_are_not_forwarded() {
 #[test]
 fn partial_clone_never_lazy_fetches() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let ambient = served(&fx);
+    let ambient: Vec<(&str, String)> = Vec::new();
     let source = Scratch::new("restack-lazy-source").expect("scratch");
     let src = source.path();
     assert!(git(src, &["init", "-q", "-b", "main"]));
@@ -203,17 +205,19 @@ fn partial_clone_never_lazy_fetches() {
 
 #[test]
 fn network_spawns_run_in_an_empty_directory() {
-    let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    fx.track(&[("sshcfg", "Host *\n")]);
-    let log = fx.out.path().join("ssh.log").display().to_string();
-    let prelude = format!("[ -e sshcfg ] && echo visible >> '{log}'");
-    let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", &prelude);
-    let ambient = [ssh_config(&fx, &format!("{} -F sshcfg", ssh.display()))];
-    let result = fx.run(&ambient, false);
-    assert!(
-        !fx.ssh_log().contains("visible"),
-        "the cwd held the work tree"
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+    let log = fx.out.path().join("cwd.log");
+    let prelude = format!(
+        "pwd >> '{0}'; [ -e prog ] && echo visible >> '{0}'",
+        log.display()
     );
+    let result = fx.run(&[network_probe(&fx, &prelude)]);
+    let seen = fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        seen.contains("restack-empty"),
+        "not the empty directory: {seen}"
+    );
+    assert!(!seen.contains("visible"), "the cwd held the work tree");
     check_served(&fx, &result).expect("served");
 }
 

@@ -1,9 +1,9 @@
-//! Fork pull requests, a foreign `origin` and merge commits are refused before any change, and
+//! Fork pull requests and merge commits are refused before any change, and
 //! a rebase that changed a patch pushes nothing.
 
 use crate::gh::FakeGh;
 
-use super::support::{PARENT, Script, gh, is_command, link, ok};
+use super::support::{PARENT, Script, gh, link, ok};
 
 /// The queries before the fetch, with `replies` overriding or adding patterns.
 fn bare(replies: Vec<(&str, super::Output)>) -> Script {
@@ -18,15 +18,6 @@ fn bare(replies: Vec<(&str, super::Output)>) -> Script {
     git
 }
 
-fn mutated(git: &Script) -> bool {
-    let calls = git.calls.borrow();
-    calls.iter().any(|call| {
-        ["fetch", "checkout", "rebase", "push"]
-            .iter()
-            .any(|verb| is_command(call, verb))
-    })
-}
-
 #[test]
 fn fork_pull_request_refuses_before_git() {
     let gh = FakeGh::new().ok(
@@ -36,63 +27,6 @@ fn fork_pull_request_refuses_before_git() {
     let git = bare(Vec::new());
     assert!(super::super::run(&gh, &link(), Some(PARENT), &git).is_err());
     assert!(git.calls.borrow().is_empty());
-}
-
-#[test]
-fn foreign_origin_refuses_before_fetch() {
-    let git = bare(vec![(
-        "operator: remote get-url origin",
-        ok("git@github.com:fork/r.git"),
-    )]);
-    let error = super::super::run(&gh(), &link(), Some(PARENT), &git).expect_err("foreign origin");
-    assert!(error.to_string().contains("origin and"), "{error}");
-    assert!(!mutated(&git));
-}
-
-#[test]
-fn same_repository_path_on_foreign_host_refuses_before_fetch() {
-    let git = bare(vec![(
-        "operator: remote get-url origin",
-        ok("https://evil.example/o/r"),
-    )]);
-    let error = super::super::run(&gh(), &link(), Some(PARENT), &git).expect_err("foreign host");
-    assert!(error.to_string().contains("origin and"), "{error}");
-    assert!(!mutated(&git));
-}
-
-#[test]
-fn foreign_push_url_refuses_before_fetch() {
-    let git = bare(vec![
-        (
-            "operator: remote get-url origin",
-            ok("git@github.com:o/r.git"),
-        ),
-        (
-            "operator: remote get-url --push --all origin",
-            ok("git@evil.example:o/r.git"),
-        ),
-    ]);
-    let error = super::super::run(&gh(), &link(), Some(PARENT), &git).expect_err("foreign push");
-    assert!(error.to_string().contains("origin and"), "{error}");
-    assert!(!mutated(&git));
-}
-
-#[test]
-fn foreign_second_push_url_refuses_before_fetch() {
-    let git = bare(vec![
-        (
-            "operator: remote get-url origin",
-            ok("git@github.com:o/r.git"),
-        ),
-        (
-            "operator: remote get-url --push --all origin",
-            ok("git@github.com:o/r.git\ngit@evil.example:o/r.git"),
-        ),
-    ]);
-    let error =
-        super::super::run(&gh(), &link(), Some(PARENT), &git).expect_err("foreign second push URL");
-    assert!(error.to_string().contains("every push URL"), "{error}");
-    assert!(!mutated(&git));
 }
 
 #[test]

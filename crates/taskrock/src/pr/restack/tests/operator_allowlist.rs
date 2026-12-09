@@ -4,22 +4,14 @@
 //! that a key the allowlist does not name has no effect even when it names a harmless program.
 #![cfg(unix)]
 
-use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{fs, io::Write};
 
 use crate::error::Error;
 
-use super::operator_git::{COMMITTER, FAIL, Fixture, HTTPS, NO_ATTRIBUTES, Proxy, SSH, path_with};
+use super::operator_git::{COMMITTER, FAIL, Fixture, HTTPS, NO_ATTRIBUTES, SSH, path_with};
 use super::real_git::{Repo, git};
 
 const MERGE: &str = "f merge=x\n";
-
-/// A file inside the work tree that `git status` does not report.
-fn in_tree(fx: &Fixture, name: &str, text: &str) -> PathBuf {
-    let file = fx.path().join(name);
-    fs::write(&file, text).expect("file in the tree");
-    exclude(fx, name);
-    file
-}
 
 fn exclude(fx: &Fixture, name: &str) {
     let exclude = fx.path().join(".git/info/exclude");
@@ -48,7 +40,7 @@ fn worktree_config(fx: &Fixture, text: &str) {
 fn a_merge_driver_in_config_worktree_never_runs() {
     let fx = Fixture::new(FAIL, MERGE, HTTPS);
     worktree_config(&fx, "[merge \"x\"]\n\tdriver = ./prog %O %A %B\n");
-    let result = fx.run(&[], true);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -58,7 +50,7 @@ fn an_include_in_config_worktree_never_runs() {
     let file = fx.path().join("tracked-abs.gitconfig");
     worktree_config(&fx, &format!("[include]\n\tpath = {}\n", file.display()));
     fx.assert_plant_runs(&["ls-remote", "origin"]);
-    let result = fx.run(&[], false);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
 }
 
@@ -122,19 +114,6 @@ fn dropped_git_proxy_never_runs() {
 // Allowlisted keys are checked before they are passed on.
 
 #[test]
-fn refuses_a_credential_helper_with_a_shell_escape_into_the_work_tree() {
-    let proxy = Proxy::start();
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let global = fx.global(&format!(
-        "[http]\n\tproxy = {}\n[credential]\n\thelper = !{}\n",
-        proxy.url(),
-        fx.path().join("prog").display()
-    ));
-    let result = fx.run(&[global], false);
-    fx.assert_refused_unrun(&result, "credential.helper");
-}
-
-#[test]
 fn remote_rewrites_never_send_the_push_into_the_work_tree() {
     let rows = [
         (
@@ -175,7 +154,7 @@ fn remote_rewrites_never_send_the_push_into_the_work_tree() {
             "[protocol \"ext\"]\n\tallow = always\n{}",
             text.replace("{tree}", &tree)
         ));
-        let result = fx.run(&[global], false);
+        let result = fx.run(&[global]);
         let landed = Repo(inner)
             .run(&["rev-parse", "refs/heads/feat/child"])
             .expect("ref");
@@ -188,72 +167,7 @@ fn remote_rewrites_never_send_the_push_into_the_work_tree() {
     }
 }
 
-#[test]
-fn refuses_a_ca_file_inside_the_work_tree_and_a_proxy_that_is_a_path() {
-    let rows = [
-        ("http.sslcainfo", "[http]\n\tsslCAInfo = {tree}/ca.pem\n"),
-        ("http.proxy", "[http]\n\tproxy = /bin/sh\n"),
-    ];
-    for (key, text) in rows {
-        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-        let global = fx.global(&text.replace("{tree}", &fx.path().display().to_string()));
-        let result = fx.run(&[global], false);
-        fx.assert_refused_unrun(&result, key);
-    }
-}
-
-#[test]
-fn refuses_a_forwarded_setting_that_a_tracked_include_supplies() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let file = in_tree(
-        &fx,
-        "redirect.gitconfig",
-        "[url \"https://evil.example/\"]\n\tinsteadOf = https://github.com/o/r\n",
-    );
-    let global = fx.global(&format!("[include]\n\tpath = {}\n", file.display()));
-    let result = fx.run(&[global], false);
-    fx.assert_refused_unrun(&result, "origin and every push URL");
-}
-
 // Shell forms in a program value are refused whatever they expand to.
-
-#[test]
-fn refuses_shell_forms_in_an_ssh_command_that_reach_the_work_tree() {
-    let rows = [
-        "${HOME:-x}/{name}/prog",
-        "${HOME%/}/{name}/prog",
-        "{parent}/{glob}/prog",
-        "`echo $HOME`/{name}/prog",
-        "$(echo ~)/{name}/prog",
-        "cd && exec {name}/prog",
-        "~/{name}/prog",
-        "$HOME/{name}/prog",
-    ];
-    assert_eq!(rows.len(), 8, "the table must keep every row");
-    let mut failing = Vec::new();
-    for template in rows {
-        let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-        let root = fx.path();
-        let parent = root.parent().expect("parent").display().to_string();
-        let name = root
-            .file_name()
-            .expect("name")
-            .to_string_lossy()
-            .into_owned();
-        let glob = format!("{}?{}", &name[..4], &name[5..]);
-        let value = template
-            .replace("{name}", &name)
-            .replace("{parent}", &parent)
-            .replace("{glob}", &glob);
-        let global = fx.global(&format!("[core]\n\tsshCommand = {value}\n"));
-        let result = fx.run(&[global, ("HOME", parent)], false);
-        let named = matches!(&result, Err(Error::Refused(text)) if text.to_lowercase().contains("core.sshcommand"));
-        if fx.marker().exists() || !named {
-            failing.push(format!("{value}: ran={} {result:?}", fx.marker().exists()));
-        }
-    }
-    assert!(failing.is_empty(), "not refused:\n{}", failing.join("\n"));
-}
 
 // The resolved `git` is checked, not only the directories that hold it.
 
@@ -263,7 +177,7 @@ fn refuses_a_git_that_a_path_symlink_points_into_the_work_tree() {
     let bin = fx.out.path().join("bin");
     fs::create_dir_all(&bin).expect("bin");
     std::os::unix::fs::symlink(fx.path().join("shimgit/git"), bin.join("git")).expect("symlink");
-    let result = fx.run(&[path_with(&bin.display().to_string())], true);
+    let result = fx.run(&[path_with(&bin.display().to_string())]);
     fx.assert_refused_unrun(&result, "git");
 }
 
@@ -272,78 +186,24 @@ fn refuses_a_path_symlink_that_dangles() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let link = fx.out.path().join("newbin");
     std::os::unix::fs::symlink(fx.path().join("newbin"), &link).expect("symlink");
-    let result = fx.run(&[path_with(&link.display().to_string())], true);
+    let result = fx.run(&[path_with(&link.display().to_string())]);
     fx.assert_refused_unrun(&result, "PATH");
 }
 
 // Controls: what the operator keeps.
 
 #[test]
-fn control_credential_helper_for_one_url_and_a_bare_helper_name_still_run() {
-    let proxy = Proxy::start();
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let global = fx.global(&format!(
-        "[http]\n\tproxy = {url}\n[credential \"{url}\"]\n\thelper = {helper}\n",
-        url = proxy.url(),
-        helper = fx.outside_prog().display()
-    ));
-    let result = fx.run(&[global], false);
-    assert!(
-        fx.marker().exists(),
-        "the per-URL helper never ran: {result:?}"
-    );
-
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
-    let bin = fx.out.path().join("helperbin");
-    fs::create_dir_all(&bin).expect("bin");
-    let helper = bin.join("git-credential-ophelper");
-    fs::copy(fx.outside_prog(), &helper).expect("helper");
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let global = fx.global(&format!(
-        "[http]\n\tproxy = {}\n[credential]\n\thelper = ophelper\n",
-        proxy.url()
-    ));
-    let result = fx.run(&[global, path_with(&bin.display().to_string())], false);
-    assert!(
-        fx.marker().exists(),
-        "the bare-name helper never ran: {result:?}"
-    );
-}
-
-#[test]
-fn control_ssh_variant_reaches_the_network_command() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let wrapper = fx.out.path().join("sshwrap");
-    let body = format!(
-        "#!/bin/sh\n[ \"$1\" = -G ] && exit 0\nprintf '%s\\n' \"$*\" >> '{m}'\nfor last; do :; done\n\
-         case \"$last\" in\n git-upload-pack*) exec git upload-pack '{b}';;\n \
-         git-receive-pack*) exec git receive-pack '{b}';;\nesac\nexit 1\n",
-        m = fx.marker().display(),
-        b = fx.bare().display()
-    );
-    fs::write(&wrapper, body).expect("wrapper");
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let global = fx.global(&format!(
-        "[core]\n\tsshCommand = {}\n[ssh]\n\tvariant = simple\n",
-        wrapper.display()
-    ));
-    let result = fx.run(&[global], false);
-    let seen = fs::read_to_string(fx.marker()).expect("wrapper ran");
-    assert!(matches!(result, Ok(0)), "{result:?}");
-    fx.assert_pushed_by(COMMITTER);
-    assert!(
-        !seen.contains("SendEnv"),
-        "variant auto reached the wrapper: {seen}"
-    );
-}
-
-#[test]
 fn control_global_identity_names_the_restacked_committer() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     assert!(git(&fx.path(), &["config", "--unset", "user.name"]));
     assert!(git(&fx.path(), &["config", "--unset", "user.email"]));
-    let global = fx.global("[user]\n\tname = Op Erator\n\temail = op@example.com\n");
-    let result = fx.run(&[global], true);
+    let home = fx.out.path().join(".gitconfig");
+    fs::write(
+        home,
+        "[user]\n\tname = Op Erator\n\temail = op@example.com\n",
+    )
+    .expect("home config");
+    let result = fx.run(&[]);
     assert!(matches!(result, Ok(0)), "{result:?}");
     fx.assert_pushed_by("op@example.com");
 }

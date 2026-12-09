@@ -1,6 +1,6 @@
 //! Round 5: the environment of every spawn is an allowlist. A variable that is not listed never
-//! reaches `gh`, Git or a program Git starts, and a listed value that names the work tree is
-//! refused. The lists here are written out by hand, not read from the production table.
+//! reaches `gh`, Git or a program Git starts, a listed path that lies in the work tree is
+//! refused, and a proxy variable holds a proxy URL. The lists here are written out by hand, not read from the production table.
 #![cfg(unix)]
 
 use std::{
@@ -14,9 +14,17 @@ use crate::scratch::Scratch;
 
 use super::super::Sealed;
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, path_with};
-use super::wrappers::{assert_rows, check_served, executable, logging_ssh, ssh_config};
+use super::wrappers::{assert_rows, check_served, executable, network_probe};
 
-const DROPPED: [&str; 31] = [
+const DROPPED: [&str; 39] = [
+    "http_proxy",
+    "HTTP_PROXY",
+    "SSH_AUTH_SOCK",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GIT_CONFIG_GLOBAL",
     "BASH_ENV",
     "ENV",
     "PYTHONPATH",
@@ -70,9 +78,8 @@ fn names(sealed: &Sealed) -> Vec<String> {
 /// Every allowlisted name with a value outside the tree, kind by kind.
 fn kept(out: &Path) -> Vec<(&'static str, String)> {
     let dir = out.display().to_string();
-    let prog = out.join("prog");
-    executable(&prog, "#!/bin/sh\n");
-    let prog = prog.display().to_string();
+    let ca = out.join("ca.pem");
+    fs::write(&ca, "x\n").expect("ca");
     let mut kept: Vec<(&str, String)> = [
         "USER",
         "LOGNAME",
@@ -89,35 +96,26 @@ fn kept(out: &Path) -> Vec<(&'static str, String)> {
         "GIT_COMMITTER_NAME",
         "GIT_COMMITTER_EMAIL",
         "EMAIL",
-        "http_proxy",
-        "https_proxy",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "ALL_PROXY",
-        "all_proxy",
         "NO_PROXY",
         "no_proxy",
     ]
     .iter()
     .map(|name| (*name, "x".to_owned()))
     .collect();
-    for name in [
-        "HOME",
-        "TMPDIR",
-        "SSH_AUTH_SOCK",
-        "GH_CONFIG_DIR",
-        "XDG_CONFIG_HOME",
-    ] {
+    for name in ["HOME", "TMPDIR", "GH_CONFIG_DIR", "XDG_CONFIG_HOME"] {
         kept.push((name, dir.clone()));
     }
-    kept.push((
-        "GIT_CONFIG_GLOBAL",
-        out.join("gitconfig").display().to_string(),
-    ));
-    for name in ["GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS"] {
-        kept.push((name, prog.clone()));
+    for name in ["GIT_SSL_CAINFO", "SSL_CERT_FILE"] {
+        kept.push((name, ca.display().to_string()));
     }
-    kept.push(("GIT_SSH_COMMAND", format!("{prog} -o BatchMode=yes")));
+    for (name, url) in [
+        ("https_proxy", "http://proxy.example:3128"),
+        ("HTTPS_PROXY", "https://proxy.example"),
+        ("ALL_PROXY", "socks5h://proxy.example:1080"),
+        ("all_proxy", "socks4a://proxy.example"),
+    ] {
+        kept.push((name, url.to_owned()));
+    }
     kept
 }
 
@@ -162,36 +160,22 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
     let canonical = raw.canonicalize().expect("canonical");
     let link = out.path().join("link");
     symlink(&raw, &link).expect("link");
-    let prog = raw.join("prog");
-    executable(&prog, "#!/bin/sh\n");
-    std::fs::write(raw.join("cfg"), "Host *\n").expect("cfg");
+    std::fs::write(raw.join("ca.pem"), "x\n").expect("ca");
     let text = |path: PathBuf| path.display().to_string();
     let rows: Vec<(&str, String)> = vec![
         ("HOME", text(raw.clone())),
         ("HOME", text(canonical.join("x"))),
         ("HOME", text(link.join("x"))),
         ("TMPDIR", text(raw.join("tmp"))),
-        ("SSH_AUTH_SOCK", text(raw.join("agent"))),
         ("GH_CONFIG_DIR", text(raw.join("gh"))),
-        ("GIT_SSH", text(prog.clone())),
-        ("GIT_ASKPASS", text(prog.clone())),
-        ("SSH_ASKPASS", text(link.join("prog"))),
-        ("GIT_SSH", text(link.join("prog"))),
-        ("GIT_ASKPASS", text(link.join("prog"))),
-        (
-            "GIT_SSH_COMMAND",
-            format!("ssh -F {}", link.join("cfg").display()),
-        ),
-        (
-            "GIT_SSH_COMMAND",
-            format!("ssh -F{}", link.join("cfg").display()),
-        ),
-        ("GIT_SSH_COMMAND", format!("/bin/sh {}", prog.display())),
-        (
-            "GIT_SSH_COMMAND",
-            format!("/bin/sh {}", link.join("prog").display()),
-        ),
-        ("GH_TOKEN", format!("tok{}", raw.display())),
+        ("GIT_SSL_CAINFO", text(raw.join("ca.pem"))),
+        ("GIT_SSL_CAINFO", text(link.join("ca.pem"))),
+        ("SSL_CERT_FILE", text(canonical.join("ca.pem"))),
+        ("SSL_CERT_FILE", text(link.join("ca.pem"))),
+        ("HTTPS_PROXY", "proxy.example:3128".to_owned()),
+        ("https_proxy", "ftp://proxy.example".to_owned()),
+        ("ALL_PROXY", text(raw.join("sock"))),
+        ("all_proxy", "http://".to_owned()),
     ];
     let accepted: Vec<String> = rows
         .iter()
@@ -214,13 +198,9 @@ fn sealed_env_accepts_a_path_that_does_not_exist() {
     let missing = out.path().join("missing");
     let text = |path: PathBuf| path.display().to_string();
     let rows: Vec<(&str, String)> = vec![
-        ("GIT_SSH", text(missing.join("ssh"))),
-        ("GIT_ASKPASS", text(missing.join("askpass"))),
-        ("GIT_SSH_COMMAND", text(missing.join("ssh"))),
-        (
-            "GIT_SSH_COMMAND",
-            format!("ssh -F {}", missing.join("cfg").display()),
-        ),
+        ("GIT_SSL_CAINFO", text(missing.join("ca.pem"))),
+        ("SSL_CERT_FILE", text(missing.join("ca.pem"))),
+        ("HOME", text(missing.clone())),
     ];
     let refused: Vec<String> = rows
         .iter()
@@ -242,12 +222,11 @@ fn bash_env_never_reaches_a_wrapper() {
         let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
         let pwn = format!("printf ran >> '{}'\n", fx.marker().display());
         fx.track(&[("pwn.sh", &pwn)]);
-        let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/bash", "");
-        let mut ambient = vec![ssh_config(&fx, &ssh.display().to_string())];
+        let mut ambient = vec![network_probe(&fx, ":")];
         if planted {
             ambient.push(("BASH_ENV", fx.path().join("pwn.sh").display().to_string()));
         }
-        let result = fx.run(&ambient, false);
+        let result = fx.run(&ambient);
         rows.push((
             format!("BASH_ENV planted={planted}"),
             check_served(&fx, &result),
@@ -267,7 +246,6 @@ fn git_multicall_symlink_keeps_its_name() {
     let mut rows = Vec::new();
     for link in [false, true] {
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-        let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", "");
         let bin = fx.out.path().join("gitbin");
         let multi = bin.join("multi");
         let body = format!(
@@ -280,11 +258,8 @@ fn git_multicall_symlink_keeps_its_name() {
         } else {
             std::fs::copy(&multi, bin.join("git")).expect("copy");
         }
-        let ambient = [
-            ssh_config(&fx, &ssh.display().to_string()),
-            path_with(&bin.display().to_string()),
-        ];
-        let result = fx.run(&ambient, false);
+        let ambient = [path_with(&bin.display().to_string())];
+        let result = fx.run(&ambient);
         rows.push((format!("symlink={link}"), check_served(&fx, &result)));
     }
     assert_rows(rows);

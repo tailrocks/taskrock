@@ -8,12 +8,12 @@ use crate::error::Error;
 
 use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH};
 use super::real_git::{Repo, git};
-use super::wrappers::{check_served, check_served_as, pushed_by, served};
+use super::wrappers::{check_served, check_served_as, net_log, network_log, pushed_by};
 
 #[test]
 fn moved_remote_head_refuses() {
     let control = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    check_served(&control, &control.run(&served(&control), false)).expect("control");
+    check_served(&control, &control.run(&[])).expect("control");
 
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let repo = Repo(fx.path());
@@ -23,16 +23,12 @@ fn moved_remote_head_refuses() {
     let bare = fx.bare().display().to_string();
     let target = format!("{moved}:refs/heads/feat/child");
     assert!(git(&fx.path(), &["push", "-q", "-f", &bare, &target]));
-    let result = fx.run(&served(&fx), false);
+    let result = fx.run(&[network_log(&fx)]);
     assert!(
         matches!(&result, Err(Error::Refused(text)) if text.contains("moved")),
         "{result:?}"
     );
-    assert!(
-        !fx.ssh_log().contains("git-receive-pack"),
-        "{}",
-        fx.ssh_log()
-    );
+    assert!(!net_log(&fx).contains(" push "), "{}", net_log(&fx));
     assert_eq!(fx.pushed(), moved, "the run pushed");
     fx.assert_untouched();
 }
@@ -40,15 +36,15 @@ fn moved_remote_head_refuses() {
 #[test]
 fn rerun_after_push_is_a_no_op() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let ambient = served(&fx);
-    check_served(&fx, &fx.run(&ambient, false)).expect("first run restacks and pushes");
+    let ambient = [network_log(&fx)];
+    check_served(&fx, &fx.run(&ambient)).expect("first run restacks and pushes");
     let new = fx.pushed();
-    fs::remove_file(fx.out.path().join("ssh.log")).expect("log");
+    fs::remove_file(fx.out.path().join("net.log")).expect("log");
     let result = fx.run_at(&ambient, &new);
     assert!(matches!(result, Ok(0)), "{result:?}");
-    let log = fx.ssh_log();
-    assert!(log.contains("git-upload-pack"), "never fetched: {log}");
-    assert!(!log.contains("git-receive-pack"), "pushed again: {log}");
+    let log = net_log(&fx);
+    assert!(log.contains(" fetch "), "never fetched: {log}");
+    assert!(!log.contains(" push "), "pushed again: {log}");
     assert_eq!(fx.pushed(), new);
     pushed_by(&fx, COMMITTER).expect("the first push stays");
 }
@@ -58,10 +54,11 @@ fn identity_from_environment_only() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     assert!(git(&fx.path(), &["config", "--unset", "user.name"]));
     assert!(git(&fx.path(), &["config", "--unset", "user.email"]));
-    let mut ambient = served(&fx);
-    ambient.push(("GIT_COMMITTER_NAME", "Env Committer".to_owned()));
-    ambient.push(("GIT_COMMITTER_EMAIL", "env@example.com".to_owned()));
-    check_served_as(&fx, &fx.run(&ambient, false), "env@example.com").expect("served");
+    let ambient = vec![
+        ("GIT_COMMITTER_NAME", "Env Committer".to_owned()),
+        ("GIT_COMMITTER_EMAIL", "env@example.com".to_owned()),
+    ];
+    check_served_as(&fx, &fx.run(&ambient), "env@example.com").expect("served");
     let log = Repo(fx.bare()).run(&["log", "-1", "--format=%cn <%ce>", "refs/heads/feat/child"]);
     assert_eq!(
         log.expect("log").text.trim(),

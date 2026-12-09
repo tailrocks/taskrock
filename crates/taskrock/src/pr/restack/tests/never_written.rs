@@ -13,9 +13,7 @@ use crate::{error::Error, scratch::Scratch};
 
 use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH, commit, rev};
 use super::real_git::{Repo, git};
-use super::wrappers::{
-    assert_rows, check_served, executable, logging_ssh, pushed_by, served, ssh_config,
-};
+use super::wrappers::{assert_rows, check_served, executable, network_probe, pushed_by};
 
 /// HEAD, the refs, the index flags, the status and the bytes of every watched file.
 fn snapshot(fx: &Fixture, watched: &[PathBuf]) -> Vec<String> {
@@ -168,10 +166,10 @@ fn operator_repository_is_never_written() {
     ];
     let outcomes = rows.iter().map(|(name, plant, pushes)| {
         let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-        let ambient = served(&fx);
+        let ambient: Vec<(&str, String)> = Vec::new();
         let watched = plant(&mut fx);
         let before = snapshot(&fx, &watched);
-        let result = fx.run(&ambient, false);
+        let result = fx.run(&ambient);
         let after = snapshot(&fx, &watched);
         let outcome = if before != after {
             Err(format!("written: {before:?} -> {after:?}"))
@@ -196,9 +194,8 @@ fn private_repository_is_removed() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let listing = fx.out.path().join("tmp.log");
     let prelude = format!("ls \"$TMPDIR\" >> '{}'", listing.display());
-    let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", &prelude);
-    let ambient = [ssh_config(&fx, &ssh.display().to_string()), tmpdir.clone()];
-    check_served(&fx, &fx.run(&ambient, false)).expect("served");
+    let ambient = [network_probe(&fx, &prelude), tmpdir.clone()];
+    check_served(&fx, &fx.run(&ambient)).expect("served");
     let seen = fs::read_to_string(&listing).unwrap_or_default();
     assert!(
         seen.contains("restack-private"),
@@ -226,12 +223,11 @@ fn private_and_empty_directories_are_owner_only() {
          [ -d \"$d\" ] && ls -ld \"$d\" >> '{}'; done",
         modes.display()
     );
-    let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", &prelude);
     let ambient = [
-        ssh_config(&fx, &ssh.display().to_string()),
+        network_probe(&fx, &prelude),
         ("TMPDIR", tmp.path().display().to_string()),
     ];
-    let result = fx.run(&ambient, false);
+    let result = fx.run(&ambient);
     eprintln!("ROW modes: {result:?}");
     check_served(&fx, &result).expect("served");
     let seen = fs::read_to_string(&modes).unwrap_or_default();

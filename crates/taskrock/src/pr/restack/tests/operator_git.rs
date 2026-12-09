@@ -1,6 +1,6 @@
 //! Fixtures for the operator-config tests: a repository whose pull request tracks a program,
-//! the operator's environment, and a local bare origin. The test double only rewrites the
-//! origin URL operand of a network command. Every environment and working-directory decision
+//! the operator's environment, and a local bare origin. The test double only sends a network
+//! command to the bare origin instead of the derived remote. Every environment and working-directory decision
 //! belongs to `RealGit`.
 #![cfg(unix)]
 
@@ -29,7 +29,6 @@ pub(super) struct Fixture {
     repo: Scratch,
     pub(super) out: Scratch,
     pub(super) base: String,
-    origin: String,
     pub(super) old: String,
 }
 
@@ -92,7 +91,6 @@ impl Fixture {
             repo,
             out,
             base: parent,
-            origin: origin.to_owned(),
             old,
         }
     }
@@ -122,97 +120,68 @@ impl Fixture {
         ("GIT_CONFIG_GLOBAL", file.display().to_string())
     }
 
-    /// An operator `ssh` that serves fetch and push from the local bare repository,
-    /// written to `<out>/<dir>/<name>`.
-    pub(super) fn ssh_wrapper(&self, dir: &str, name: &str) -> PathBuf {
-        let folder = self.out.path().join(dir);
-        fs::create_dir_all(&folder).expect("wrapper directory");
-        let wrapper = folder.join(name);
-        let (marker, bare) = (self.marker(), self.bare());
-        let body = format!(
-            "#!/bin/sh\nfor last; do :; done\nprintf '%s\\n' \"$last\" >> '{marker}'\n\
-             case \"$last\" in\n git-upload-pack*) exec git upload-pack '{bare}';;\n \
-             git-receive-pack*) exec git receive-pack '{bare}';;\nesac\nexit 1\n",
-            marker = marker.display(),
-            bare = bare.display()
-        );
-        fs::write(&wrapper, body).expect("wrapper");
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod");
-        wrapper
+    /// Run the restack as the operator with `ambient` added to a minimal environment, the
+    /// derived remote served by the local bare repository.
+    pub(super) fn run(&self, ambient: &[(&str, String)]) -> Result<u8, Error> {
+        self.launch(ambient, None)
     }
 
-    /// Run the restack as the operator with `ambient` added to a minimal environment.
-    pub(super) fn run(
-        &self,
-        ambient: &[(&str, String)],
-        serve_origin_locally: bool,
-    ) -> Result<u8, Error> {
-        let bare = serve_origin_locally.then(|| self.bare());
-        self.launch(ambient, bare, None)
-    }
-
-    /// Like `run`, served by the operator's own ssh settings, with `parent` as `--onto-from`.
+    /// Like `run`, with `parent` as `--onto-from`.
     pub(super) fn run_onto(&self, ambient: &[(&str, String)], parent: &str) -> Result<u8, Error> {
-        self.launch_onto(ambient, None, None, (parent, &self.old), None)
+        self.launch_onto(ambient, None, (parent, &self.old), None)
     }
 
-    /// Like `run`, served by the operator's own ssh settings, with the pull request reporting
-    /// `head` as its head.
+    /// Like `run`, with the pull request reporting `head` as its head.
     pub(super) fn run_at(&self, ambient: &[(&str, String)], head: &str) -> Result<u8, Error> {
-        self.launch_onto(ambient, None, None, (&self.base, head), None)
+        self.launch_onto(ambient, None, (&self.base, head), None)
     }
 
-    /// Like `run`, with the origin URL sent to `base` (the local bare repository when `None`) and
-    /// the operator's own ssh settings unused.
+    /// Like `run`, with the derived remote sent to `base` (the local bare repository when
+    /// `None`).
     pub(super) fn run_redirected(
         &self,
         ambient: &[(&str, String)],
         base: Option<&str>,
     ) -> Result<u8, Error> {
-        let base = base.map_or_else(|| self.bare().display().to_string(), str::to_owned);
-        self.launch(ambient, None, Some(base))
+        self.launch(ambient, base.map(str::to_owned))
     }
 
     /// Like `run`, with `env` as the operator's complete environment, duplicates and all.
     pub(super) fn run_raw(&self, env: Vec<(OsString, OsString)>) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
-        let gh = FakeGh::new().ok("pulls/5", &response);
+        let gh = FakeGh::new()
+            .ok("pulls/5", &response)
+            .ok("auth token", "gho_fixture\n");
         let operator = OperatorGit {
             real: RealGit::with_env(env, Some(self.path())),
-            origin: self.origin.clone(),
-            target: None,
+            target: self.bare().display().to_string(),
         };
         super::super::run(&gh, &link(), Some(&self.base), &operator)
     }
 
-    fn launch(
-        &self,
-        ambient: &[(&str, String)],
-        bare: Option<PathBuf>,
-        target: Option<String>,
-    ) -> Result<u8, Error> {
-        self.launch_onto(ambient, bare, target, (&self.base, &self.old), None)
+    fn launch(&self, ambient: &[(&str, String)], target: Option<String>) -> Result<u8, Error> {
+        self.launch_onto(ambient, target, (&self.base, &self.old), None)
     }
 
-    /// Like `run`, served by the operator's own settings, with `cwd` as the operator's
-    /// directory instead of the work tree.
+    /// Like `run`, with `cwd` as the operator's directory instead of the work tree.
     pub(super) fn run_from(&self, cwd: &Path, ambient: &[(&str, String)]) -> Result<u8, Error> {
         let pair = (self.base.as_str(), self.old.as_str());
-        self.launch_onto(ambient, None, None, pair, Some(cwd))
+        self.launch_onto(ambient, None, pair, Some(cwd))
     }
 
     fn launch_onto(
         &self,
         ambient: &[(&str, String)],
-        bare: Option<PathBuf>,
         target: Option<String>,
         (parent, head): (&str, &str),
         cwd: Option<&Path>,
     ) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{head}\""));
-        let gh = FakeGh::new().ok("pulls/5", &response);
+        let gh = FakeGh::new()
+            .ok("pulls/5", &response)
+            .ok("auth token", "gho_fixture\n");
         let mut env: Vec<(OsString, OsString)> = vec![
             ("PATH".into(), absolute_path()),
             ("HOME".into(), self.out.path().into()),
@@ -226,8 +195,7 @@ impl Fixture {
         let cwd = cwd.map_or_else(|| self.path(), Path::to_path_buf);
         let operator = OperatorGit {
             real: RealGit::with_env(env, Some(cwd)),
-            origin: self.origin.clone(),
-            target: target.or_else(|| bare.map(|bare| bare.display().to_string())),
+            target: target.unwrap_or_else(|| self.bare().display().to_string()),
         };
         super::super::run(&gh, &link(), Some(parent), &operator)
     }
@@ -260,13 +228,12 @@ impl Fixture {
     }
 }
 
-/// Delegates to the production spawner. It only rewrites the origin URL operand of a network
-/// command to `target` (the local bare repository, or another URL) when one is set. It sets no
-/// environment variable and no config.
+/// Delegates to the production spawner. It only sends a network command to `target` (the local
+/// bare repository, or another URL) instead of the derived remote. It sets no environment
+/// variable and no config.
 pub(super) struct OperatorGit {
     real: RealGit,
-    origin: String,
-    target: Option<String>,
+    target: String,
 }
 
 impl Git for OperatorGit {
@@ -274,16 +241,28 @@ impl Git for OperatorGit {
         self.real.query(query)
     }
 
-    fn run(&self, place: Place, args: &[&str]) -> Result<Output, String> {
-        let args: Vec<&str> = args
-            .iter()
-            .map(|arg| match &self.target {
-                Some(target) if place == Place::Network && *arg == self.origin => target.as_str(),
-                _ => arg,
-            })
-            .collect();
-        self.real.run(place, &args)
+    fn run(&self, place: Place<'_>, args: &[&str]) -> Result<Output, String> {
+        retargeted(&self.real, place, args, Some(&self.target))
     }
+}
+
+/// `real` running `args` in `place`, a network command sent to `target` instead: the URL
+/// operand and the remote the token header is scoped to, both.
+pub(super) fn retargeted(
+    real: &RealGit,
+    place: Place<'_>,
+    args: &[&str],
+    target: Option<&str>,
+) -> Result<Output, String> {
+    let (Place::Network(remote), Some(target)) = (place, target) else {
+        return real.run(place, args);
+    };
+    let moved = remote.with_url(target);
+    let args: Vec<&str> = args
+        .iter()
+        .map(|arg| if *arg == remote.url { target } else { arg })
+        .collect();
+    real.run(Place::Network(&moved), &args)
 }
 
 /// The developer's PATH without relative or empty entries, which the restack refuses.

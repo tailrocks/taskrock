@@ -30,7 +30,7 @@ impl Git for Repo {
         Self::run(self, query.args())
     }
 
-    fn run(&self, _place: Place, args: &[&str]) -> Result<Output, String> {
+    fn run(&self, _place: Place<'_>, args: &[&str]) -> Result<Output, String> {
         Self::run(self, args)
     }
 }

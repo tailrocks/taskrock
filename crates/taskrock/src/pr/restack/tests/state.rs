@@ -16,7 +16,7 @@ fn equal_pairs_push_with_lease() {
     let rebase =
         format!("private: rebase --no-update-refs --onto refs/remotes/origin/main {PARENT}");
     let push = "network: push --no-follow-tags --recurse-submodules=no \
-         --force-with-lease=refs/heads/feat/child:oldhead https://github.com/o/r newhead:refs/heads/feat/child";
+         --force-with-lease=refs/heads/feat/child:oldhead https://github.com/o/r.git newhead:refs/heads/feat/child";
     for want in [rebase.as_str(), push] {
         assert!(
             calls.iter().any(|call| call == want),
@@ -26,7 +26,9 @@ fn equal_pairs_push_with_lease() {
 }
 
 fn refused(fixture: &str) {
-    let gh = FakeGh::new().ok("pulls/5", fixture);
+    let gh = FakeGh::new()
+        .ok("pulls/5", fixture)
+        .ok("auth token", "gho_fixture\n");
     let git = Script::with(Vec::new());
     let error = super::super::run(&gh, &link(), Some(PARENT), &git).expect_err("refused");
     assert!(error.to_string().contains("must be open"), "{error}");

@@ -1,10 +1,9 @@
-//! Whether an operator value (a program, a command line or a file path) stays out of every
-//! guarded root: the work trees and Git directories of the repository, and the private
-//! repository once it exists.
+//! Whether an operator path (a `PATH` entry, a program or a file) stays out of every guarded
+//! root: the work trees and Git directories of the repository.
 //!
-//! Every path is compared after [`canonical`] follows each link in it, so one resolver judges
-//! `PATH` entries, programs, files and the paths a command names. A command is plain words that
-//! need no shell reading; anything else is refused rather than interpreted.
+//! A path is inside a root when, after [`canonical`] follows each link in it, one of its
+//! directories is the same file as the root: the same device and inode, however either is
+//! spelled (a macOS firmlink, another case, `..`, a link).
 
 use std::{
     ffi::{OsStr, OsString},
@@ -27,19 +26,10 @@ pub(super) struct Context<'a> {
     pub(super) env: &'a Env,
     /// Every guarded root, canonical.
     pub(super) roots: &'a [PathBuf],
-    /// The empty directory a command runs from: a relative path is read from it.
-    pub(super) cwd: &'a Path,
-    /// The directory of Git's own helpers, searched for `git-credential-<name>`.
-    pub(super) exec_path: &'a [PathBuf],
 }
 
 /// The most links followed in one path, as the kernel limits a lookup.
 const MAX_LINKS: usize = 40;
-
-/// The characters a word of a forwarded command may hold. Words are separated by spaces.
-fn plain(c: char) -> bool {
-    c.is_ascii_alphanumeric() || "_./:@=,+-".contains(c)
-}
 
 /// `path` as the system would reach it: every link followed, at every component and at the
 /// last one even when its target does not exist yet, relative targets read from the link's
@@ -110,13 +100,34 @@ fn canonical_prefix(path: &Path) -> PathBuf {
     }
 }
 
-/// Whether `path`, spelled any way, names a file at or below `root`.
-pub(super) fn is_inside(path: &Path, root: &Path) -> bool {
-    path.starts_with(root) || canonical(path).starts_with(canonical(root))
+/// Whether `path`, spelled any way, names a file at or below one of `roots`: some existing
+/// directory on its canonical parent chain is the same file as a root.
+pub(super) fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
+    let resolved = canonical(path);
+    let ids: Vec<FileId> = roots.iter().filter_map(|root| file_id(root)).collect();
+    resolved
+        .ancestors()
+        .filter_map(file_id)
+        .any(|id| ids.contains(&id))
+        || roots
+            .iter()
+            .any(|root| path.starts_with(root) || resolved.starts_with(canonical(root)))
 }
 
-pub(super) fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().any(|root| is_inside(path, root))
+/// A file's device and inode.
+type FileId = (u64, u64);
+
+#[cfg(unix)]
+fn file_id(path: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path)
+        .ok()
+        .map(|meta| (meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(_: &Path) -> Option<FileId> {
+    None
 }
 
 /// A program found on `PATH`: where it was found, and the canonical file it was checked at.
@@ -147,108 +158,20 @@ pub(super) fn find_in(name: &str, dirs: &[PathBuf], roots: &[PathBuf]) -> Result
     Ok(Program { found, resolved })
 }
 
-/// `~` and `~/…` expanded with the sealed `HOME`; a relative path read from the empty cwd.
-fn expand(word: &str, context: &Context<'_>) -> Result<PathBuf, String> {
-    let path = match word.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = lookup(context.env, "HOME").ok_or("~ needs HOME")?;
-            PathBuf::from(format!("{}{rest}", Path::new(home).display()))
-        }
-        Some(_) => return Err(format!("{word}: only ~ and ~/ are expanded")),
-        None => PathBuf::from(word),
-    };
-    Ok(if path.is_absolute() {
-        path
-    } else {
-        context.cwd.join(path)
-    })
-}
-
 /// A file Git opens or a directory it reads: absolute or `~/`, and outside every root.
 pub(super) fn check_file(value: &str, context: &Context<'_>) -> Result<(), String> {
     if !(Path::new(value).is_absolute() || value == "~" || value.starts_with("~/")) {
         return Err(format!("{value:?} is not an absolute path"));
     }
-    let path = expand(value, context)?;
+    let path = match value.strip_prefix('~') {
+        Some(rest) => {
+            let home = lookup(context.env, "HOME").ok_or("~ needs HOME")?;
+            PathBuf::from(format!("{}{rest}", Path::new(home).display()))
+        }
+        None => PathBuf::from(value),
+    };
     if inside_any(&path, context.roots) {
         return Err(format!("{value:?} is inside the work tree"));
-    }
-    Ok(())
-}
-
-/// One program path, never split: absolute or `~/` and outside every root, or a name that the
-/// sealed `PATH` resolves outside them. A program that does not exist cannot run, so it passes.
-pub(super) fn check_program(value: &str, context: &Context<'_>) -> Result<(), String> {
-    if value.contains('/') {
-        return check_file(value, context);
-    }
-    match program_word(value, "", context) {
-        Err(why) if why.ends_with("is not on PATH") => Ok(()),
-        other => other,
-    }
-}
-
-fn program_word(word: &str, prefix: &str, context: &Context<'_>) -> Result<(), String> {
-    if word.is_empty() {
-        return Err("the program is empty".to_owned());
-    }
-    if !word.contains('/') {
-        let path = lookup(context.env, "PATH").ok_or("PATH is unset")?;
-        let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
-        if !prefix.is_empty() {
-            dirs.extend_from_slice(context.exec_path);
-        }
-        return find_in(&format!("{prefix}{word}"), &dirs, context.roots).map(drop);
-    }
-    if !Path::new(word).is_absolute() {
-        return Err(format!("{word} is a relative path"));
-    }
-    if inside_any(&expand(word, context)?, context.roots) {
-        return Err(format!("{word} is inside the work tree"));
-    }
-    Ok(())
-}
-
-/// A command line Git runs through the shell (`core.sshCommand`, `GIT_SSH_COMMAND`, a credential
-/// helper). With `bang`, a leading `!` is allowed; `prefix` names a bare helper
-/// (`git-credential-<name>`).
-///
-/// The command must be words of [`plain`] characters separated by spaces, so the shell reads it
-/// exactly as split here: no quote, expansion, glob, comment or redirection. The program must
-/// resolve outside every root, every path a word names (the part after `=` and an attached
-/// option letter included) must lie outside them, and no root may be spelled in the text.
-pub(super) fn check_command(
-    value: &str,
-    bang: bool,
-    prefix: &str,
-    context: &Context<'_>,
-) -> Result<(), String> {
-    let (prefix, body) = match value.strip_prefix('!') {
-        Some(rest) if bang => ("", rest),
-        _ => (prefix, value),
-    };
-    if let Some(bad) = body.chars().find(|c| *c != ' ' && !plain(*c)) {
-        return Err(format!(
-            "{value:?} uses {bad:?}; a forwarded command is plain words of [A-Za-z0-9_./:@=,+-], \
-             so put what it needs in a script outside the work tree and name that script \
-             (for ssh, GIT_SSH=<script>)"
-        ));
-    }
-    let words: Vec<&str> = body.split(' ').filter(|word| !word.is_empty()).collect();
-    let (first, rest) = words.split_first().ok_or("the program is empty")?;
-    program_word(first, prefix, context)?;
-    for word in rest {
-        for part in word.split('=') {
-            let part = operand(part);
-            if part.contains('/') && inside_any(&expand(part, context)?, context.roots) {
-                return Err(format!("{part} in {word} is inside the work tree"));
-            }
-        }
-    }
-    for root in context.roots {
-        if body.contains(&*root.to_string_lossy()) {
-            return Err(format!("{value:?} names the work tree"));
-        }
     }
     Ok(())
 }
@@ -266,13 +189,49 @@ pub(super) fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// `-F/path` is the path `/path`: an attached option letter is not part of it.
-fn operand(part: &str) -> &str {
-    match part.strip_prefix('-') {
-        Some(rest) if !rest.starts_with('-') => rest
-            .get(1..)
-            .filter(|tail| tail.contains('/'))
-            .unwrap_or(part),
-        _ => part,
+/// Every entry canonical and outside every root, each once. An entry that is empty, relative or
+/// reached through a link that dangles is refused; a directory that is simply missing is
+/// dropped, so nothing created there later can be found.
+pub(super) fn seal_path(raw: &OsStr, roots: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for entry in std::env::split_paths(raw) {
+        if !entry.is_absolute() {
+            return Err(format!(
+                "PATH entry {} is empty or relative; restack refuses it",
+                entry.display()
+            ));
+        }
+        let refused = || {
+            format!(
+                "PATH entry {} is a dangling link or inside the work tree; restack refuses it",
+                entry.display()
+            )
+        };
+        if inside_any(&entry, roots) {
+            return Err(refused());
+        }
+        let Some(resolved) = resolve_entry(&entry).map_err(|()| refused())? else {
+            continue;
+        };
+        if inside_any(&resolved, roots) {
+            return Err(refused());
+        }
+        if !kept.contains(&resolved) {
+            kept.push(resolved);
+        }
     }
+    Ok(kept)
+}
+
+/// The canonical `entry`, `None` when it is missing, and an error when a component is a link
+/// that does not resolve.
+fn resolve_entry(entry: &Path) -> Result<Option<PathBuf>, ()> {
+    for ancestor in entry.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(resolved) => return Ok((ancestor == entry).then_some(resolved)),
+            Err(_) if std::fs::symlink_metadata(ancestor).is_ok() => return Err(()),
+            Err(_) => {}
+        }
+    }
+    Ok(None)
 }

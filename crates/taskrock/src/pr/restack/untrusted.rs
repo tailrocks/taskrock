@@ -4,8 +4,10 @@
 //! Before any program runs they are read from the filesystem: every ancestor of the operator's
 //! directory that holds a `.git` entry (valid or not) is a work tree, and a `.git` file leads
 //! to its Git directory, the common directory, the main work tree and every linked work tree.
-//! Once the sealed `git` exists, what Git itself reports is added (see `RealGit`). The set is a
-//! union: an answer can widen it, never narrow it.
+//! A `core.worktree` in a Git directory's own `config` or `config.worktree` is a work tree
+//! too, so a directory that only it names is a root before any `git` runs. Once the sealed
+//! `git` exists, what Git itself reports is added (see [`Roots::reported`]). The set is a union:
+//! an answer can widen it, never narrow it.
 
 use std::{
     fs,
@@ -14,15 +16,11 @@ use std::{
 
 use super::program_path::canonical;
 
-/// Work trees (a value inside one is refused) and Git directories (inside a work tree, a config
-/// file there is still the repository's own, and never a checked-out file).
+/// Work trees and Git directories: a path inside either is refused.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Roots {
     trees: Vec<PathBuf>,
     git_dirs: Vec<PathBuf>,
-    /// The top of the work tree Git found, once it was asked: Git reads a relative config
-    /// origin from there.
-    top: Option<PathBuf>,
 }
 
 impl Roots {
@@ -85,34 +83,46 @@ impl Roots {
         }
     }
 
-    /// The top level Git reports for the operator's directory, a work tree too.
-    pub(super) fn set_top(&mut self, top: &Path) {
-        self.add_tree(top);
-        self.top = Some(top.to_path_buf());
-    }
-
-    pub(super) fn top(&self) -> Option<&Path> {
-        self.top.as_deref()
-    }
-
     pub(super) fn add_tree(&mut self, tree: &Path) {
         push(&mut self.trees, tree);
     }
 
+    /// A Git directory, and the `core.worktree` its own config files name.
     pub(super) fn add_git_dir(&mut self, git_dir: &Path) {
         push(&mut self.git_dirs, git_dir);
+        for file in ["config", "config.worktree"] {
+            if let Some(tree) = core_worktree(&git_dir.join(file)) {
+                self.add_tree(&git_dir.join(tree));
+            }
+        }
+    }
+
+    /// Widen with what `ask` (the sealed `git`, from the operator's directory) reports: the top
+    /// level, the Git and common directories, and each work tree. A question it cannot answer
+    /// adds nothing.
+    pub(super) fn reported(&mut self, ask: impl Fn(&[&str]) -> Option<String>) {
+        let line = |args: &[&str]| ask(args).map(|text| text.trim_end_matches('\n').to_owned());
+        if let Some(top) = line(&["rev-parse", "--show-toplevel"]) {
+            self.add_tree(Path::new(&top));
+        }
+        if let Some(dir) = line(&["rev-parse", "--absolute-git-dir"]) {
+            self.add_git_dir(Path::new(&dir));
+        }
+        if let Some(dir) = line(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+            self.add_common(Path::new(&dir));
+        }
+        if let Some(list) = ask(&["worktree", "list", "--porcelain", "-z"]) {
+            for tree in list
+                .split('\0')
+                .filter_map(|line| line.strip_prefix("worktree "))
+            {
+                self.add_tree(Path::new(tree));
+            }
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.trees.is_empty()
-    }
-
-    pub(super) fn trees(&self) -> &[PathBuf] {
-        &self.trees
-    }
-
-    pub(super) fn git_dirs(&self) -> &[PathBuf] {
-        &self.git_dirs
     }
 
     /// Every root, work trees first; each canonical and as first spelled.
@@ -121,8 +131,7 @@ impl Roots {
     }
 }
 
-/// Keep `path` canonical, and as spelled when that differs (a value is also refused when it
-/// spells a root), each once.
+/// Keep `path` canonical, and as spelled when that differs, each once.
 fn push(list: &mut Vec<PathBuf>, path: &Path) {
     for path in [canonical(path), path.to_path_buf()] {
         if path.is_absolute() && !list.contains(&path) {
@@ -143,4 +152,33 @@ fn read_path(file: &Path, base: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(file).ok()?;
     let line = text.lines().next()?.trim();
     (!line.is_empty()).then(|| base.join(line))
+}
+
+/// The last `worktree` of the `[core]` section of a config file, read plainly: no include is
+/// followed, and a quoted value loses its quotes.
+fn core_worktree(file: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(file).ok()?;
+    let mut core = false;
+    let mut found = None;
+    for line in text.lines().map(str::trim) {
+        if let Some(header) = line.strip_prefix('[') {
+            core = header
+                .trim_end_matches(']')
+                .trim()
+                .eq_ignore_ascii_case("core");
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if core && key.trim().eq_ignore_ascii_case("worktree") {
+            let value = value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .unwrap_or(value);
+            found = (!value.is_empty()).then(|| PathBuf::from(value));
+        }
+    }
+    found
 }

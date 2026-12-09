@@ -1,6 +1,5 @@
 //! Round-3 findings: the sealed environment (PATH read once, canonical, deduplicated), every
-//! word of a program value, operator settings in `.git/config`, `GIT_SSH` as one path, and
-//! the config of initialized submodules. Each test fails when the rule it names is removed.
+//! operator settings in `.git/config`, and the config of initialized submodules. Each test fails when the rule it names is removed.
 use std::{
     ffi::OsString,
     fs,
@@ -9,31 +8,11 @@ use std::{
     time::SystemTime,
 };
 
-use crate::error::Error;
-
 use super::operator_git::{
-    COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, path_with, rev,
+    FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, path_with, rev,
 };
 use super::real_git::git;
-
-fn names(result: &Result<u8, Error>, key: &str) -> bool {
-    matches!(result, Err(Error::Refused(text)) if text.to_lowercase().contains(&key.to_lowercase()))
-}
-
-/// The restack pushed the restacked head through the operator's ssh wrapper.
-fn assert_pushed(fx: &Fixture, result: &Result<u8, Error>) {
-    assert!(matches!(result, Ok(0)), "{result:?}");
-    let seen = fs::read_to_string(fx.marker()).expect("the wrapper ran");
-    assert!(seen.contains("git-receive-pack"), "{seen}");
-    fx.assert_pushed_by(COMMITTER);
-}
-
-/// Operator settings that let the `ssh` on `PATH` (a wrapper outside the tree) serve the origin.
-fn served(fx: &Fixture) -> Vec<(&'static str, String)> {
-    let dir = fx.ssh_wrapper("shim", "ssh");
-    let dir = dir.parent().expect("shim directory").display().to_string();
-    vec![fx.global("[ssh]\n\tvariant = simple\n"), path_with(&dir)]
-}
+use super::wrappers::check_served;
 
 fn plant_on_main(fx: &Fixture, file: &str, planted_marker: &Path) {
     let p = fx.path();
@@ -58,14 +37,11 @@ fn plant_on_main(fx: &Fixture, file: &str, planted_marker: &Path) {
 fn refuses_a_path_entry_behind_a_dangling_intermediate_symlink() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let planted = fx.out.path().join("planted-marker");
-    plant_on_main(&fx, "newtools/bin/ssh", &planted);
+    plant_on_main(&fx, "newtools/bin/git", &planted);
     let link = fx.out.path().join("link");
     symlink(fx.path().join("newtools"), &link).expect("symlink");
     let entry = format!("{}/bin", link.display());
-    let result = fx.run(
-        &[fx.global("[ssh]\n\tvariant = simple\n"), path_with(&entry)],
-        false,
-    );
+    let result = fx.run(&[path_with(&entry)]);
     assert!(
         !planted.exists(),
         "a tracked program ran through PATH: {result:?}"
@@ -78,17 +54,12 @@ fn refuses_a_path_entry_behind_a_dangling_intermediate_symlink() {
 #[test]
 fn a_duplicated_path_variable_cannot_hide_a_work_tree_entry() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let wrapper = fx.ssh_wrapper("shim", "ssh");
     let real = absolute_path().to_string_lossy().into_owned();
-    let clean = format!("{}:{real}", wrapper.parent().expect("dir").display());
+    let clean = real.clone();
     let dirty = format!("{}/shimssh:{real}", fx.path().display());
     let env: Vec<(OsString, OsString)> = vec![
         ("PATH".into(), clean.into()),
         ("HOME".into(), fx.out.path().into()),
-        (
-            "GIT_CONFIG_GLOBAL".into(),
-            fx.global("[ssh]\n\tvariant = simple\n").1.into(),
-        ),
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ("PATH".into(), dirty.into()),
     ];
@@ -101,103 +72,6 @@ fn a_duplicated_path_variable_cannot_hide_a_work_tree_entry() {
     fx.assert_refused_unrun(&result, "PATH");
 }
 
-// Interrogate 4 and security review 1: every word of a program value.
-
-const WORDS: [&str; 7] = [
-    "/bin/sh {t}/prog",
-    "/usr/bin/env {t}/prog",
-    "/usr/bin/env X=1 {t}/prog",
-    "/bin/sh -o ProxyCommand={t}/prog",
-    "/bin/sh -oProxyCommand={t}/prog",
-    "/bin/sh -F {t}/tracked.gitconfig",
-    "/bin/sh -F{t}/tracked.gitconfig",
-];
-
-fn refused_rows(
-    setting: impl Fn(&Fixture, &str) -> (Vec<(&'static str, String)>, String),
-    key: &str,
-) {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let mut failing = Vec::new();
-    for template in WORDS {
-        let value = template.replace("{t}", &fx.path().display().to_string());
-        let (ambient, shown) = setting(&fx, &value);
-        let result = fx.run(&ambient, false);
-        if fx.marker().exists() || !names(&result, key) {
-            failing.push(format!("{shown}: ran={} {result:?}", fx.marker().exists()));
-            break;
-        }
-    }
-    assert!(failing.is_empty(), "not refused:\n{}", failing.join("\n"));
-}
-
-#[test]
-fn refuses_a_tracked_program_in_any_word_of_core_ssh_command() {
-    refused_rows(
-        |fx, value| {
-            (
-                vec![fx.global(&format!("[core]\n\tsshCommand = {value}\n"))],
-                value.to_owned(),
-            )
-        },
-        "core.sshcommand",
-    );
-}
-
-#[test]
-fn refuses_a_tracked_program_in_any_word_of_git_ssh_command() {
-    refused_rows(
-        |_, value| {
-            (
-                vec![("GIT_SSH_COMMAND", value.to_owned())],
-                value.to_owned(),
-            )
-        },
-        "GIT_SSH_COMMAND",
-    );
-}
-
-#[test]
-fn refuses_a_tracked_program_in_any_word_of_a_credential_helper() {
-    refused_rows(
-        |fx, value| {
-            let text = format!("[credential]\n\thelper = {value}\n");
-            (vec![fx.global(&text)], value.to_owned())
-        },
-        "credential",
-    );
-}
-
-#[test]
-fn accepts_plain_arguments_outside_the_work_tree() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let wrapper = fx.ssh_wrapper("shim", "sshwrap");
-    let text = format!(
-        "[core]\n\tsshCommand = {} -o BatchMode=yes -F /dev/null -i/dev/null\n[ssh]\n\tvariant = simple\n",
-        wrapper.display()
-    );
-    let result = fx.run(&[fx.global(&text)], false);
-    assert_pushed(&fx, &result);
-}
-
-// Interrogate 5: the form `gh auth setup-git` writes.
-
-#[test]
-fn accepts_a_bang_credential_helper_with_an_absolute_program_outside_the_tree() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let helper = fx.out.path().join("gh");
-    fs::write(&helper, "#!/bin/sh\nexit 0\n").expect("helper");
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).expect("chmod");
-    let text = format!(
-        "[credential \"https://github.com\"]\n\thelper =\n\thelper = !{} auth git-credential\n[ssh]\n\tvariant = simple\n",
-        helper.display()
-    );
-    let dir = fx.ssh_wrapper("shim", "ssh");
-    let dir = dir.parent().expect("dir").display().to_string();
-    let result = fx.run(&[fx.global(&text), path_with(&dir)], false);
-    assert_pushed(&fx, &result);
-}
-
 // Interrogate 6: `.git/config` is operator-owned and validated, not refused by key family.
 
 #[test]
@@ -205,53 +79,8 @@ fn a_data_key_in_the_repository_config_is_accepted() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.config("diff.algorithm", "patience");
     fx.config("credential.username", "someone");
-    let result = fx.run(&served(&fx), false);
-    assert_pushed(&fx, &result);
-}
-
-#[test]
-fn an_ssh_command_outside_the_tree_in_the_repository_config_is_accepted() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let wrapper = fx.ssh_wrapper("shim", "sshwrap");
-    fx.config("core.sshCommand", &wrapper.display().to_string());
-    fx.config("ssh.variant", "simple");
-    let result = fx.run(&[], false);
-    assert_pushed(&fx, &result);
-}
-
-#[test]
-fn a_program_in_the_repository_config_is_checked_word_by_word() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    fx.config(
-        "core.sshCommand",
-        &format!("/bin/sh {}/prog", fx.path().display()),
-    );
-    let result = fx.run(&[], false);
-    fx.assert_refused_unrun(&result, "core.sshcommand");
-}
-
-// Interrogate 7: `GIT_SSH` is one path, never split on whitespace.
-
-#[test]
-fn git_ssh_may_name_a_path_with_a_space() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let wrapper = fx.ssh_wrapper("My Tools", "ssh-wrap");
-    let result = fx.run(
-        &[
-            fx.global("[ssh]\n\tvariant = simple\n"),
-            ("GIT_SSH", wrapper.display().to_string()),
-        ],
-        false,
-    );
-    assert_pushed(&fx, &result);
-}
-
-#[test]
-fn git_ssh_inside_the_work_tree_is_still_refused() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    let inside = fx.path().join("prog").display().to_string();
-    let result = fx.run(&[("GIT_SSH", inside)], false);
-    fx.assert_refused_unrun(&result, "GIT_SSH");
+    let result = fx.run(&[]);
+    check_served(&fx, &result).expect("served");
 }
 
 // Interrogate 8 and security review 2: `git status` reads the config of every submodule.
@@ -301,17 +130,6 @@ fn a_filter_in_an_initialized_submodule_config_never_runs() {
         .and_then(|file| file.set_modified(later))
         .expect("mtime");
     fx.assert_plant_runs(&["status", "--porcelain", "--ignore-submodules=none"]);
-    let result = fx.run(&[], false);
+    let result = fx.run(&[]);
     fx.assert_never_ran(&result);
-}
-
-#[test]
-fn refuses_a_tracked_program_in_a_url_scoped_credential_helper() {
-    refused_rows(
-        |fx, value| {
-            let text = format!("[credential \"https://x.example\"]\n\thelper = {value}\n");
-            (vec![fx.global(&text)], value.to_owned())
-        },
-        "credential",
-    );
 }

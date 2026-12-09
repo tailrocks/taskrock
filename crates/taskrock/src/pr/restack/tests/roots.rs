@@ -10,7 +10,7 @@ use crate::scratch::Scratch;
 use super::layouts::{clone_settings, path_of, refused_unrun, report};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path};
 use super::real_git::git;
-use super::wrappers::{assert_rows, check_served, executable, logging_ssh, served};
+use super::wrappers::{assert_rows, check_served, executable};
 
 const INSIDE: &str = "inside the work tree";
 
@@ -40,7 +40,7 @@ fn a_linked_worktree_include_of_the_main_tree_never_runs() {
     let result = fx.run_from(&linked, &ambient);
     report("linked include", &result);
     let token = fs::read_to_string(fx.path().join("prog.token")).ok();
-    let outcome = refused_unrun(&fx, &result, &["core.sshcommand", INSIDE])
+    let outcome = check_served(&fx, &result)
         .and_then(|()| token.map_or(Ok(()), |seen| Err(format!("token seen: {seen}"))));
     assert_rows(vec![("linked include".to_owned(), outcome)]);
 }
@@ -56,28 +56,26 @@ fn from_linked(row: &str, value: impl Fn(&Fixture) -> (&'static str, String), pa
 }
 
 #[test]
-fn git_ssh_in_the_main_worktree_is_refused_from_a_linked_one() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    fx.assert_fires("/usr/bin:/bin", &fx.tracked_prog(), &[]);
-    let value = |fx: &Fixture| ("GIT_SSH", fx.tracked_prog());
-    from_linked("GIT_SSH in the main tree", value, &["GIT_SSH", INSIDE]);
+fn a_ca_file_in_the_main_worktree_is_refused_from_a_linked_one() {
+    let value = |fx: &Fixture| ("GIT_SSL_CAINFO", fx.tracked_prog());
+    from_linked(
+        "GIT_SSL_CAINFO in the main tree",
+        value,
+        &["GIT_SSL_CAINFO", INSIDE],
+    );
 }
 
 #[test]
-fn askpass_in_the_common_dir_is_refused_from_a_linked_one() {
+fn a_ca_file_in_the_common_dir_is_refused_from_a_linked_one() {
     let value = |fx: &Fixture| {
-        let prog = fx.path().join(".git/hooks/askprog");
-        executable(
-            &prog,
-            &format!("#!/bin/sh\nprintf ran >> '{}'\n", fx.marker().display()),
-        );
-        fx.assert_fires("/usr/bin:/bin", &prog.display().to_string(), &[]);
-        ("GIT_ASKPASS", prog.display().to_string())
+        let ca = fx.path().join(".git/ca.pem");
+        fs::write(&ca, "x\n").expect("ca");
+        ("SSL_CERT_FILE", ca.display().to_string())
     };
     from_linked(
-        "GIT_ASKPASS in the common dir",
+        "SSL_CERT_FILE in the common dir",
         value,
-        &["GIT_ASKPASS", INSIDE],
+        &["SSL_CERT_FILE", INSIDE],
     );
 }
 
@@ -103,22 +101,21 @@ fn path_git_in_the_main_worktree_is_refused_from_a_linked_one() {
 #[test]
 fn linked_worktree_twins_are_served() {
     let rows: [(&str, Ambient); 3] = [
-        ("GIT_SSH outside", |fx| {
-            let ssh = logging_ssh(fx, "bin", "ssh", "#!/bin/sh", "");
-            vec![("GIT_SSH", ssh.display().to_string())]
+        ("GIT_SSL_CAINFO outside", |fx| {
+            let ca = fx.out.path().join("ca.pem");
+            fs::write(&ca, "x\n").expect("ca");
+            vec![("GIT_SSL_CAINFO", ca.display().to_string())]
         }),
         ("TMPDIR outside", |fx| {
             let tmp = fx.out.path().join("tmp");
             fs::create_dir_all(&tmp).expect("tmp");
-            let mut ambient = served(fx);
-            ambient.push(("TMPDIR", tmp.display().to_string()));
+            let ambient = vec![("TMPDIR", tmp.display().to_string())];
             ambient
         }),
         ("PATH outside", |fx| {
             let bin = fx.out.path().join("empty-bin");
             fs::create_dir_all(&bin).expect("bin");
-            let mut ambient = served(fx);
-            ambient.push(("PATH", path_of(&[&bin])));
+            let ambient = vec![("PATH", path_of(&[&bin]))];
             ambient
         }),
     ];
@@ -158,7 +155,7 @@ fn an_empty_dot_git_below_the_work_tree_does_not_move_the_guard() {
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     let sub = fx.path().join("sub");
     fs::create_dir_all(&sub).expect("sub");
-    let result = fx.run_from(&sub, &served(&fx));
+    let result = fx.run_from(&sub, &[]);
     report("plain subdirectory", &result);
     outcomes.push(("plain subdirectory".to_owned(), check_served(&fx, &result)));
     assert_rows(outcomes);
@@ -244,8 +241,7 @@ fn an_enclosing_checkout_is_guarded() {
         let (sub, bin) = enclosed(&fx, &holder, kind);
         let path = path_of(&[&bin]);
         fx.assert_fires(&path, "git", &["--version"]);
-        let mut ambient = served(&fx);
-        ambient.push(("PATH", path));
+        let ambient = vec![("PATH", path)];
         let result = fx.run_from(&sub, &ambient);
         report(&row, &result);
         outcomes.push((row, refused_unrun(&fx, &result, &["PATH entry", INSIDE])));
@@ -261,7 +257,7 @@ fn nesting_alone_is_not_refused() {
         let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
         let holder = Scratch::new("enclosing").expect("holder");
         let (sub, _) = enclosed(&fx, &holder, kind);
-        let result = fx.run_from(&sub, &served(&fx));
+        let result = fx.run_from(&sub, &[]);
         report(&row, &result);
         outcomes.push((row, check_served(&fx, &result)));
     }
@@ -302,9 +298,8 @@ fn git_dir_and_work_tree_from_the_environment_choose_nothing() {
             "{name} control ran nothing: {control:?}"
         );
         fs::remove_file(planted.marker()).expect("clear");
-        let mut ambient = served(&fx);
-        ambient.push((name, value));
-        let result = fx.run(&ambient, false);
+        let ambient = vec![(name, value)];
+        let result = fx.run(&ambient);
         report(name, &result);
         let ran = planted.marker().exists();
         let outcome = check_served(&fx, &result).and_then(|()| {

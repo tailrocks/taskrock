@@ -7,7 +7,6 @@
 //! `$0`, still sees its name), that points at the canonical file that was checked.
 
 use std::{
-    ffi::OsString,
     io::ErrorKind,
     path::{Path, PathBuf},
     process::Command,
@@ -15,7 +14,7 @@ use std::{
 
 use crate::scratch::Scratch;
 
-use super::program_path::{Program, find_in, lookup};
+use super::program_path::Program;
 
 /// The private directory of the links.
 #[derive(Debug)]
@@ -72,26 +71,4 @@ fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn make_link(_: &Path, _: &Path) -> std::io::Result<()> {
     Ok(())
-}
-
-/// Git starts `ssh` by name from `PATH` for every SSH remote. Unless the operator chose a
-/// program (`GIT_SSH`, `GIT_SSH_COMMAND`), set `GIT_SSH` to the launcher's link to the `ssh`
-/// found now, so a `PATH` link swapped later is never followed.
-pub(super) fn pin_ssh(
-    env: &mut Vec<(OsString, OsString)>,
-    path: &[PathBuf],
-    roots: &[PathBuf],
-    launcher: &Launcher,
-) -> Result<(), String> {
-    if lookup(env, "GIT_SSH").is_some() || lookup(env, "GIT_SSH_COMMAND").is_some() {
-        return Ok(());
-    }
-    match find_in("ssh", path, roots) {
-        Ok(ssh) => {
-            env.push(("GIT_SSH".into(), launcher.path(&ssh)?.into_os_string()));
-            Ok(())
-        }
-        Err(why) if why.ends_with("is not on PATH") => Ok(()),
-        Err(why) => Err(format!("PATH is refused: {why}")),
-    }
 }

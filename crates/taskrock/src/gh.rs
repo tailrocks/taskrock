@@ -6,7 +6,6 @@ pub use fake::FakeGh;
 
 use std::io::Write as _;
 use std::process::Stdio;
-use std::sync::{Arc, OnceLock};
 
 use crate::error::Error;
 use crate::pr::restack::Sealed;
@@ -32,28 +31,25 @@ pub struct RealGh {
     pub retries: u32,
     /// How long to wait before a repeat.
     pub wait: std::time::Duration,
-    /// The sealed environment `gh` runs with, built from this process before the first call.
-    sealed: Option<Arc<OnceLock<Result<Sealed, String>>>>,
+    /// Whether `gh` runs through [`Sealed::process`].
+    sealed: bool,
 }
 
 impl RealGh {
-    /// Run `gh` through the sealed environment of the work tree this process is in: a `PATH`
-    /// checked once, the absolute `gh` it names, and no other variable than the sealed ones.
+    /// Run `gh` through the sealed environment of the work tree this process is in, the one
+    /// its `git` uses: a `PATH` checked once, the `gh` pinned in it and checked again against
+    /// every root Git reports, and no other variable than the sealed ones.
     #[must_use]
     pub fn sealed(mut self) -> Self {
-        self.sealed = Some(Arc::default());
+        self.sealed = true;
         self
     }
 
-    fn environment(&self) -> Result<Option<&Sealed>, Error> {
-        self.sealed
-            .as_deref()
-            .map(|cell| {
-                cell.get_or_init(Sealed::inherited)
-                    .as_ref()
-                    .map_err(|why| Error::Refused(why.clone()))
-            })
-            .transpose()
+    fn environment(&self) -> Result<Option<&'static Sealed>, Error> {
+        if !self.sealed {
+            return Ok(None);
+        }
+        Sealed::process().map(Some).map_err(Error::Refused)
     }
 }
 
@@ -62,7 +58,7 @@ impl Default for RealGh {
         Self {
             retries: 5,
             wait: std::time::Duration::from_secs(60),
-            sealed: None,
+            sealed: false,
         }
     }
 }
@@ -103,7 +99,7 @@ fn run_once(
 ) -> Result<String, (String, String)> {
     let failed = |message: String| (message, String::new());
     let mut command = match sealed {
-        Some(sealed) => sealed.command("gh").map_err(failed)?,
+        Some(sealed) => sealed.gh().map_err(failed)?,
         None => std::process::Command::new("gh"),
     };
     let mut child = command

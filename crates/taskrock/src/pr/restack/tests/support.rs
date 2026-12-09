@@ -29,18 +29,14 @@ impl Script {
     pub(super) fn new(range: &str, rebase: bool) -> Self {
         Self::with(vec![
             ("operator: version", ok("git version 2.54.0\n")),
-            (
-                "operator: remote get-url origin",
-                ok("https://github.com/o/r"),
-            ),
-            (
-                "operator: remote get-url --push --all origin",
-                ok("https://github.com/o/r"),
-            ),
             ("network: fetch", ok("")),
             (
                 "private: rev-parse --verify --quiet refs/remotes/origin/feat/child^{commit}",
                 ok("oldhead\n"),
+            ),
+            (
+                "private: cat-file -t 1111111111111111111111111111111111111111",
+                ok("commit\n"),
             ),
             (
                 "private: merge-base --is-ancestor 1111111111111111111111111111111111111111 oldhead",
@@ -144,10 +140,12 @@ pub(super) fn ok(text: &str) -> Output {
 }
 
 pub(super) fn gh() -> FakeGh {
-    FakeGh::new().ok(
-        "pulls/5",
-        include_str!("../../../../fixtures/pull-restack-open.json"),
-    )
+    FakeGh::new()
+        .ok(
+            "pulls/5",
+            include_str!("../../../../fixtures/pull-restack-open.json"),
+        )
+        .ok("auth token", "gho_fixture\n")
 }
 
 pub(super) fn link() -> PullLink {
@@ -163,10 +161,10 @@ impl Git for Script {
         self.answer(&format!("operator: {}", query.args().join(" ")))
     }
 
-    fn run(&self, place: Place, args: &[&str]) -> Result<Output, String> {
+    fn run(&self, place: Place<'_>, args: &[&str]) -> Result<Output, String> {
         let place = match place {
             Place::Private => "private",
-            Place::Network => "network",
+            Place::Network(_) => "network",
         };
         let args: Vec<&str> = args
             .iter()

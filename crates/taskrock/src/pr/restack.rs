@@ -13,13 +13,12 @@ use crate::{
 mod command;
 mod git;
 mod launch;
-mod network_config;
 mod program_path;
 mod rebase;
 mod sealed;
 mod untrusted;
 pub use command::RealGit;
-pub use git::{Git, Output, Place, Query};
+pub use git::{Git, Output, Place, Query, Remote, Token};
 pub use sealed::Sealed;
 
 /// Ends the options of a Git command: every word after it is a revision or a path.
@@ -60,11 +59,16 @@ pub fn run(
         ));
     }
     refuse_old_git(git)?;
-    let (url, push_urls) = origin_urls(git, link)?;
+    let token = gh.run(&["auth", "token", "--hostname", "github.com"], None)?;
+    let remote = Remote::new(
+        format!("https://github.com/{}/{}.git", link.owner, link.repo),
+        Token::parse(&token).map_err(Error::Refused)?,
+    );
     let branch = pull.head_ref.as_str();
     let default = format!("refs/remotes/origin/{}", pull.default_branch);
-    let fetch = rebase::fetch_args(&url, &pull.default_branch, branch);
-    network_outcome(run_owned(git, Place::Network, &fetch), "fetch failed")?;
+    let fetch = rebase::fetch_args(&remote.url, &pull.default_branch, branch);
+    let network = Place::Network(&remote);
+    network_outcome(run_owned(git, network, &fetch), "fetch failed")?;
     let head = format!("refs/remotes/origin/{branch}^{{commit}}");
     let old = required(git, &["rev-parse", "--verify", "--quiet", EOO, &head])?;
     if old != pull.head_sha {
@@ -73,6 +77,7 @@ pub fn run(
             pull.head_sha
         )));
     }
+    check_commit(git, parent)?;
     let descends = git.run(
         Place::Private,
         &["merge-base", "--is-ancestor", EOO, parent, &old],
@@ -101,10 +106,8 @@ pub fn run(
         ));
     }
     let new = replay(git, &default, parent, &old)?;
-    for push_url in &push_urls {
-        let push = rebase::push_args(push_url, branch, &old, &new);
-        network_outcome(run_owned(git, Place::Network, &push), "push failed")?;
-    }
+    let push = rebase::push_args(&remote.url, branch, &old, &new);
+    network_outcome(run_owned(git, network, &push), "push failed")?;
     println!("{new}");
     eprintln!(
         "local branch unchanged; to update it run: git fetch origin && git reset --keep origin/{branch}"
@@ -163,32 +166,19 @@ fn refuse_old_git(git: &dyn Git) -> Result<(), Error> {
     }
 }
 
-/// The fetch URL and every push URL of `origin`, each refused unless it is the pull request's
-/// repository on GitHub.
-fn origin_urls(git: &dyn Git, link: &PullLink) -> Result<(String, Vec<String>), Error> {
-    let url = query(git, Query::RemoteUrl)?;
-    let push_urls = query(git, Query::PushUrls)?;
-    let push: Vec<String> = push_urls.lines().map(str::to_owned).collect();
-    if !repository_url(&url, link) || push.iter().any(|push_url| !repository_url(push_url, link)) {
-        let shown: Vec<String> = push.iter().map(|push_url| redact(push_url)).collect();
-        return Err(Error::Refused(format!(
-            "origin and every push URL must be {}/{}; they are {} and {}",
-            link.owner,
-            link.repo,
-            redact(&url),
-            shown.join("\n")
-        )));
-    }
-    Ok((url, push))
-}
-
-/// `url` with any user name and password replaced by `***`.
-fn redact(url: &str) -> String {
-    let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    match rest[..authority_end].rfind('@') {
-        Some(at) if !scheme.is_empty() => format!("{scheme}://***{}", &rest[at..]),
-        _ => url.to_owned(),
+/// `--onto-from` must name a commit, never a tag, tree or blob that a later command would peel
+/// or misread. An object Git cannot find is left to the ancestor check.
+fn check_commit(git: &dyn Git, parent: &str) -> Result<(), Error> {
+    let kind = git.run(Place::Private, &["cat-file", "-t", EOO, parent]);
+    match kind.map_err(Error::Refused)? {
+        Output {
+            success: true,
+            text,
+        } if text.trim() != "commit" => Err(Error::Refused(format!(
+            "--onto-from {parent} names a {}, not a commit",
+            text.trim()
+        ))),
+        _ => Ok(()),
     }
 }
 
@@ -208,21 +198,6 @@ fn check_object_id(parent: &str) -> Result<(), Error> {
         "--onto-from must be a full lowercase hex object id of 40 or 64 characters, \
          not {parent:?}{hint}"
     )))
-}
-
-fn repository_url(url: &str, link: &PullLink) -> bool {
-    let url = url
-        .trim_end_matches('/')
-        .trim_end_matches(".git")
-        .to_ascii_lowercase();
-    let wanted = format!("{}/{}", link.owner, link.repo).to_ascii_lowercase();
-    [
-        format!("https://github.com/{wanted}"),
-        format!("git@github.com:{wanted}"),
-        format!("ssh://git@github.com/{wanted}"),
-    ]
-    .iter()
-    .any(|form| form == &url)
 }
 
 fn same_commit_patches(git: &dyn Git, parent: &str, old: &str, default: &str, new: &str) -> bool {
@@ -293,22 +268,9 @@ fn network_outcome(result: Result<Output, String>, failed: &str) -> Result<(), E
     }
 }
 
-fn run_owned(git: &dyn Git, place: Place, args: &[String]) -> Result<Output, String> {
+fn run_owned(git: &dyn Git, place: Place<'_>, args: &[String]) -> Result<Output, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     git.run(place, &args)
-}
-
-fn query(git: &dyn Git, query: Query) -> Result<String, Error> {
-    match git.query(query) {
-        Ok(output) if output.success && !output.text.trim().is_empty() => {
-            Ok(output.text.trim().to_owned())
-        }
-        Ok(_) => Err(Error::Refused(format!(
-            "git {} failed",
-            query.args().join(" ")
-        ))),
-        Err(error) => Err(Error::Refused(error)),
-    }
 }
 
 /// A private command whose trimmed output must not be empty.

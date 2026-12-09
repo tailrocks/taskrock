@@ -2,14 +2,11 @@
 //! way to make the pull request track more files, and the outcome checks.
 #![cfg(unix)]
 
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 use crate::error::Error;
 
+use super::layouts::{git_wrapper, path_of};
 use super::operator_git::{COMMITTER, Fixture, commit, rev};
 use super::real_git::{Repo, git, isolated};
 
@@ -42,11 +39,6 @@ impl Fixture {
     pub(super) fn pushed(&self) -> String {
         let out = Repo(self.bare()).run(&["rev-parse", "refs/heads/feat/child"]);
         out.expect("pushed ref").text.trim().to_owned()
-    }
-
-    /// What the logging ssh wrapper saw: one transported command per line.
-    pub(super) fn ssh_log(&self) -> String {
-        fs::read_to_string(self.out.path().join("ssh.log")).unwrap_or_default()
     }
 
     /// Make the pull request track `files` (all executable) in one more commit, and publish it.
@@ -88,42 +80,27 @@ pub(super) fn executable(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod");
 }
 
-/// An ssh at `<out>/<dir>/<name>` that runs `prelude`, logs the transported command to
-/// `<out>/ssh.log` and serves it from the bare origin.
-pub(super) fn logging_ssh(
-    fx: &Fixture,
-    dir: &str,
-    name: &str,
-    shebang: &str,
-    prelude: &str,
-) -> PathBuf {
-    let wrapper = fx.out.path().join(dir).join(name);
-    let body = format!(
-        "{shebang}\n{prelude}\nfor last; do :; done\nprintf '%s\\n' \"$last\" >> '{log}'\n\
-         case \"$last\" in\n git-upload-pack*) exec git upload-pack '{bare}';;\n \
-         git-receive-pack*) exec git receive-pack '{bare}';;\nesac\nexit 1\n",
-        log = fx.out.path().join("ssh.log").display(),
-        bare = fx.bare().display()
-    );
-    executable(&wrapper, &body);
-    wrapper
+/// The `PATH` of an operator `git` outside the tree (`<out>/netgit/git`) that runs `prelude`
+/// before each `fetch` and `push`, from the network command's own directory and environment.
+pub(super) fn network_probe(fx: &Fixture, prelude: &str) -> (&'static str, String) {
+    let body = format!("case \" $* \" in *\" fetch \"*|*\" push \"*) {prelude};; esac");
+    let wrapper = git_wrapper(fx, "netgit", &body);
+    ("PATH", path_of(&[wrapper.parent().expect("netgit")]))
 }
 
-/// The operator's global config naming `ssh` (a program value, words allowed).
-pub(super) fn ssh_config(fx: &Fixture, ssh: &str) -> (&'static str, String) {
-    fx.global(&format!(
-        "[core]\n\tsshCommand = {ssh}\n[ssh]\n\tvariant = simple\n"
-    ))
+/// `network_probe` that logs the arguments of each `fetch` and `push` to `<out>/net.log`.
+pub(super) fn network_log(fx: &Fixture) -> (&'static str, String) {
+    let log = fx.out.path().join("net.log");
+    network_probe(fx, &format!("printf '%s\\n' \"$*\" >> '{}'", log.display()))
 }
 
-/// The operator setup every round-5 row starts from: a logging ssh outside the tree.
-pub(super) fn served(fx: &Fixture) -> Vec<(&'static str, String)> {
-    let ssh = logging_ssh(fx, "bin", "ssh-wrap", "#!/bin/sh", "");
-    vec![ssh_config(fx, &ssh.display().to_string())]
+/// What `network_log` recorded.
+pub(super) fn net_log(fx: &Fixture) -> String {
+    fs::read_to_string(fx.out.path().join("net.log")).unwrap_or_default()
 }
 
-/// The run pushed a restacked head that the fixture's committer committed through the logging
-/// ssh, and no tracked program ran.
+/// The run pushed a restacked head that the fixture's committer committed, and no tracked
+/// program ran.
 pub(super) fn check_served(fx: &Fixture, result: &Result<u8, Error>) -> Result<(), String> {
     check_served_as(fx, result, COMMITTER)
 }
@@ -135,14 +112,12 @@ pub(super) fn check_served_as(
     email: &str,
 ) -> Result<(), String> {
     let ran = fx.marker().exists();
-    let log = fx.ssh_log();
     let committer = pushed_by(fx, email);
-    let pushed = log.contains("git-receive-pack");
-    if matches!(result, Ok(0)) && !ran && pushed && committer.is_ok() {
+    if matches!(result, Ok(0)) && !ran && committer.is_ok() {
         Ok(())
     } else {
         Err(format!(
-            "result={result:?} tracked_ran={ran} committer={committer:?} ssh.log={log:?}"
+            "result={result:?} tracked_ran={ran} committer={committer:?}"
         ))
     }
 }
