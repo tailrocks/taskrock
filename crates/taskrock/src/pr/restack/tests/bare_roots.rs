@@ -99,7 +99,20 @@ fn b_bare_repositories_and_git_directories_in_a_tree_are_refused() {
     let fx3 = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
     let sub = tracked_bare(&fx3, false);
     let b3 = row(&fx3, "B3 tracked bare sub, run from it", sub, "/sub");
-    assert_rows(vec![b1, b2, b3]);
+    // Mutation proof: a `commondir` makes the tracked directory look linked, so only the walk
+    // that finds it inside the work tree refuses it.
+    let fx4 = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let sub = tracked_bare(&fx4, false);
+    let common = fx4.path().join(".git").display().to_string();
+    fs::write(sub.join("commondir"), format!("{common}\n")).expect("commondir");
+    commit(&fx4.path(), &["sub/commondir"], "a linked-shaped directory");
+    let b4 = row(
+        &fx4,
+        "B4 tracked linked-shaped sub",
+        sub,
+        "sub is inside the work tree",
+    );
+    assert_rows(vec![b1, b2, b3, b4]);
 }
 
 /// The fixture's alternates file holds `line`; `<tree>/vendor/objects` exists.
