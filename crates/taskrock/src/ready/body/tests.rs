@@ -2,17 +2,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{bodies, build_problems, named_files};
 use crate::config::default;
 use crate::fields::{ROUTING, Routing};
-use crate::gh::FakeGh;
 use crate::github::items::Item;
 use crate::link::IssueLink;
-use crate::ready::{Report, is_candidate, report};
+use crate::ready::{Report, report};
 
-mod cases;
+mod listing;
+mod problems;
+mod report;
 
-fn link(number: u64) -> IssueLink {
+pub(super) fn link(number: u64) -> IssueLink {
     IssueLink {
         owner: "tailrocks".to_owned(),
         repo: "taskrock".to_owned(),
@@ -20,19 +20,19 @@ fn link(number: u64) -> IssueLink {
     }
 }
 
-fn numbered(number: u64) -> Item {
+pub(super) fn numbered(number: u64) -> Item {
     Item {
         link: link(number),
         ..item("Task")
     }
 }
 
-fn listed<'a>(items: &[&'a Item], bodies: &BTreeMap<IssueLink, String>) -> Report<'a> {
+pub(super) fn listed<'a>(items: &[&'a Item], bodies: &BTreeMap<IssueLink, String>) -> Report<'a> {
     let (claimed, stacks) = (BTreeSet::new(), BTreeMap::new());
     report(items, &claimed, bodies, &default(), &stacks)
 }
 
-fn item(kind: &str) -> Item {
+pub(super) fn item(kind: &str) -> Item {
     let mut routing = Routing::default();
     for field in ROUTING {
         routing.set(field, "x");
@@ -54,74 +54,4 @@ fn item(kind: &str) -> Item {
     }
 }
 
-const TASK: &str = "## Outcome\n\nx\n\n## Decisions already made\n\nNone.\n\n## Steps\n\n1. x\n\n## Done when\n\n- [ ] `true` passes.\n\n## Out of scope\n\nNone.\n";
-
-#[test]
-fn bodies_lists_open_issues_and_skips_pull_requests() {
-    let answer = r#"[[{"number":1,"body":"one"},{"number":2,"body":"pr","pull_request":{}},{"number":3,"body":null}]]"#;
-    let gh = FakeGh::new().ok(
-        "repos/tailrocks/taskrock/issues?state=open&per_page=100",
-        answer,
-    );
-    let task = item("Task");
-    let found = bodies(&gh, &[&task, &task]).expect("bodies");
-    assert_eq!(gh.calls().len(), 1, "one request for each repository");
-    let numbers: Vec<(u64, &str)> = found.iter().map(|(k, v)| (k.number, v.as_str())).collect();
-    assert_eq!(numbers, [(1, "one"), (3, "")]);
-}
-
-#[test]
-fn bodies_lists_a_repository_once_across_ascii_casing() {
-    let gh = FakeGh::new()
-        .ok(
-            "repos/tailrocks/taskrock/issues?state=open&per_page=100",
-            "[[]]",
-        )
-        .ok(
-            "repos/Tailrocks/Taskrock/issues?state=open&per_page=100",
-            "[[]]",
-        );
-    let lower = item("Task");
-    let mut mixed = item("Task");
-    mixed.link.owner = "Tailrocks".to_owned();
-    mixed.link.repo = "Taskrock".to_owned();
-    let _found = bodies(&gh, &[&lower, &mixed]).expect("bodies");
-    assert_eq!(gh.calls().len(), 1, "one request for each repository");
-}
-
-#[test]
-fn a_complete_task_has_no_build_problems() {
-    assert_eq!(
-        build_problems(&item("Task"), TASK, &default()),
-        [] as [&str; 0]
-    );
-}
-
-#[test]
-fn a_bug_in_todo_without_cause_has_a_problem() {
-    let body = TASK.replace("## Outcome", "## What happens")
-        + "\n## Expected\n\nx\n\n## How to reproduce\n\nx\n\n## Environment\n\nx\n";
-    let found = build_problems(&item("Bug"), &body, &default());
-    assert_eq!(found, ["the section ## Cause is missing"]);
-}
-
-#[test]
-fn an_owner_task_uses_the_owner_format() {
-    let mut owned = item("Task");
-    owned.routing.set("Agent", "Owner");
-    let found = build_problems(&owned, TASK, &default());
-    assert!(
-        found.iter().any(|line| line.contains("## Question")),
-        "{found:?}"
-    );
-}
-
-#[test]
-fn named_files_takes_paths_from_decisions_only() {
-    let body = "## Outcome\n\n`other/x.rs`\n\n## Decisions already made\n\n\
-        Edit `crates/taskrock/src/ready.rs` and `src/ready/body.rs`, not `a b/c.rs`,\n\
-        `Cargo.toml`, `src/ready` or `dir/`. Open `crates/taskrock/src/ready.rs` `unpaired/x.rs\n\
-        ```rust\n/// `fenced/in.rs`\n```\n\n## Steps\n\n`later/y.rs`\n";
-    let found: Vec<String> = named_files(body).into_iter().collect();
-    assert_eq!(found, ["crates/taskrock/src/ready.rs", "src/ready/body.rs"]);
-}
+pub(super) const TASK: &str = "## Outcome\n\nx\n\n## Decisions already made\n\nNone.\n\n## Steps\n\n1. x\n\n## Done when\n\n- [ ] `true` passes.\n\n## Out of scope\n\nNone.\n";
