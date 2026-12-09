@@ -36,7 +36,11 @@ fn name_hostile(fx: &Fixture, names: Names) -> std::path::PathBuf {
 }
 
 /// A logging `git` at `<dir>/git` that runs `prelude` first; shown live, then its log cleared.
-fn logging_git(fx: &Fixture, dir: &str, prelude: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+pub(super) fn logging_git(
+    fx: &Fixture,
+    dir: &str,
+    prelude: &str,
+) -> (std::path::PathBuf, std::path::PathBuf) {
     let log = fx.out.path().join(format!("{}.log", dir.replace('/', "-")));
     let body = format!(
         "{{ printf 'CALL %s\\n' \"$*\"; env; }} >> '{}'\n{prelude}",
@@ -90,7 +94,7 @@ fn hostile_row(name: &str, names: Names, prelude: &str) -> (String, Result<(), S
 }
 
 /// Lies: fails every question about the roots, answers the rest.
-const LIAR: &str =
+pub(super) const LIAR: &str =
     "case \"$*\" in *show-toplevel*|*worktree*|*git-dir*|*git-common-dir*) exit 1;; esac";
 
 #[test]

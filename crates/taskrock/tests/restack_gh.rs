@@ -257,3 +257,105 @@ fn i2_a_gh_in_a_firmlink_path_entry_never_runs() -> io::Result<()> {
     let entry = format!("/System/Volumes/Data{}", bin.canonicalize()?.display());
     refused_before_gh(&setup, Path::new(&entry), &entry)
 }
+
+/// Round 8, decision 1 (test review A5): `[core] worktree = <hostile>` on one line. No program
+/// from `<hostile>/bin` starts, `git` or `gh`.
+#[test]
+fn r2_oneline_no_program_from_the_core_worktree_starts() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let hostile = setup.out("hostile");
+    let bin = hostile.join("bin");
+    let log = setup.out("calls");
+    let real = which_git().ok_or_else(|| io::Error::other("no git on PATH"))?;
+    let record = format!(
+        "printf 'CALL %s %s\\n' \"$(basename \"$0\")\" \"$*\" >> '{}'",
+        log.display()
+    );
+    executable(
+        &bin.join("git"),
+        &format!("#!/bin/sh\n{record}\nexec '{}' \"$@\"\n", real.display()),
+    )?;
+    executable(&bin.join("gh"), &format!("#!/bin/sh\n{record}\nexit 1\n"))?;
+    Command::new(bin.join("git")).arg("version").output()?;
+    assert!(log.exists(), "control: the planted git is not live");
+    fs::remove_file(&log)?;
+    let config = setup.root.path().join(".git/config");
+    let text = fs::read_to_string(&config)?;
+    fs::write(
+        &config,
+        format!("{text}[core] worktree = {}\n", hostile.display()),
+    )?;
+    let output = setup.restack(&bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
+    let calls = setup.read("calls");
+    eprintln!(
+        "ROW R2-oneline status={:?} calls={calls:?}",
+        output.status.code()
+    );
+    assert!(!output.status.success() && calls.is_empty(), "{calls}");
+    Ok(())
+}
+
+/// The first `git` on the developer's absolute `PATH`.
+fn which_git() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("git"))
+        .find(|git| git.is_file())
+}
+
+/// Round 8, decision 4: after the process exits, its `TMPDIR` holds no `taskrock-restack-*`
+/// entry, whether the run was refused or reached the network.
+fn tmp_left(setup: &Setup, bin: &Path, vars: &[(&str, &str)]) -> io::Result<Vec<String>> {
+    let tmp = setup.out("tmp");
+    fs::create_dir_all(&tmp)?;
+    let tmp_text = tmp.display().to_string();
+    let mut all = vec![("TMPDIR", tmp_text.as_str())];
+    all.extend_from_slice(vars);
+    let output = setup.restack(bin, &all)?;
+    eprintln!("ROW   stderr={:?}", String::from_utf8_lossy(&output.stderr));
+    let left: Vec<String> = fs::read_dir(&tmp)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("taskrock-restack-"))
+        .collect();
+    eprintln!("ROW   left={left:?}");
+    Ok(left)
+}
+
+#[test]
+fn t1_a_refusal_after_sealing_leaves_no_temporary_directory() -> io::Result<()> {
+    let setup = Setup::new()?;
+    executable(&setup.out("bin/gh"), "#!/bin/sh\nexit 1\n")?;
+    let left = tmp_left(&setup, &setup.out("bin"), &[])?;
+    assert!(left.is_empty(), "T1 left {left:?}");
+    Ok(())
+}
+
+#[test]
+fn t2_a_run_that_reaches_the_network_leaves_no_temporary_directory() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let body = format!(
+        "#!/bin/sh\ncase \"$*\" in \"auth token\"*) echo gho_x;; *) cat '{}';; esac\n",
+        setup.out("pull.json").display()
+    );
+    executable(&setup.out("bin/gh"), &body)?;
+    let left = tmp_left(
+        &setup,
+        &setup.out("bin"),
+        &[("HTTPS_PROXY", "http://127.0.0.1:9")],
+    )?;
+    assert!(left.is_empty(), "T2 left {left:?}");
+    Ok(())
+}
+
+/// T3, a guard: a refusal while sealing never kept a directory.
+#[test]
+fn t3_a_refusal_while_sealing_leaves_no_temporary_directory() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let bin = setup.root.path().join("bin");
+    executable(&bin.join("gh"), "#!/bin/sh\nexit 1\n")?;
+    let left = tmp_left(&setup, &bin, &[])?;
+    assert!(left.is_empty(), "T3 left {left:?}");
+    Ok(())
+}

@@ -234,19 +234,36 @@ fn ssh_row(name: &str, fx: &Fixture, envs: Vec<(&'static str, String)>, cwd: &Pa
     assert_rows(vec![(name.to_owned(), check(fx, &server, &result, None))]);
 }
 
-#[test]
-fn s4_a_colon_list_in_an_ssh_command_runs_nothing() {
+/// S4 shape: `core.sshCommand` runs `gh` from a `PATH` that lists `other` and the alias of the
+/// tree. A negative control only: restack never reads `core.sshCommand`. `other` is `/usr/bin`,
+/// or a decoy `gh` that stands in for the runner's `/usr/bin/gh` (round 8, decision 6).
+fn s4_row(name: &str, decoy: bool) {
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.track(&[("bin/gh", &plant(&fx))]);
     symlink(fx.path(), fx.out.path().join("alias")).expect("alias");
-    let command = format!("env PATH=/usr/bin:{}/alias/bin gh", fx.out.path().display());
-    fx.config("core.sshCommand", &command);
-    ssh_row(
+    let other = if decoy {
+        let dir = fx.out.path().join("decoy");
+        executable(&dir.join("gh"), "#!/bin/sh\nexit 1\n");
+        dir.display().to_string()
+    } else {
+        "/usr/bin".to_owned()
+    };
+    let alias = format!("{}/alias/bin", fx.out.path().display());
+    fx.config("core.sshCommand", &format!("env PATH={other}:{alias} gh"));
+    ssh_row(name, &fx, vec![], &fx.path());
+}
+
+#[test]
+fn s4_a_colon_list_in_an_ssh_command_runs_nothing() {
+    s4_row(
         "S4 core.sshCommand env PATH=…:<alias of tree>/bin gh",
-        &fx,
-        vec![],
-        &fx.path(),
+        false,
     );
+}
+
+#[test]
+fn s4_decoy_a_gh_before_the_plant_does_not_hide_it() {
+    s4_row("S4-decoy a gh on PATH before the plant", true);
 }
 
 #[test]

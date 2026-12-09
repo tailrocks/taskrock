@@ -18,7 +18,7 @@ const INSIDE: &str = "inside the work tree";
 type Ambient = fn(&Fixture) -> Vec<(&'static str, String)>;
 
 /// The main work tree moves to `other`; `feat/child` is checked out in `<out>/linked`.
-fn linked(fx: &Fixture) -> PathBuf {
+pub(super) fn linked(fx: &Fixture) -> PathBuf {
     let main = fx.path();
     assert!(git(&main, &["checkout", "-q", "-b", "other"]));
     let linked = fx.out.path().join("linked");

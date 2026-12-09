@@ -71,6 +71,9 @@ fn old_git_is_refused() {
         ("git version 2.9.5\n", false),
         ("not a version\n", false),
         ("git version 2.40.0\n", true),
+        // Round 8, decision 6 (security review 7 finding 3): `GIT_ATTR_SOURCE` came in 2.41.
+        ("git version 2.40.1\n", false),
+        ("git version 2.41.0\n", true),
         ("git version 2.100.0\n", true),
     ] {
         let git = Script::new("1: a = 1: b same", true);

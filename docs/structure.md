@@ -138,6 +138,12 @@ There are three kinds of tests.
   - `src/pr/restack/tests/resolver.rs`
   - `src/pr/restack/tests/pinned.rs`
   - `src/pr/restack/tests/onto_from.rs`
+  - `src/pr/restack/tests/roots_bytes.rs`
+  - `src/pr/restack/tests/roots_served.rs`
+  - `src/pr/restack/tests/bare_roots.rs`
+  - `src/pr/restack/tests/network_reads.rs`
+  - `src/pr/restack/tests/network_errors.rs`
+  - `src/pr/restack/tests/mutants.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`
