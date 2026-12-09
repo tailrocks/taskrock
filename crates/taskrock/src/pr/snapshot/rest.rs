@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
+use super::{CheckFact, CheckSource, CodexFact, PullSnapshot, PullState, QueueFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get, get_all, is_status};
@@ -78,6 +78,19 @@ struct Run {
     name: String,
     status: String,
     conclusion: Option<String>,
+    app: Option<App>,
+    check_suite: Option<Suite>,
+}
+
+#[derive(Deserialize)]
+struct App {
+    slug: Option<String>,
+    id: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Suite {
+    id: u64,
 }
 
 #[derive(Deserialize)]
@@ -164,6 +177,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         mergeable: pull.mergeable,
         mergeable_state: pull.mergeable_state.unwrap_or_else(|| "unknown".to_owned()),
         checks: Vec::new(),
+        check_sources: Vec::new(),
         required_checks: Vec::new(),
         verdicts: Vec::new(),
         threads: Vec::new(),
@@ -183,7 +197,7 @@ pub(super) fn check_runs(
     link: &PullLink,
     head: &str,
     problems: &mut Vec<String>,
-) -> Result<Vec<CheckFact>, Error> {
+) -> Result<(Vec<CheckFact>, Vec<CheckSource>), Error> {
     // Offset paging over a set that changes can skip a run and still reach the total, so a count
     // does not prove the read is complete. Stability does: after a read reaches the total, the
     // pages are read a second time, and both reads must give the same total and the same ids.
@@ -205,6 +219,16 @@ pub(super) fn check_runs(
     }
     problems.extend(unread);
     let all = first.runs;
+    let sources = all
+        .iter()
+        .map(|run| CheckSource {
+            id: run.id,
+            name: run.name.clone(),
+            app_slug: run.app.as_ref().and_then(|app| app.slug.clone()),
+            app_id: run.app.as_ref().and_then(|app| app.id),
+            suite_id: run.check_suite.as_ref().map(|suite| suite.id),
+        })
+        .collect();
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
     // second check suite, so a name can come back more than once. Only its newest run, the one
     // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
@@ -221,7 +245,7 @@ pub(super) fn check_runs(
             None => facts.push((run.id, fact)),
         }
     }
-    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
+    Ok((facts.into_iter().map(|(_, fact)| fact).collect(), sources))
 }
 
 /// Read 3: the combined commit status of the head commit.
