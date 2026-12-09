@@ -179,22 +179,34 @@ pub(super) fn check_runs(
     head: &str,
     problems: &mut Vec<String>,
 ) -> Result<Vec<CheckFact>, Error> {
-    let path = format!(
-        "{}/commits/{head}/check-runs?per_page={PAGE}",
-        link.repo_path()
-    );
-    let runs: Runs = decode(get(gh, &path)?)?;
-    if runs.total_count > PAGE {
-        problems.push(format!(
-            "The head commit has {} check runs and only {PAGE} were read.",
-            runs.total_count
-        ));
+    // The answer is an object, so `get_all` cannot page it: follow `page` until every run is read.
+    // An error on any page fails the whole read, so a partial list is never judged.
+    let mut all = Vec::new();
+    for page in 1.. {
+        let path = format!(
+            "{}/commits/{head}/check-runs?per_page={PAGE}&page={page}",
+            link.repo_path()
+        );
+        let runs: Runs = decode(get(gh, &path)?)?;
+        let empty = runs.check_runs.is_empty();
+        all.extend(runs.check_runs);
+        if all.len() as u64 >= runs.total_count {
+            break;
+        }
+        if empty {
+            problems.push(format!(
+                "The head commit has {} check runs and only {} were read.",
+                runs.total_count,
+                all.len()
+            ));
+            break;
+        }
     }
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
     // second check suite, so a name can come back more than once. Only its newest run, the one
     // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
     let mut facts: Vec<(u64, CheckFact)> = Vec::new();
-    for run in runs.check_runs {
+    for run in all {
         let fact = CheckFact {
             completed: run.status == "completed",
             name: run.name,
