@@ -1,26 +1,19 @@
 //! Fixtures for the operator-config tests: a repository whose pull request tracks a program,
 //! the operator's environment, and a local bare origin. The test double only rewrites the
-//! `origin` operand. Every environment and working-directory decision belongs to `RealGit`.
+//! `origin` operand (or adds `url.<base>.insteadOf`). Every environment and working-directory decision belongs to `RealGit`.
 #![cfg(unix)]
 
 use std::{
     ffi::OsString,
     fs,
-    io::{Read, Write},
-    net::TcpListener,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread::JoinHandle,
-    time::Duration,
 };
 
 use crate::{error::Error, gh::FakeGh, scratch::Scratch};
 
 use super::super::{Git, Output, RealGit};
+pub(super) use super::operator_proxy::Proxy;
 use super::real_git::{Repo, git};
 use super::support::link;
 
@@ -35,6 +28,7 @@ pub(super) struct Fixture {
     repo: Scratch,
     pub(super) out: Scratch,
     base: String,
+    origin: String,
     pub(super) old: String,
 }
 
@@ -94,6 +88,7 @@ impl Fixture {
             repo,
             out,
             base: parent,
+            origin: origin.to_owned(),
             old,
         }
     }
@@ -148,6 +143,28 @@ impl Fixture {
         ambient: &[(&str, String)],
         serve_origin_locally: bool,
     ) -> Result<u8, Error> {
+        let bare = serve_origin_locally.then(|| self.bare());
+        self.launch(ambient, bare, None)
+    }
+
+    /// Like `run`, but `origin` stays a remote name and `url.<base>.insteadOf` sends it to `base`
+    /// (the local bare repository when `None`), so the remote's own settings apply.
+    pub(super) fn run_redirected(
+        &self,
+        ambient: &[(&str, String)],
+        base: Option<&str>,
+    ) -> Result<u8, Error> {
+        let base = base.map_or_else(|| self.bare().display().to_string(), str::to_owned);
+        let redirect = format!("url.{base}.insteadOf={}", self.origin);
+        self.launch(ambient, None, Some(redirect))
+    }
+
+    fn launch(
+        &self,
+        ambient: &[(&str, String)],
+        bare: Option<PathBuf>,
+        redirect: Option<String>,
+    ) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{}\"", self.old));
         let gh = FakeGh::new().ok("pulls/5", &response);
@@ -164,7 +181,8 @@ impl Fixture {
         let operator = OperatorGit {
             real: RealGit::with_env(env, Some(self.path())),
             root: self.path(),
-            bare: serve_origin_locally.then(|| self.bare()),
+            bare,
+            redirect,
         };
         super::super::run(&gh, &link(), Some(&self.base), &operator)
     }
@@ -203,6 +221,7 @@ pub(super) struct OperatorGit {
     real: RealGit,
     root: PathBuf,
     bare: Option<PathBuf>,
+    redirect: Option<String>,
 }
 
 impl OperatorGit {
@@ -236,6 +255,11 @@ impl Git for OperatorGit {
     }
 
     fn network_os(&self, git_dir: &Path, args: &[OsString]) -> Result<Output, String> {
+        let mut with_redirect: Vec<OsString> = self
+            .redirect
+            .iter()
+            .flat_map(|setting| ["-c".into(), setting.into()])
+            .collect();
         let args: Vec<OsString> = args
             .iter()
             .map(|arg| match (&self.bare, arg == "origin") {
@@ -243,62 +267,8 @@ impl Git for OperatorGit {
                 _ => arg.clone(),
             })
             .collect();
-        self.real.network_os(git_dir, &args)
-    }
-}
-
-/// A proxy that answers every request `407`, which makes Git ask its credential helper.
-pub(super) struct Proxy {
-    port: u16,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Proxy {
-    pub(super) fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind proxy");
-        listener.set_nonblocking(true).expect("nonblocking");
-        let port = listener.local_addr().expect("address").port();
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&stop);
-        let thread = std::thread::spawn(move || {
-            while !flag.load(Ordering::Relaxed) {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    std::thread::sleep(Duration::from_millis(10));
-                    continue;
-                };
-                stream.set_nonblocking(false).ok();
-                stream
-                    .set_read_timeout(Some(Duration::from_millis(500)))
-                    .ok();
-                stream.read(&mut [0; 4096]).map(drop).ok();
-                stream
-                    .write_all(
-                        b"HTTP/1.1 407 Proxy Authentication Required\r\n\
-                          Proxy-Authenticate: Basic realm=\"t\"\r\nContent-Length: 0\r\n\
-                          Connection: close\r\n\r\n",
-                    )
-                    .ok();
-            }
-        });
-        Self {
-            port,
-            stop,
-            thread: Some(thread),
-        }
-    }
-
-    pub(super) fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-}
-
-impl Drop for Proxy {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            thread.join().ok();
-        }
+        with_redirect.extend(args);
+        self.real.network_os(git_dir, &with_redirect)
     }
 }
 

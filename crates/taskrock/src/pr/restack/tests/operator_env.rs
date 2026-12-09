@@ -141,20 +141,6 @@ fn network_operations_refuse_a_home_relative_program_in_the_work_tree() {
     assert_rows_refused(&ran, "core.sshcommand");
 }
 
-#[test]
-fn control_home_relative_program_outside_the_work_tree_still_runs() {
-    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
-    fx.ssh_wrapper(".", "sshwrap");
-    let global = fx.global("[core]\n\tsshCommand = $HOME/sshwrap\n[ssh]\n\tvariant = simple\n");
-    let result = fx.run(&[global], false);
-    assert!(matches!(result, Ok(0)), "{result:?}");
-    let seen = fs::read_to_string(fx.marker()).expect("wrapper ran");
-    assert!(
-        seen.contains("git-upload-pack") && seen.contains("git-receive-pack"),
-        "{seen}"
-    );
-}
-
 // Finding 3: PATH.
 
 #[test]

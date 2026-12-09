@@ -196,7 +196,7 @@ fn control_global_credential_helper_outside_the_work_tree_still_runs() {
     let proxy = Proxy::start();
     let fx = Fixture::new(FAIL, NO_ATTRIBUTES, HTTPS);
     let global = fx.global(&format!(
-        "[http]\n\tproxy = {}\n[credential]\n\thelper = !{}\n",
+        "[http]\n\tproxy = {}\n[credential]\n\thelper = {}\n",
         proxy.url(),
         fx.outside_prog().display()
     ));

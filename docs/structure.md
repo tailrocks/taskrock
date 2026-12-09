@@ -113,6 +113,8 @@ There are three kinds of tests.
   - `src/pr/restack/tests/real_git.rs`
   - `src/pr/restack/tests/directory_renames.rs`
   - `src/pr/restack/tests/hooks.rs`
+  - `src/pr/restack/tests/operator_allowlist.rs`
+  - `src/pr/restack/tests/operator_proxy.rs`
   - `src/pr/restack/tests/operator_config.rs`
   - `src/pr/restack/tests/operator_git.rs`
   - `src/pr/restack/tests/operator_env.rs`

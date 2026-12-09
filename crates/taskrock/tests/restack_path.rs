@@ -70,9 +70,17 @@ impl Setup {
 
     /// Run the restack from `cwd` with `path_head` in front of the real `PATH`.
     fn restack(&self, cwd: &Path, path_head: &str) -> io::Result<Output> {
+        self.restack_in(cwd, path_head, None)
+    }
+
+    fn restack_in(&self, cwd: &Path, path_head: &str, tmpdir: Option<&Path>) -> io::Result<Output> {
         let real = std::env::var("PATH").unwrap_or_default();
         let bin = self.out.path().join("bin");
-        Command::new(env!("CARGO_BIN_EXE_taskrock"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_taskrock"));
+        if let Some(tmpdir) = tmpdir {
+            command.env("TMPDIR", tmpdir);
+        }
+        command
             .args(["pr", "restack", "o/r#5", "--onto-from", "abc"])
             .current_dir(cwd)
             .env("PATH", format!("{path_head}:{}:{real}", bin.display()))
@@ -109,5 +117,23 @@ fn restack_refuses_a_path_entry_reached_through_a_symlinked_cwd() -> io::Result<
     symlink(setup.root.path(), &link)?;
     let output = setup.restack(&link, &format!("{}/shimgit", link.display()))?;
     assert_refused_naming_path(&setup, &output);
+    Ok(())
+}
+
+/// Outside every repository there is no work tree to guard. Git finds one from the scratch
+/// directory when `TMPDIR` points into it, so the restack must refuse before any spawn.
+#[test]
+fn restack_refuses_when_the_cwd_has_no_work_tree_and_tmpdir_is_inside_one() -> io::Result<()> {
+    let setup = Setup::new()?;
+    let tmp = setup.root.path().join(".tmpx");
+    fs::create_dir(&tmp)?;
+    fs::write(setup.root.path().join(".git/info/exclude"), ".tmpx\n")?;
+    let elsewhere = setup.out.path().join("elsewhere");
+    fs::create_dir(&elsewhere)?;
+    let head = format!("{}/shimgit", setup.root.path().display());
+    let output = setup.restack_in(&elsewhere, &head, Some(&tmp))?;
+    assert!(!setup.tracked_git_ran(), "the tracked git ran");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("work tree"));
     Ok(())
 }
