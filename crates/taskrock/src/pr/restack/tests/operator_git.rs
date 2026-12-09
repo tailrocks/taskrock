@@ -153,13 +153,13 @@ impl Fixture {
 
     /// Like `run`, served by the operator's own ssh settings, with `parent` as `--onto-from`.
     pub(super) fn run_onto(&self, ambient: &[(&str, String)], parent: &str) -> Result<u8, Error> {
-        self.launch_onto(ambient, None, None, (parent, &self.old))
+        self.launch_onto(ambient, None, None, (parent, &self.old), None)
     }
 
     /// Like `run`, served by the operator's own ssh settings, with the pull request reporting
     /// `head` as its head.
     pub(super) fn run_at(&self, ambient: &[(&str, String)], head: &str) -> Result<u8, Error> {
-        self.launch_onto(ambient, None, None, (&self.base, head))
+        self.launch_onto(ambient, None, None, (&self.base, head), None)
     }
 
     /// Like `run`, with the origin URL sent to `base` (the local bare repository when `None`) and
@@ -192,7 +192,14 @@ impl Fixture {
         bare: Option<PathBuf>,
         target: Option<String>,
     ) -> Result<u8, Error> {
-        self.launch_onto(ambient, bare, target, (&self.base, &self.old))
+        self.launch_onto(ambient, bare, target, (&self.base, &self.old), None)
+    }
+
+    /// Like `run`, served by the operator's own settings, with `cwd` as the operator's
+    /// directory instead of the work tree.
+    pub(super) fn run_from(&self, cwd: &Path, ambient: &[(&str, String)]) -> Result<u8, Error> {
+        let pair = (self.base.as_str(), self.old.as_str());
+        self.launch_onto(ambient, None, None, pair, Some(cwd))
     }
 
     fn launch_onto(
@@ -201,6 +208,7 @@ impl Fixture {
         bare: Option<PathBuf>,
         target: Option<String>,
         (parent, head): (&str, &str),
+        cwd: Option<&Path>,
     ) -> Result<u8, Error> {
         let response = include_str!("../../../../fixtures/pull-restack-open.json")
             .replace("\"sha\":\"oldhead\"", &format!("\"sha\":\"{head}\""));
@@ -215,8 +223,9 @@ impl Fixture {
             env.retain(|(have, _)| have != name);
             env.push((name.into(), value.into()));
         }
+        let root = cwd.map_or_else(|| Some(self.path()), super::super::sealed::work_tree_of);
         let operator = OperatorGit {
-            real: RealGit::with_env(env, Some(self.path())),
+            real: RealGit::with_env(env, root),
             origin: self.origin.clone(),
             target: target.or_else(|| bare.map(|bare| bare.display().to_string())),
         };

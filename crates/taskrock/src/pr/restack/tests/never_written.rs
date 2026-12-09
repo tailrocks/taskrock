@@ -212,3 +212,45 @@ fn private_repository_is_removed() {
     assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
     assert_eq!(left(), 0, "left behind after a refusal");
 }
+
+// Round 6, decision 7 (security review 5, finding 4): the empty directory, the private
+// repository's folder and its work tree are owner-only under the default umask.
+
+#[test]
+fn private_and_empty_directories_are_owner_only() {
+    let tmp = Scratch::new("restack-modes").expect("tmp");
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+    let modes = fx.out.path().join("modes.log");
+    let prelude = format!(
+        "for d in \"$PWD\" \"$TMPDIR\"/taskrock-restack-* \"$TMPDIR\"/taskrock-restack-*/repo; do \
+         [ -d \"$d\" ] && ls -ld \"$d\" >> '{}'; done",
+        modes.display()
+    );
+    let ssh = logging_ssh(&fx, "bin", "ssh-wrap", "#!/bin/sh", &prelude);
+    let ambient = [
+        ssh_config(&fx, &ssh.display().to_string()),
+        ("TMPDIR", tmp.path().display().to_string()),
+    ];
+    let result = fx.run(&ambient, false);
+    eprintln!("ROW modes: {result:?}");
+    check_served(&fx, &result).expect("served");
+    let seen = fs::read_to_string(&modes).unwrap_or_default();
+    eprintln!("ROW modes seen:\n{seen}");
+    assert!(
+        seen.contains("restack-empty"),
+        "no empty directory listed: {seen}"
+    );
+    assert!(
+        seen.contains("restack-private"),
+        "no private folder listed: {seen}"
+    );
+    assert!(
+        seen.lines().any(|line| line.ends_with("/repo")),
+        "no repo listed: {seen}"
+    );
+    let open: Vec<&str> = seen
+        .lines()
+        .filter(|line| !line.starts_with("drwx------"))
+        .collect();
+    assert!(open.is_empty(), "not owner-only:\n{}", open.join("\n"));
+}

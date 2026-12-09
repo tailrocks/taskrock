@@ -85,3 +85,16 @@ fn dropping_after_the_folder_was_removed_does_not_panic() {
     std::fs::remove_dir(guard.path()).expect("the folder is removed by hand");
     drop(guard);
 }
+
+/// Unit: a scratch folder is owner-only whatever the umask leaves (round 6, decision 7).
+#[cfg(unix)]
+#[test]
+fn folder_is_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let guard = Scratch::new("mode").expect("the folder is made");
+    let mode = std::fs::metadata(guard.path())
+        .expect("metadata")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+}

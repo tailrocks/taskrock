@@ -125,6 +125,13 @@ There are three kinds of tests.
   - `src/pr/restack/tests/never_written.rs`
   - `src/pr/restack/tests/remote_head.rs`
   - `src/pr/restack/tests/forward_rules.rs`
+  - `src/pr/restack/tests/layouts.rs`
+  - `src/pr/restack/tests/roots.rs`
+  - `src/pr/restack/tests/command_grammar.rs`
+  - `src/pr/restack/tests/forward_keys.rs`
+  - `src/pr/restack/tests/resolver.rs`
+  - `src/pr/restack/tests/pinned.rs`
+  - `src/pr/restack/tests/onto_from.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`
