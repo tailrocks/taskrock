@@ -161,7 +161,7 @@ fn i3b_a_tracked_alternates_file_is_never_borrowed() {
 const EVIL: &str = "[user]\n\temail = evil@example.com\n\tname = E\n";
 
 /// Refused naming `file` and the identity, with nothing sent and nothing pushed.
-fn refused_identity(
+pub(super) fn refused_identity(
     fx: &Fixture,
     server: &Server,
     result: &Result<u8, Error>,
@@ -283,5 +283,82 @@ fn i5b_a_committed_bare_config_is_refused_for_the_identity() {
         "I5b .bare/config holds user.*",
         feat,
         ".bare/config",
+    )]);
+}
+
+/// Adversary: `committer.*` from a tracked include, which Git prefers over `user.*`.
+#[test]
+fn adv_committer_section_in_tracked_include_is_refused() {
+    let evil = "[committer]\n\temail = evil@example.com\n\tname = E\n";
+    let mut rows = Vec::new();
+    let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    fx.track(&[("tree.gitconfig", evil)]);
+    fx.config("include.path", "../tree.gitconfig");
+    let shown = isolated()
+        .arg("-C")
+        .arg(fx.path())
+        .args(["var", "GIT_COMMITTER_IDENT"])
+        .output();
+    eprintln!(
+        "CONTROL plain git var: {}",
+        String::from_utf8_lossy(&shown.expect("git var").stdout).trim()
+    );
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        server: Some(&server),
+        ..Run::default()
+    }
+    .go(&fx);
+    report("ADV tracked include with [committer]", &result);
+    eprintln!(
+        "ADV pushed-by-evil: {:?}",
+        super::wrappers::pushed_by(&fx, "evil@example.com")
+    );
+    rows.push((
+        "ADV tracked include with [committer]".to_owned(),
+        refused_identity(&fx, &server, &result, "tree.gitconfig"),
+    ));
+    assert_rows(rows);
+}
+
+/// Adversary: the tracked include names no `user.*` itself; it includes a file outside every
+/// root that holds another identity, which then overrides the repository's own.
+#[test]
+fn adv_tracked_include_chains_to_an_outside_identity() {
+    let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
+    let other = fx.out.path().join("other-identity.gitconfig");
+    fs::write(
+        &other,
+        "[user]\n\temail = other@example.com\n\tname = Other\n",
+    )
+    .expect("other");
+    fx.track(&[(
+        "tree.gitconfig",
+        &format!("[include]\n\tpath = {}\n", other.display()),
+    )]);
+    fx.config("include.path", "../tree.gitconfig");
+    let shown = isolated()
+        .arg("-C")
+        .arg(fx.path())
+        .args(["var", "GIT_COMMITTER_IDENT"])
+        .output();
+    eprintln!(
+        "CONTROL plain git var: {}",
+        String::from_utf8_lossy(&shown.expect("git var").stdout).trim()
+    );
+    let server = Server::start(fx.out.path(), Mode::Open);
+    let result = Run {
+        server: Some(&server),
+        ..Run::default()
+    }
+    .go(&fx);
+    report("ADV tracked include chains outside", &result);
+    eprintln!(
+        "ADV pushed-by-other: {:?}",
+        super::wrappers::pushed_by(&fx, "other@example.com")
+    );
+    assert_rows(vec![(
+        "ADV tracked include chains outside".to_owned(),
+        refused_identity(&fx, &server, &result, "tree.gitconfig"),
     )]);
 }

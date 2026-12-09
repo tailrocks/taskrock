@@ -147,6 +147,7 @@ There are three kinds of tests.
   - `src/pr/restack/tests/hostile_spellings.rs`
   - `src/pr/restack/tests/identity.rs`
   - `src/pr/restack/tests/identity_roots.rs`
+  - `src/pr/restack/tests/identity_trust.rs`
   - `src/pr/restack/tests/path_guard.rs`
   - `src/pr/restack/tests/alternates.rs`
   - `src/pr/threads/tests/defer.rs`
