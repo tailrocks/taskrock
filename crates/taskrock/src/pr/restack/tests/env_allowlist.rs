@@ -161,6 +161,7 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
     symlink(&raw, &link).expect("link");
     let prog = raw.join("prog");
     executable(&prog, "#!/bin/sh\n");
+    std::fs::write(raw.join("cfg"), "Host *\n").expect("cfg");
     let text = |path: PathBuf| path.display().to_string();
     let rows: Vec<(&str, String)> = vec![
         ("HOME", text(raw.clone())),
@@ -172,6 +173,16 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
         ("GIT_SSH", text(prog.clone())),
         ("GIT_ASKPASS", text(prog.clone())),
         ("SSH_ASKPASS", text(link.join("prog"))),
+        ("GIT_SSH", text(link.join("prog"))),
+        ("GIT_ASKPASS", text(link.join("prog"))),
+        (
+            "GIT_SSH_COMMAND",
+            format!("ssh -F {}", link.join("cfg").display()),
+        ),
+        (
+            "GIT_SSH_COMMAND",
+            format!("ssh -F{}", link.join("cfg").display()),
+        ),
         ("GIT_SSH_COMMAND", format!("/bin/sh {}", prog.display())),
         (
             "GIT_SSH_COMMAND",
@@ -185,6 +196,37 @@ fn sealed_env_refuses_a_kept_value_naming_the_tree() {
         .map(|(name, value)| format!("{name}={value}"))
         .collect();
     assert!(accepted.is_empty(), "accepted:\n{}", accepted.join("\n"));
+}
+
+// Decision on round 4: a path is compared after it is canonicalized, and a path that does not
+// exist cannot run or be read, so it passes.
+
+#[test]
+fn sealed_env_accepts_a_path_that_does_not_exist() {
+    let (root, out) = (
+        Scratch::new("missing-root").expect("root"),
+        Scratch::new("missing-out").expect("out"),
+    );
+    let missing = out.path().join("missing");
+    let text = |path: PathBuf| path.display().to_string();
+    let rows: Vec<(&str, String)> = vec![
+        ("GIT_SSH", text(missing.join("ssh"))),
+        ("GIT_ASKPASS", text(missing.join("askpass"))),
+        ("GIT_SSH_COMMAND", text(missing.join("ssh"))),
+        (
+            "GIT_SSH_COMMAND",
+            format!("ssh -F {}", missing.join("cfg").display()),
+        ),
+    ];
+    let refused: Vec<String> = rows
+        .iter()
+        .filter_map(|(name, value)| {
+            Sealed::new(&env(&[(name, value.clone())]), root.path())
+                .err()
+                .map(|error| format!("{name}={value}: {error}"))
+        })
+        .collect();
+    assert!(refused.is_empty(), "refused:\n{}", refused.join("\n"));
 }
 
 // Security review 4, E2b: `BASH_ENV` makes every bash script the operator runs source a file.
