@@ -73,7 +73,7 @@ impl Token {
 }
 
 /// Standard base64 with padding.
-fn base64(text: &str) -> String {
+pub(super) fn base64(text: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in text.as_bytes().chunks(3) {
@@ -108,22 +108,42 @@ impl Remote {
         Self { url, token }
     }
 
-    /// The same token for another URL.
+    /// The same token for another URL: tests send a network command to a local server.
+    #[cfg(test)]
     #[must_use]
     pub fn with_url(&self, url: &str) -> Self {
         Self::new(url.to_owned(), self.token.clone())
     }
 
-    /// The settings of a network command: the token header for this URL only, and no redirect.
+    /// The settings of a network command: the token header for this URL only, no redirect, no
+    /// `for-each-ref` in the operator's repository to list the borrowed objects' refs (Git runs
+    /// its own shell builtin `exit 0` instead, which reads no config), and no background
+    /// maintenance in the private repository.
     #[must_use]
-    pub fn settings(&self) -> [(String, String); 2] {
+    pub fn settings(&self) -> [(String, String); 5] {
+        let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
         [
             (
                 format!("http.{}.extraHeader", self.url),
                 self.token.header(),
             ),
-            ("http.followRedirects".to_owned(), "false".to_owned()),
+            pair("http.followRedirects", "false"),
+            pair("core.alternateRefsCommand", "exit 0"),
+            pair("maintenance.auto", "false"),
+            pair("gc.auto", "0"),
         ]
+    }
+
+    /// `text` with the token, its header and its base64 replaced, for an error message.
+    #[must_use]
+    pub fn redact(&self, text: &str) -> String {
+        let header = self.token.header();
+        let encoded = header.trim_start_matches("Authorization: Basic ");
+        [header.as_str(), encoded, self.token.0.as_str()]
+            .iter()
+            .fold(text.to_owned(), |text, secret| {
+                text.replace(secret, "[redacted]")
+            })
     }
 }
 
@@ -150,29 +170,4 @@ pub trait Git {
     ///
     /// Returns the refusal text, or the error when the process cannot be started.
     fn run(&self, place: Place<'_>, args: &[&str]) -> Result<Output, String>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Token, base64};
-
-    #[test]
-    fn base64_matches_the_standard_alphabet_and_padding() {
-        assert_eq!(base64(""), "");
-        assert_eq!(base64("f"), "Zg==");
-        assert_eq!(base64("fo"), "Zm8=");
-        assert_eq!(base64("foo"), "Zm9v");
-        assert_eq!(
-            base64("x-access-token:gho_restack0test0token"),
-            "eC1hY2Nlc3MtdG9rZW46Z2hvX3Jlc3RhY2swdGVzdDB0b2tlbg=="
-        );
-    }
-
-    #[test]
-    fn a_token_is_one_word() {
-        assert!(Token::parse("gho_abc\n").is_ok());
-        for bad in ["", "\n", "a b", "a\nb", "a-b", "tok\n\n"] {
-            assert!(Token::parse(bad).is_err(), "{bad:?}");
-        }
-    }
 }

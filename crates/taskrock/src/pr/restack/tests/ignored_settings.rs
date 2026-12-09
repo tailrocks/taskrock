@@ -11,6 +11,7 @@ use super::http_remote::{DERIVED, Mode, Run, Server, served_by};
 use super::layouts::report;
 use super::operator_git::{COMMITTER, FAIL, Fixture, NO_ATTRIBUTES, Proxy, SSH};
 use super::real_git::{git, isolated};
+use super::roots_bytes::refused_include;
 use super::wrappers::{assert_rows, executable};
 
 /// Plain Git in `cwd` with `envs`, `HOME=<out>` and no prompt: the control that a plant is live.
@@ -81,7 +82,8 @@ pub(super) fn check(
     }
 }
 
-/// S1, S3 shape: a tracked config with `http.proxy` that the operator's config includes.
+/// S1, S3 shape: a tracked config with `http.proxy` that the operator's config includes. Since
+/// round 8 (decision 1) the include itself is refused before anything runs.
 fn tracked_proxy_row(name: &str, include: &str) {
     let proxy = Proxy::start();
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, DERIVED);
@@ -105,7 +107,7 @@ fn tracked_proxy_row(name: &str, include: &str) {
     report(name, &result);
     assert_rows(vec![(
         name.to_owned(),
-        check(&fx, &server, &result, Some((&proxy, before))),
+        refused_include(&fx, &server, &result, Some((&proxy, before))),
     )]);
 }
 
@@ -157,7 +159,7 @@ fn s2_a_tracked_helper_never_receives_the_operator_secret() {
     .go(&fx);
     report("S2 tracked credential.helper via ../ include", &result);
     let leaked = fs::read_to_string(&leak).unwrap_or_default();
-    let outcome = check(&fx, &server, &result, None).and_then(|()| {
+    let outcome = refused_include(&fx, &server, &result, None).and_then(|()| {
         leaked
             .is_empty()
             .then_some(())
@@ -205,7 +207,7 @@ fn s3_a_work_tree_inside_a_bare_git_dir_includes_nothing() {
     report("S3 repo.git/feat absolute include", &result);
     assert_rows(vec![(
         "S3".to_owned(),
-        check(&fx, &server, &result, Some((&proxy, before))),
+        refused_include(&fx, &server, &result, Some((&proxy, before))),
     )]);
 }
 
@@ -234,9 +236,10 @@ fn ssh_row(name: &str, fx: &Fixture, envs: Vec<(&'static str, String)>, cwd: &Pa
     assert_rows(vec![(name.to_owned(), check(fx, &server, &result, None))]);
 }
 
-/// S4 shape: `core.sshCommand` runs `gh` from a `PATH` that lists `other` and the alias of the
-/// tree. A negative control only: restack never reads `core.sshCommand`. `other` is `/usr/bin`,
-/// or a decoy `gh` that stands in for the runner's `/usr/bin/gh` (round 8, decision 6).
+/// S4 shape: `core.sshCommand` runs `gh` from a `PATH` that lists the alias of the tree first,
+/// then `other`, so the plant fires whatever `gh` `other` holds. A negative control only:
+/// restack never reads `core.sshCommand`. `other` is `/usr/bin`, or a decoy `gh` that stands in
+/// for the runner's `/usr/bin/gh` (round 8, decision 6).
 fn s4_row(name: &str, decoy: bool) {
     let mut fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
     fx.track(&[("bin/gh", &plant(&fx))]);
@@ -249,7 +252,7 @@ fn s4_row(name: &str, decoy: bool) {
         "/usr/bin".to_owned()
     };
     let alias = format!("{}/alias/bin", fx.out.path().display());
-    fx.config("core.sshCommand", &format!("env PATH={other}:{alias} gh"));
+    fx.config("core.sshCommand", &format!("env PATH={alias}:{other} gh"));
     ssh_row(name, &fx, vec![], &fx.path());
 }
 
@@ -371,5 +374,8 @@ fn s9_a_tracked_include_sets_no_committer() {
     }
     .go(&fx);
     report("S9 user.email from a ../ include", &result);
-    assert_rows(vec![("S9".to_owned(), check(&fx, &server, &result, None))]);
+    assert_rows(vec![(
+        "S9".to_owned(),
+        refused_include(&fx, &server, &result, None),
+    )]);
 }

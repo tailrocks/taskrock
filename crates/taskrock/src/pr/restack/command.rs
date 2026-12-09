@@ -12,7 +12,8 @@
 //!   The operator's `user.name` and `user.email` are its only operator settings;
 //! - [`Place::Network`] runs `fetch` and `push` on the private repository, from the empty
 //!   directory, over HTTPS to one [`Remote`]: its token header scoped to its URL, no redirect,
-//!   no prompt, and no other setting.
+//!   no prompt, no read of the operator's repository and no background maintenance. A
+//!   failure keeps Git's standard error with the token removed.
 //!
 //! The private repository is removed when the `RealGit` is dropped.
 
@@ -26,7 +27,7 @@ use std::{
 use crate::scratch::{self, Scratch};
 
 use super::{
-    Git, Output, Place, Query,
+    Git, Output, Place, Query, Remote,
     program_path::inside_any,
     sealed::{self, Sealed, no_work_tree},
 };
@@ -268,9 +269,24 @@ impl Git for RealGit {
                 command
                     .arg(format!("--git-dir={}", git_dir.display()))
                     .args(args);
-                command
+                return network(command, remote, args);
             }
         };
         finish(Ok(command))
     }
+}
+
+/// Run a network command. A failure keeps Git's standard error, with every form of the token
+/// replaced, after `<command> failed`.
+fn network(mut command: Command, remote: &Remote, args: &[&str]) -> Result<Output, String> {
+    let result = command.output().map_err(|error| error.to_string())?;
+    if result.status.success() {
+        return Ok(Output {
+            success: true,
+            text: String::from_utf8_lossy(&result.stdout).into_owned(),
+        });
+    }
+    let stderr = remote.redact(String::from_utf8_lossy(&result.stderr).trim());
+    let verb = args.first().copied().unwrap_or("git");
+    Err(format!("{verb} failed: {stderr}"))
 }

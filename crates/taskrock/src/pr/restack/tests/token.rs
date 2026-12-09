@@ -166,7 +166,8 @@ fn t5_a_redirect_is_not_followed_and_no_other_host_gets_the_token() {
     report("T5 302 to a second server", &result);
     let seen = other.requests();
     eprintln!("ROW   redirect={:?} other={seen:?}", redirect.requests());
-    let refused = matches!(&result, Err(Error::Refused(text)) if text == "fetch failed");
+    let refused =
+        matches!(&result, Err(Error::Refused(text)) if text.starts_with("fetch failed: "));
     let outcome = if refused && seen.is_empty() && fx.pushed() == fx.old {
         Ok(())
     } else {

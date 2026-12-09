@@ -11,7 +11,10 @@ fn main() -> std::process::ExitCode {
     } else {
         RealGh::default()
     };
-    match taskrock::run(&cli, &gh) {
+    let result = taskrock::run(&cli, &gh);
+    // The sealed environment lives in a static, which is never dropped.
+    taskrock::pr::restack::Sealed::clean_up_process();
+    match result {
         Ok(code) => std::process::ExitCode::from(code),
         Err(error) => {
             eprintln!("error: {error}");

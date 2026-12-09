@@ -14,8 +14,8 @@ use std::{
 use crate::error::Error;
 
 use super::http_remote::{DERIVED, Mode, Run, Server};
-use super::layouts::{path_of, report};
-use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES};
+use super::layouts::{path_of, refused_unrun, report};
+use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, Proxy};
 use super::roots::linked;
 use super::roots_order::{LIAR, logging_git};
 use super::wrappers::assert_rows;
@@ -122,6 +122,22 @@ pub(super) fn refused_unspawned(
              {calls} calls, {requests} requests"
         )),
     }
+}
+
+/// Round 8, decision 1: a config with an include is refused before anything runs. The planted
+/// program, the proxy (contacted `before` times by the control) and the server see nothing.
+pub(super) fn refused_include(
+    fx: &Fixture,
+    server: &Server,
+    result: &Result<u8, Error>,
+    proxy: Option<(&Proxy, usize)>,
+) -> Result<(), String> {
+    refused_unrun(fx, result, &["(an include)", "restack refuses it"])?;
+    let requests = server.requests().len();
+    let hits = proxy.map_or(0, |(proxy, before)| proxy.hits() - before);
+    (requests == 0 && hits == 0)
+        .then_some(())
+        .ok_or_else(|| format!("{requests} requests and {hits} proxy hits after the refusal"))
 }
 
 /// Write `bytes` to `file`, run from the operator's directory with `bin` first on `PATH`.

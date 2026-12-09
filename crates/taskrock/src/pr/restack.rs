@@ -11,7 +11,9 @@ use crate::{
 };
 
 mod command;
+mod config_bytes;
 mod git;
+mod landing;
 mod launch;
 mod program_path;
 mod rebase;
@@ -26,7 +28,7 @@ const EOO: &str = "--end-of-options";
 
 /// The first Git release with `GIT_ATTR_SOURCE`, which keeps the pull request's
 /// `.gitattributes` out of the rebase.
-const MIN_GIT: (u32, u32) = (2, 40);
+const MIN_GIT: (u32, u32) = (2, 41);
 
 /// Rebase, verify with range-diff, and push the pull request branch.
 ///

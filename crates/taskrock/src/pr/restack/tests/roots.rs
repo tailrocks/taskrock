@@ -40,7 +40,8 @@ fn a_linked_worktree_include_of_the_main_tree_never_runs() {
     let result = fx.run_from(&linked, &ambient);
     report("linked include", &result);
     let token = fs::read_to_string(fx.path().join("prog.token")).ok();
-    let outcome = check_served(&fx, &result)
+    // Round 8, decision 1: the include is refused before anything runs.
+    let outcome = refused_unrun(&fx, &result, &["(an include)"])
         .and_then(|()| token.map_or(Ok(()), |seen| Err(format!("token seen: {seen}"))));
     assert_rows(vec![("linked include".to_owned(), outcome)]);
 }

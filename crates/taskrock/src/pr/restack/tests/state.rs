@@ -62,7 +62,7 @@ fn post_rebase_head_failure_pushes_nothing() {
     assert!(!git.ran("push"));
 }
 
-// Test review A17 (D4): Git older than 2.40 has no `GIT_ATTR_SOURCE`.
+// Test review A17 (D4), round 8: Git older than 2.41 has no `GIT_ATTR_SOURCE`.
 
 #[test]
 fn old_git_is_refused() {
@@ -70,7 +70,7 @@ fn old_git_is_refused() {
         ("git version 2.39.5 (Apple Git-154)\n", false),
         ("git version 2.9.5\n", false),
         ("not a version\n", false),
-        ("git version 2.40.0\n", true),
+        ("git version 2.40.0\n", false),
         // Round 8, decision 6 (security review 7 finding 3): `GIT_ATTR_SOURCE` came in 2.41.
         ("git version 2.40.1\n", false),
         ("git version 2.41.0\n", true),

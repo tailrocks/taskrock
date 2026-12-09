@@ -25,7 +25,8 @@ fn e1_e2_an_environment_proxy_carries_the_network_calls() {
         .go(&fx);
         let name = format!("E1/E2 {var}");
         report(&name, &result);
-        let failed = matches!(&result, Err(Error::Refused(text)) if text == "fetch failed");
+        let failed =
+            matches!(&result, Err(Error::Refused(text)) if text.starts_with("fetch failed: "));
         let outcome = if failed && proxy.hits() > 0 {
             Ok(())
         } else {

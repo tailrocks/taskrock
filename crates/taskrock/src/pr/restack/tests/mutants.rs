@@ -31,7 +31,7 @@ fn widened(gh_into_extra: bool) -> Result<(), String> {
     path.push(":");
     path.push(absolute_path());
     let env = vec![(OsString::from("PATH"), path)];
-    let roots = Roots::discover(tree.path());
+    let roots = Roots::discover(tree.path())?;
     let sealed = Sealed::with_roots(&env, tree.path(), roots.clone())?;
     let mut wider = roots;
     wider.add_tree(&out.path().join("extra"));

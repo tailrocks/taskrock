@@ -92,6 +92,9 @@ fn kind(name: &OsStr) -> Option<Kind> {
         .or_else(|| (name.starts_with("LC_")).then_some(Kind::Locale))
 }
 
+/// The sealed environment of this process: see [`Sealed::process`].
+static PROCESS: OnceLock<Result<Sealed, String>> = OnceLock::new();
+
 /// The sealed environment, the untrusted roots, the pinned `git` and `gh`, and an empty
 /// directory to run in.
 #[derive(Debug)]
@@ -115,10 +118,10 @@ impl Sealed {
     ///
     /// # Errors
     ///
-    /// Returns the refusal text when no ancestor of `cwd` holds `.git`, or as
-    /// [`Sealed::with_roots`].
+    /// Returns the refusal text when no ancestor of `cwd` holds `.git`, when the roots cannot be
+    /// read exactly from disk, or as `Sealed::with_roots`.
     pub fn new(env: &[(OsString, OsString)], cwd: &Path) -> Result<Self, String> {
-        let roots = Roots::discover(cwd);
+        let roots = Roots::discover(cwd)?;
         if roots.is_empty() {
             return Err(no_work_tree());
         }
@@ -181,7 +184,8 @@ impl Sealed {
     ///
     /// # Errors
     ///
-    /// As [`Sealed::widen`].
+    /// Returns the refusal text when a reported directory cannot be read exactly, or as
+    /// [`Sealed::widen`].
     pub(super) fn reported(self) -> Result<Self, String> {
         let mut roots = self.roots.clone();
         roots.reported(|args| {
@@ -191,7 +195,7 @@ impl Sealed {
             out.status
                 .success()
                 .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-        });
+        })?;
         self.widen(roots)
     }
 
@@ -234,9 +238,8 @@ impl Sealed {
     /// # Errors
     ///
     /// Returns the refusal text when the directory cannot be read, or as [`Sealed::new`] and
-    /// [`Sealed::reported`].
+    /// `Sealed::reported`.
     pub fn process() -> Result<&'static Self, String> {
-        static PROCESS: OnceLock<Result<Sealed, String>> = OnceLock::new();
         PROCESS
             .get_or_init(|| {
                 let cwd = std::env::current_dir().map_err(|_| no_work_tree())?;
@@ -244,6 +247,17 @@ impl Sealed {
             })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    /// Remove the temporary directories of [`Sealed::process`]. A value in a `static` is never
+    /// dropped, so the command calls this once it is done; running it twice, or before the
+    /// environment was sealed, does nothing.
+    pub fn clean_up_process() {
+        if let Some(Ok(sealed)) = PROCESS.get() {
+            for dir in [sealed.empty.path(), sealed.launcher.dir()] {
+                std::fs::remove_dir_all(dir).ok();
+            }
+        }
     }
 
     pub(super) fn env(&self) -> &Env {
