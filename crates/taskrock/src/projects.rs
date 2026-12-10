@@ -1,6 +1,7 @@
 //! Delivery and portfolio projects, told apart by a marker in the README.
 
 use serde_json::Value;
+use std::collections::HashSet;
 
 use crate::config::ProjectKind;
 use crate::error::Error;
@@ -13,6 +14,10 @@ mod tests;
 
 const PREFIX: &str = "<!-- taskrock:project ";
 const SUFFIX: &str = " -->";
+/// The most `projectsV2` pages `list` reads: 100 pages of 100, so at most 10,000 projects.
+/// When the 100th page still reports another page, `list` makes no further request and
+/// returns `Error::Json("projectsV2 exceeds 100 pages")` instead of a partial list.
+const MAX_PAGES: usize = 100;
 
 /// The marker at the end of a project README.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +67,7 @@ pub fn with_marker(readme: &str, marker: &Marker) -> String {
         .to_owned()
 }
 
-/// The open projects of an organization, from one GraphQL call.
+/// The open projects of an organization, following every `projectsV2` page.
 ///
 /// # Errors
 ///
@@ -70,20 +75,46 @@ pub fn with_marker(readme: &str, marker: &Marker) -> String {
 /// [`Error::Json`] when the answer is
 /// not JSON or a part is missing.
 pub fn list(gh: &dyn Gh, owner: &str) -> Result<Vec<OrgProject>, Error> {
-    let query = "query($o:String!){organization(login:$o){projectsV2(first:100){nodes{id number title readme public closed}}}}";
-    let data = github::graphql(gh, query, &serde_json::json!({"o": owner}))?;
-    let nodes = data
-        .pointer("/organization/projectsV2/nodes")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::Json("nodes".to_owned()))?;
+    let query = "query($o:String!,$cursor:String){organization(login:$o){projectsV2(first:100,after:$cursor){pageInfo{hasNextPage endCursor}nodes{id number title readme public closed}}}}";
     let mut projects = Vec::new();
-    for node in nodes {
-        if node["closed"].as_bool() == Some(true) {
-            continue;
+    let mut cursor: Option<String> = None;
+    let mut followed: HashSet<String> = HashSet::new();
+    for _ in 0..MAX_PAGES {
+        let variables = match cursor.as_deref() {
+            Some(value) => serde_json::json!({"o": owner, "cursor": value}),
+            None => serde_json::json!({"o": owner}),
+        };
+        let data = github::graphql(gh, query, &variables)?;
+        let page = data
+            .pointer("/organization/projectsV2")
+            .ok_or_else(|| Error::Json("projectsV2".to_owned()))?;
+        let nodes = page["nodes"]
+            .as_array()
+            .ok_or_else(|| Error::Json("nodes".to_owned()))?;
+        for node in nodes {
+            if node["closed"].as_bool() != Some(true) {
+                projects.push(parse_project(node)?);
+            }
         }
-        projects.push(parse_project(node)?);
+        let page_info = page
+            .get("pageInfo")
+            .ok_or_else(|| Error::Json("pageInfo".to_owned()))?;
+        let has_next = page_info["hasNextPage"]
+            .as_bool()
+            .ok_or_else(|| Error::Json("hasNextPage".to_owned()))?;
+        if !has_next {
+            return Ok(projects);
+        }
+        let next = page_info["endCursor"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| Error::Json("endCursor".to_owned()))?;
+        if !followed.insert(next.to_owned()) {
+            return Err(Error::Json("endCursor".to_owned()));
+        }
+        cursor = Some(next.to_owned());
     }
-    Ok(projects)
+    Err(Error::Json(format!("projectsV2 exceeds {MAX_PAGES} pages")))
 }
 
 /// The kind of one project. No marker means Delivery.
