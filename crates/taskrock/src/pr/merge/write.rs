@@ -114,7 +114,7 @@ fn enqueue(gh: &dyn Gh, snapshot: &PullSnapshot) -> Result<Land, Error> {
                 || Land::Refused(refusal("GitHub returned no merge queue entry")),
                 Land::Queued,
             )),
-        Err(Error::GraphQl { message }) => Ok(Land::Refused(refusal(&message))),
+        Err(Error::GraphQl { message }) => Ok(Land::Refused(enqueue_refusal(&message, snapshot))),
         Err(error) => Err(error),
     }
 }
@@ -133,6 +133,36 @@ fn squash(gh: &dyn Gh, link: &PullLink, snapshot: &PullSnapshot) -> Result<Land,
 
 fn refusal(message: &str) -> String {
     format!("GitHub refused the merge: {message}")
+}
+
+/// Add local evidence when GitHub says a required check is expected despite a passing read.
+fn enqueue_refusal(message: &str, snapshot: &PullSnapshot) -> String {
+    let refusal = refusal(message);
+    let comparable = message.trim_end_matches(|character: char| character.is_ascii_whitespace());
+    let Some(name) = expected_check(comparable) else {
+        return refusal;
+    };
+    let required = snapshot.required_checks.iter().any(|check| check == name);
+    let passed = snapshot.checks.iter().any(|check| {
+        check.name == name && check.completed && check.conclusion.as_deref() == Some("success")
+    });
+    if !required || !passed {
+        return refusal;
+    }
+    let (head, base) = (&snapshot.head_sha, &snapshot.base_ref);
+    format!(
+        "{refusal}\nThe local snapshot for head {head} recorded required check {name:?} as completed with success, yet GitHub says it expects this check. Possible causes: the check suite went stale when the pull request left the merge queue, or the check is required in the merge group and does not run there. To clear it, merge origin/{base} into the branch and push (push an empty commit when the branch already holds it): the new head gets fresh checks. Then get a new verdict for that head and run taskrock pr merge again. If GitHub still refuses, check that the workflow of {name:?} runs on merge_group."
+    )
+}
+
+/// Extract a named check only from GitHub's exact required-check expectation refusal of the
+/// enqueue. Names containing quotes or backslashes are ambiguous because this message has no
+/// documented escaping rule, so they do not receive local context.
+fn expected_check(message: &str) -> Option<&str> {
+    let name = message
+        .strip_prefix("Pull request Required status check \"")?
+        .strip_suffix("\" is expected.")?;
+    (!name.is_empty() && !name.contains(['"', '\\'])).then_some(name)
 }
 
 /// What GitHub said, without the `gh: ` prefix.

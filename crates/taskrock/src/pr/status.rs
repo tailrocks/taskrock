@@ -20,11 +20,10 @@ mod workflow;
 /// Returns the error of the config load or of the read of the pull request.
 pub fn verdict(gh: &dyn Gh, link: &PullLink) -> Result<(PullSnapshot, Verdict), Error> {
     let config = config::load::load(gh, &link.owner)?;
-    let captured = workflow::Capture::new(gh);
-    let mut snapshot = snapshot::read(&captured, link)?;
+    let mut snapshot = snapshot::read(gh, link)?;
     let mut judged = evaluate(&snapshot, &config, link);
     if judged.state == State::Ready {
-        workflow::veto(&captured, link, &mut snapshot);
+        workflow::veto(gh, link, &mut snapshot);
         judged = evaluate(&snapshot, &config, link);
     }
     Ok((snapshot, judged))
