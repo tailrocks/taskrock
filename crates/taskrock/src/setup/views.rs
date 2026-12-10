@@ -8,141 +8,12 @@ use crate::config::{self, ProjectKind};
 use crate::error::Error;
 use crate::github;
 use crate::projects::OrgProject;
+use specs::{DELIVERY, Layout, PORTFOLIO, ViewSpec};
+
+mod specs;
 
 #[cfg(test)]
 pub(super) mod tests;
-
-/// The layout of a view: GraphQL `BOARD_LAYOUT`, `TABLE_LAYOUT`, `ROADMAP_LAYOUT`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Layout {
-    Board,
-    Table,
-    Roadmap,
-}
-
-impl Layout {
-    fn graphql(self) -> &'static str {
-        match self {
-            Self::Board => "BOARD_LAYOUT",
-            Self::Table => "TABLE_LAYOUT",
-            Self::Roadmap => "ROADMAP_LAYOUT",
-        }
-    }
-}
-
-/// One view a project of a kind must have.
-struct ViewSpec {
-    name: &'static str,
-    layout: Layout,
-    filter: &'static str,
-    columns: &'static [&'static str],
-}
-
-const fn spec(
-    name: &'static str,
-    layout: Layout,
-    filter: &'static str,
-    columns: &'static [&'static str],
-) -> ViewSpec {
-    ViewSpec {
-        name,
-        layout,
-        filter,
-        columns,
-    }
-}
-
-const DELIVERY: &[ViewSpec] = &[
-    spec(
-        "Board",
-        Layout::Board,
-        "-type:Initiative,Epic",
-        &["Title", "Agent", "Model"],
-    ),
-    spec(
-        "Ready",
-        Layout::Table,
-        "is:open -is:blocked status:Todo -agent:Owner no:sub-issues-progress",
-        &[
-            "Title",
-            "Status",
-            "Milestone",
-            "Agent",
-            "Runtime",
-            "Model",
-            "Effort",
-        ],
-    ),
-    spec(
-        "Triage",
-        Layout::Table,
-        "status:Triage",
-        &["Title", "Status", "Repository", "Milestone"],
-    ),
-    spec(
-        "Needs you",
-        Layout::Table,
-        "is:open agent:Owner",
-        &["Title", "Status", "Milestone", "Parent issue"],
-    ),
-    spec(
-        "Requests",
-        Layout::Table,
-        "type:Feature",
-        &["Title", "Status", "Repository", "Milestone"],
-    ),
-    spec(
-        "All tasks",
-        Layout::Table,
-        "-type:Initiative,Epic",
-        &[
-            "Title",
-            "Status",
-            "Milestone",
-            "Agent",
-            "Runtime",
-            "Model",
-            "Effort",
-            "Review agent",
-            "Review runtime",
-            "Review model",
-            "Review effort",
-        ],
-    ),
-    spec(
-        "Tree",
-        Layout::Table,
-        "",
-        &[
-            "Title",
-            "Status",
-            "Milestone",
-            "Sub-issues progress",
-            "Agent",
-        ],
-    ),
-];
-
-const PORTFOLIO: &[ViewSpec] = &[
-    spec(
-        "Initiatives",
-        Layout::Table,
-        "type:Initiative",
-        &[
-            "Title",
-            "Status",
-            "Sub-issues progress",
-            "Start date",
-            "Target date",
-        ],
-    ),
-    spec(
-        "Roadmap",
-        Layout::Roadmap,
-        "type:Initiative",
-        &["Title", "Status", "Sub-issues progress"],
-    ),
-];
 
 /// The name of the view GitHub puts in a new project.
 const DEFAULT_VIEW: &str = "View 1";
@@ -318,11 +189,12 @@ fn fix(
         run.say(line(Action::Exists, spec.name));
         return Ok(());
     }
+    write(run, UPDATE, &input)?;
     run.say(line(
         Action::Update,
         &format!("{} ({})", spec.name, parts.join(", ")),
     ));
-    write(run, UPDATE, &input).map(|_| ())
+    Ok(())
 }
 
 /// Turn the default view into the first missing view: name, filter and
@@ -333,10 +205,6 @@ fn rename(
     spec: &ViewSpec,
     ids: &[(&str, String)],
 ) -> Result<(), Error> {
-    run.say(line(
-        Action::Update,
-        &format!("{DEFAULT_VIEW} (rename to {})", spec.name),
-    ));
     let mut input = json!({
         "viewId": view.id,
         "name": spec.name,
@@ -346,7 +214,12 @@ fn rename(
     if view.layout != spec.layout.graphql() {
         input["layout"] = spec.layout.graphql().into();
     }
-    write(run, UPDATE, &input).map(|_| ())
+    write(run, UPDATE, &input)?;
+    run.say(line(
+        Action::Update,
+        &format!("{DEFAULT_VIEW} (rename to {})", spec.name),
+    ));
+    Ok(())
 }
 
 /// Create a view, then set its filter: `createProjectV2View` has no filter
@@ -357,7 +230,6 @@ fn create(
     spec: &ViewSpec,
     ids: &[(&str, String)],
 ) -> Result<(), Error> {
-    run.say(line(Action::Create, spec.name));
     let mut input = json!({
         "projectId": project.id,
         "name": spec.name,
@@ -367,16 +239,20 @@ fn create(
         input["configuration"] = json!({"visibleFieldIds": field_ids(ids)});
     }
     let Some(data) = write(run, CREATE, &input)? else {
+        run.say(line(Action::Create, spec.name));
         return Ok(());
     };
     if spec.filter.is_empty() {
+        run.say(line(Action::Create, spec.name));
         return Ok(());
     }
     let id = data
         .pointer("/createProjectV2View/projectV2View/id")
         .and_then(Value::as_str)
         .ok_or_else(|| Error::Json("the answer has no created view".to_owned()))?;
-    write(run, UPDATE, &json!({"viewId": id, "filter": spec.filter})).map(|_| ())
+    write(run, UPDATE, &json!({"viewId": id, "filter": spec.filter}))?;
+    run.say(line(Action::Create, spec.name));
+    Ok(())
 }
 
 fn field_ids<'a>(ids: &'a [(&str, String)]) -> Vec<&'a str> {
@@ -388,7 +264,16 @@ fn write(run: &Run<'_>, query: &str, input: &Value) -> Result<Option<Value>, Err
     if run.dry_run {
         return Ok(None);
     }
-    github::graphql(run.gh, query, &json!({"i": input})).map(Some)
+    let data = github::graphql(run.gh, query, &json!({"i": input}))?;
+    if query == UPDATE
+        && data
+            .pointer("/updateProjectV2View/projectV2View/id")
+            .and_then(Value::as_str)
+            .is_none()
+    {
+        return Err(Error::Json("the answer has no updated view".to_owned()));
+    }
+    Ok(Some(data))
 }
 
 fn line(action: Action, name: &str) -> Change {
