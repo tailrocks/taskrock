@@ -1,0 +1,416 @@
+{
+  "mode": "steps",
+  "intro": {
+    "paragraph": "Roadmap-scale planning: large drafts, a safe apply and a local review loop.",
+    "problem": [
+      "An 859-issue, multi-organization roadmap was planned in a session with scripts that were thrown away: a 2,736-line converter, four embed notations, a graph checker, a cross-plan blocker file and a batch scheduler.",
+      "taskrock already checks cycles, routing and sections offline, and apply is idempotent by a marker.",
+      "What was missing is a draft that scales (subfolders, a project for each issue, a config for each organization), an apply that stops and resumes under GitHub's creation limit and trusts only its own markers, the draft as JSON for a review tool, an approval gate that goes stale when anything an issue writes changes, and an executive view that the owner can read in five minutes and that comes from the draft, so the words read and the issues approved have one source."
+    ],
+    "products": [],
+    "foundation": [],
+    "rules": [],
+    "decisionCount": 782
+  },
+  "notes": [],
+  "phases": [
+    {
+      "id": "v0.5.3",
+      "label": "v0.5.3",
+      "hue": 0
+    },
+    {
+      "id": "v0.6.0",
+      "label": "v0.6.0",
+      "hue": 90
+    },
+    {
+      "id": "v0.7.0",
+      "label": "v0.7.0",
+      "hue": 180
+    },
+    {
+      "id": "v0.8.0",
+      "label": "v0.8.0",
+      "hue": 270
+    }
+  ],
+  "steps": [
+    {
+      "n": 1,
+      "label": "Step 1",
+      "phase": "v0.5.3",
+      "name": "v0.5.3",
+      "short": "",
+      "plans": [
+        "roadmap-tooling"
+      ],
+      "reviewId": "roadmap-tooling/E-REL53",
+      "delivers": "",
+      "gets": "",
+      "critical": [],
+      "releases": [],
+      "contents": "",
+      "why": "",
+      "waits": "",
+      "decisions": [],
+      "counts": {
+        "epics": 1,
+        "tasks": 5,
+        "owner": 1
+      },
+      "waitsOn": [],
+      "laterWaits": [],
+      "unblocks": [
+        {
+          "step": 2,
+          "links": 2
+        },
+        {
+          "step": 3,
+          "links": 2
+        },
+        {
+          "step": 4,
+          "links": 1
+        }
+      ],
+      "epics": [
+        {
+          "id": "roadmap-tooling/E-REL53",
+          "title": "Release taskrock 0.5.3",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 5,
+          "all": 5,
+          "owner": 1
+        }
+      ],
+      "ownerTasks": [
+        {
+          "id": "roadmap-tooling/O-TAG53",
+          "note": "Approve the release v0.5.3",
+          "decided": false
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "label": "Step 2",
+      "phase": "v0.6.0",
+      "name": "v0.6.0",
+      "short": "",
+      "plans": [
+        "roadmap-tooling"
+      ],
+      "reviewId": "roadmap-tooling/E-CASE",
+      "delivers": "",
+      "gets": "",
+      "critical": [],
+      "releases": [],
+      "contents": "",
+      "why": "",
+      "waits": "",
+      "decisions": [],
+      "counts": {
+        "epics": 5,
+        "tasks": 26,
+        "owner": 1
+      },
+      "waitsOn": [
+        {
+          "step": 1,
+          "links": 2
+        }
+      ],
+      "laterWaits": [
+        {
+          "step": 4,
+          "links": 3
+        }
+      ],
+      "unblocks": [
+        {
+          "step": 3,
+          "links": 21
+        },
+        {
+          "step": 4,
+          "links": 20
+        }
+      ],
+      "epics": [
+        {
+          "id": "roadmap-tooling/E-CASE",
+          "title": "One case-insensitive RepoName type for every repository comparison",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 3,
+          "all": 3,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-DRAFT",
+          "title": "One draft holds a whole roadmap",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 12,
+          "all": 12,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-STOP",
+          "title": "`apply` stops cleanly on a limit and resumes safely",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 5,
+          "all": 5,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-GATE",
+          "title": "The approval gate: marks, plan identity and the owner allowlist",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 3,
+          "all": 3,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-REL60",
+          "title": "Release taskrock 0.6.0",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 3,
+          "all": 3,
+          "owner": 1
+        }
+      ],
+      "ownerTasks": [
+        {
+          "id": "roadmap-tooling/O-TAG60",
+          "note": "Approve the release v0.6.0",
+          "decided": false
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "label": "Step 3",
+      "phase": "v0.7.0",
+      "name": "v0.7.0",
+      "short": "",
+      "plans": [
+        "roadmap-tooling"
+      ],
+      "reviewId": "roadmap-tooling/E-QUALITY",
+      "delivers": "",
+      "gets": "",
+      "critical": [],
+      "releases": [],
+      "contents": "",
+      "why": "",
+      "waits": "",
+      "decisions": [],
+      "counts": {
+        "epics": 5,
+        "tasks": 39,
+        "owner": 5
+      },
+      "waitsOn": [
+        {
+          "step": 1,
+          "links": 2
+        },
+        {
+          "step": 2,
+          "links": 21
+        }
+      ],
+      "laterWaits": [],
+      "unblocks": [
+        {
+          "step": 4,
+          "links": 19
+        }
+      ],
+      "epics": [
+        {
+          "id": "roadmap-tooling/E-QUALITY",
+          "title": "Draft quality: what a converted roadmap must pass",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 2,
+          "all": 2,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-REVIEW",
+          "title": "The review app: executive view, marks, the loop with the owner and the signed receipt",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 27,
+          "all": 27,
+          "owner": 4
+        },
+        {
+          "id": "roadmap-tooling/E-TIME",
+          "title": "The computed timeline and the cut simulator",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 4,
+          "all": 4,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-REL70",
+          "title": "Release taskrock 0.7.0",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 3,
+          "all": 3,
+          "owner": 1
+        },
+        {
+          "id": "roadmap-tooling/E-SKILL",
+          "title": "The taskrock-plan skill for large plans",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 3,
+          "all": 3,
+          "owner": 0
+        }
+      ],
+      "ownerTasks": [
+        {
+          "id": "roadmap-tooling/O-CONFIG",
+          "note": "Add the milestones and the Risks section to the organization configs",
+          "decided": false
+        },
+        {
+          "id": "roadmap-tooling/O-CRED",
+          "note": "Create the apply credential: a GitHub App for each organization and the protected Environment",
+          "decided": false
+        },
+        {
+          "id": "roadmap-tooling/O-ORGCFG",
+          "note": "Protect the organization config and the apply workflow with a ruleset and CODEOWNERS",
+          "decided": false
+        },
+        {
+          "id": "roadmap-tooling/O-RECEIPT",
+          "note": "Create the apply signing key in 1Password and register its public key",
+          "decided": false
+        },
+        {
+          "id": "roadmap-tooling/O-TAG70",
+          "note": "Approve the release v0.7.0",
+          "decided": false
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "label": "Step 4",
+      "phase": "v0.8.0",
+      "name": "v0.8.0",
+      "short": "",
+      "plans": [
+        "roadmap-tooling"
+      ],
+      "reviewId": "roadmap-tooling/E-RULES",
+      "delivers": "",
+      "gets": "",
+      "critical": [],
+      "releases": [],
+      "contents": "",
+      "why": "",
+      "waits": "",
+      "decisions": [],
+      "counts": {
+        "epics": 4,
+        "tasks": 31,
+        "owner": 2
+      },
+      "waitsOn": [
+        {
+          "step": 1,
+          "links": 1
+        },
+        {
+          "step": 2,
+          "links": 20
+        },
+        {
+          "step": 3,
+          "links": 19
+        }
+      ],
+      "laterWaits": [],
+      "unblocks": [],
+      "epics": [
+        {
+          "id": "roadmap-tooling/E-RULES",
+          "title": "Large-plan rules: `check` rules",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 7,
+          "all": 7,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-PREVIEW",
+          "title": "Plan preview: schema and API explorers",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 14,
+          "all": 14,
+          "owner": 0
+        },
+        {
+          "id": "roadmap-tooling/E-MIGRATE",
+          "title": "The ExampleOrg roadmap as one reviewed draft",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 7,
+          "all": 7,
+          "owner": 1
+        },
+        {
+          "id": "roadmap-tooling/E-REL80",
+          "title": "Release taskrock 0.8.0",
+          "line": "",
+          "group": "roadmap-tooling",
+          "tasks": 3,
+          "all": 3,
+          "owner": 1
+        }
+      ],
+      "ownerTasks": [
+        {
+          "id": "roadmap-tooling/O-APPLY1",
+          "note": "Approve and run the first ExampleOrg apply with the tagged 0.7.0 release",
+          "decided": false
+        },
+        {
+          "id": "roadmap-tooling/O-TAG80",
+          "note": "Approve the release v0.8.0",
+          "decided": false
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "relaxed": {
+    "key": "",
+    "groups": []
+  },
+  "risks": [],
+  "totals": {
+    "steps": 4,
+    "epics": 15,
+    "tasks": 101,
+    "owner": 9,
+    "decisions": 782
+  }
+}
