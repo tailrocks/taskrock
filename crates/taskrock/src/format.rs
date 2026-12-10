@@ -111,14 +111,26 @@ struct Fence {
     column: usize,
 }
 
+/// The paragraph that the last line left open.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Paragraph {
+    #[default]
+    None,
+    /// A plain line continues it, and some blocks may not interrupt it.
+    Open,
+    /// It is in a block quote: a plain line continues it, and any block ends it.
+    Quoted,
+}
+
 /// What carries from one line to the next.
 #[derive(Default)]
 struct Blocks {
     fence: Option<Fence>,
     /// The content columns of the open list items, outermost first.
     items: Vec<usize>,
-    /// The last line was text, so a plain line may continue it lazily.
-    text: bool,
+    paragraph: Paragraph,
+    /// The last line was a list marker alone.
+    empty_item: bool,
 }
 
 /// Move `blocks` past `line`. True when the line is inside a block that an
@@ -133,10 +145,16 @@ fn advance(line: &str, blocks: &mut Blocks) -> bool {
         }
         blocks.fence = None;
     }
-    if !blank {
+    if blank {
+        // A blank line ends an item that has no content yet.
+        if blocks.empty_item {
+            blocks.items.pop();
+        }
+        blocks.paragraph = Paragraph::None;
+        blocks.empty_item = false;
+    } else {
         blocks.fence = opening(line, blocks);
     }
-    blocks.text = !blank && blocks.fence.is_none();
     false
 }
 
@@ -180,43 +198,117 @@ fn closes(line: &str, open: Fence) -> bool {
 /// The fence that `line`, outside any block, opens. Updates the list items,
 /// as a fence also follows their markers or sits on their continuation lines.
 fn opening(line: &str, blocks: &mut Blocks) -> Option<Fence> {
-    let (indent, mut text) = indent(line);
-    let after_indent = text.len();
+    let (indent, text) = indent(line);
+    let paragraph = std::mem::take(&mut blocks.paragraph);
+    blocks.empty_item = false;
+    let open_items = blocks.items.len();
     let starts_block = is_heading(text)
+        || is_thematic_break(text)
         || text.starts_with('>')
         || fence_run(text).is_some()
-        || list_content(text).is_some();
-    if starts_block || !blocks.text {
+        || list_item(text).is_some();
+    if starts_block || paragraph == Paragraph::None {
         blocks.items.retain(|column| *column <= indent);
     }
     if indent > blocks.items.last().map_or(3, |column| column + 3) {
+        blocks.paragraph = paragraph;
         return None;
     }
-    while let Some(content) = list_content(text) {
-        blocks.items.push(indent + after_indent - content.len());
-        text = content;
+    // The line is in the container of the open paragraph, not left of it.
+    let interrupting = paragraph == Paragraph::Open
+        && blocks.items.len() == open_items
+        && blocks.items.last().is_none_or(|column| *column <= indent);
+    if is_thematic_break(text) || (interrupting && is_underline(text)) {
+        return None;
     }
-    let (marker, length, info) = fence_run(text)?;
-    (marker != b'`' || !info.contains('`')).then(|| Fence {
-        marker,
-        length,
-        column: blocks.items.last().copied().unwrap_or(0),
+    let text = enter_items(indent, text, interrupting, blocks);
+    let fence = fence_run(text)
+        .filter(|(marker, _, info)| *marker != b'`' || !info.contains('`'))
+        .map(|(marker, length, _)| Fence {
+            marker,
+            length,
+            column: blocks.items.last().copied().unwrap_or(0),
+        });
+    let none = fence.is_some() || blocks.empty_item || is_heading(text) || text.starts_with("<!--");
+    let quoted = text.starts_with('>') || (!starts_block && paragraph == Paragraph::Quoted);
+    blocks.paragraph = match (none, quoted) {
+        (true, _) => Paragraph::None,
+        (false, true) => Paragraph::Quoted,
+        (false, false) => Paragraph::Open,
+    };
+    fence
+}
+
+/// Open the list items whose markers start `text`, and return what follows them.
+fn enter_items<'a>(
+    indent: usize,
+    mut text: &'a str,
+    mut interrupting: bool,
+    blocks: &mut Blocks,
+) -> &'a str {
+    let start = text.len();
+    while let Some(item) = list_item(text) {
+        if interrupting && !item.interrupts {
+            break;
+        }
+        interrupting = false;
+        blocks.items.push(indent + start - text.len() + item.width);
+        blocks.empty_item = item.content.is_empty();
+        text = item.content;
+    }
+    text
+}
+
+/// True when `text` is three or more `-`, `*` or `_`, with only blanks between.
+fn is_thematic_break(text: &str) -> bool {
+    let mut marks = text.chars().filter(|c| !matches!(c, ' ' | '\t'));
+    marks.next().is_some_and(|first| {
+        let rest = marks.try_fold(1, |count, c| (c == first).then_some(count + 1));
+        matches!(first, '-' | '*' | '_') && rest.is_some_and(|count| count >= 3)
     })
 }
 
-/// The content of the list item that `text` starts: after `-`, `*`, `+`, `1.` or
-/// `1)` and one to four spaces.
-fn list_content(text: &str) -> Option<&str> {
-    let after = text.strip_prefix(['-', '*', '+']).or_else(|| {
-        let number = text.trim_start_matches(|c: char| c.is_ascii_digit());
-        (number.len() < text.len())
-            .then(|| number.strip_prefix(['.', ')']))
-            .flatten()
-    })?;
+/// True when `text` underlines a setext heading.
+fn is_underline(text: &str) -> bool {
+    let text = text.trim_end();
+    !text.is_empty() && (text.bytes().all(|b| b == b'=') || text.bytes().all(|b| b == b'-'))
+}
+
+/// The start of a list item.
+struct Item<'a> {
+    /// The columns from the marker to the content of the item.
+    width: usize,
+    content: &'a str,
+    /// It may start in the middle of a paragraph.
+    interrupts: bool,
+}
+
+/// The list item that `text` starts: `-`, `*`, `+`, `1.` or `1)`, then one to
+/// four spaces and the content, or nothing. Only a bullet or the number 1, with
+/// content, interrupts a paragraph.
+fn list_item(text: &str) -> Option<Item<'_>> {
+    let number = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = &text[..text.len() - number.len()];
+    let after = if digits.is_empty() {
+        text.strip_prefix(['-', '*', '+'])?
+    } else {
+        number.strip_prefix(['.', ')'])?
+    };
+    let marker = text.len() - after.len();
+    if after.trim().is_empty() {
+        return Some(Item {
+            width: marker + 1,
+            content: "",
+            interrupts: false,
+        });
+    }
     let content = after.trim_start_matches(' ');
-    (1..=4)
-        .contains(&(after.len() - content.len()))
-        .then_some(content)
+    let spaces = after.len() - content.len();
+    (1..=4).contains(&spaces).then(|| Item {
+        width: marker + spaces,
+        content,
+        interrupts: digits.is_empty() || digits.trim_start_matches('0') == "1",
+    })
 }
 
 /// One message per bare issue number outside code.

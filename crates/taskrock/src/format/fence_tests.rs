@@ -130,3 +130,45 @@ fn a_tab_indents_to_the_next_multiple_of_four() {
         );
     }
 }
+
+#[test]
+fn only_a_list_from_one_with_content_interrupts_a_paragraph() {
+    for marker in ["2. ", "10) "] {
+        let body = format!("## A\nparagraph\n{marker}```\n   #12\n## B\nb\n");
+        assert_eq!(bare_numbers(&body).len(), 1, "{body}");
+    }
+    // `===` left of the item continues its paragraph, and so does `2.` under it.
+    let lazy = "## A\n- item\n===\n  2. ```\n     #12\n## B\nb\n";
+    assert_eq!(bare_numbers(lazy).len(), 1);
+    // `paragraph\n*` is one paragraph, so the fence is in no item.
+    assert_eq!(section("## A\nparagraph\n*\n  ```\n## B\n", "B"), None);
+    for before in [
+        "paragraph\n1. ",
+        "paragraph\n- ",
+        "paragraph\n\n2. ",
+        "- item\n2. ",
+        "1. item\n2. ",
+        "# title\n2. ",
+        "text\n---\n2. ",
+        "text\n===\n2. ",
+        "***\n2. ",
+        "<!-- note -->\n2. ",
+        "> quote\n2. ",
+        "> quote\nlazy\n2. ",
+    ] {
+        let body = format!("## A\n{before}```\n   #12\n## B\nb\n");
+        assert_eq!(bare_numbers(&body), Vec::<String>::new(), "{before}");
+        assert_eq!(section(&body, "B").as_deref(), Some("b"), "{before}");
+    }
+}
+
+#[test]
+fn a_marker_alone_on_its_line_starts_an_item() {
+    for marker in ["-", "*", "1.", "-   "] {
+        let body = format!("## A\n{marker}\n   ```\n   code\n## B\n#12\n");
+        assert_eq!(section(&body, "B").as_deref(), Some("#12"), "{body}");
+        assert_eq!(bare_numbers(&body).len(), 1, "{body}");
+    }
+    // An item that starts with a blank line is empty, so the fence is outside it.
+    assert_eq!(section("## A\n-\n\n  ```\n## B\n", "B"), None);
+}
