@@ -76,6 +76,7 @@ pub(super) fn base() -> FakeGh {
         .ok("pulls/5/reviews", "[[]]")
         .ok("issues/5/comments", "[[]]")
         .ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
+        .ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
         .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
         .ok("rules/branches", "[[]]")
         .ok("pulls/5", &pull("open", HEAD))

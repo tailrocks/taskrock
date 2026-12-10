@@ -17,46 +17,53 @@ struct State {
 
 #[derive(Deserialize)]
 struct Review {
-    commit_sha: String,
     #[serde(default)]
-    status: ReviewStatus,
+    commit_sha: Field<String>,
+    #[serde(default)]
+    status: Field<String>,
 }
 
 #[derive(Default)]
-enum ReviewStatus {
+enum Field<T> {
     #[default]
     Missing,
     Null,
-    Value(String),
+    Value(T),
 }
 
-impl<'de> Deserialize<'de> for ReviewStatus {
+impl<'de, T> Deserialize<'de> for Field<T>
+where
+    T: Deserialize<'de>,
+{
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
-        deserializer.deserialize_option(ReviewStatusVisitor)
+        deserializer.deserialize_option(FieldVisitor(std::marker::PhantomData))
     }
 }
 
-struct ReviewStatusVisitor;
+struct FieldVisitor<T>(std::marker::PhantomData<T>);
 
-impl<'de> Visitor<'de> for ReviewStatusVisitor {
-    type Value = ReviewStatus;
+impl<'de, T> Visitor<'de> for FieldVisitor<T>
+where
+    T: Deserialize<'de>,
+{
+    type Value = Field<T>;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a string or null review status")
+        formatter.write_str("a value or null")
     }
 
     fn visit_none<E>(self) -> Result<Self::Value, E> {
-        Ok(ReviewStatus::Null)
+        Ok(Field::Null)
     }
 
     fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
     where
         D: Deserializer<'de>,
     {
-        String::deserialize(deserializer).map(ReviewStatus::Value)
+        T::deserialize(deserializer).map(Field::Value)
     }
 }
 
@@ -71,24 +78,42 @@ pub(super) fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
     let state: Result<State, Error> =
         serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
     Some(state.and_then(|state| {
-        if matches!(state.code_review.status, ReviewStatus::Missing)
-            || matches!(state.security_review.status, ReviewStatus::Missing)
+        if matches!(state.code_review.commit_sha, Field::Missing)
+            || matches!(state.security_review.commit_sha, Field::Missing)
+        {
+            return Err(Error::Json("Codex commit SHA is missing".to_owned()));
+        }
+        if matches!(state.code_review.status, Field::Missing)
+            || matches!(state.security_review.status, Field::Missing)
         {
             return Err(Error::Json("Codex review status is missing".to_owned()));
         }
         Ok(CodexFact {
-            code_sha: state.code_review.commit_sha,
-            code_status: review_status(state.code_review.status),
-            security_sha: state.security_review.commit_sha,
-            security_status: review_status(state.security_review.status),
+            code_sha: field_string(&state.code_review.commit_sha),
+            code_status: review_status(&state.code_review.commit_sha, state.code_review.status),
+            security_sha: field_string(&state.security_review.commit_sha),
+            security_status: review_status(
+                &state.security_review.commit_sha,
+                state.security_review.status,
+            ),
         })
     }))
 }
 
-fn review_status(status: ReviewStatus) -> String {
+fn field_string(field: &Field<String>) -> String {
+    match field {
+        Field::Value(value) => value.clone(),
+        Field::Missing | Field::Null => String::new(),
+    }
+}
+
+fn review_status(commit_sha: &Field<String>, status: Field<String>) -> String {
+    if matches!(commit_sha, Field::Null) {
+        return "pending".to_owned();
+    }
     match status {
-        ReviewStatus::Null | ReviewStatus::Missing => "pending".to_owned(),
-        ReviewStatus::Value(status) => status,
+        Field::Null | Field::Missing => "pending".to_owned(),
+        Field::Value(status) => status,
     }
 }
 
