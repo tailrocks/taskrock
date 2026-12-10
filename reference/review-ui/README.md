@@ -1,0 +1,46 @@
+# Review UI reference
+
+This folder is the owner-approved reference for what the taskrock review UI must be. The owner approved the preview on 2026-12-08 (decision Z-D8). The source is the review page prototype at commit `c31c66a`, with the private plan data removed. It is a reference, not the product: it is not part of the Cargo workspace, and no CI job builds or runs it.
+
+The data is the taskrock plan itself (`data/taskrock-review.json`, `proposal-taskrock.json`). `reference.config.json` serves only that plan.
+
+## Interaction rules
+
+These are the rules the owner approved. A change that breaks one is a regression.
+
+- Zoom never changes the level. The wheel, pinch and the `+` and `-` buttons only scale the canvas.
+- A click on a block selects it and opens the side panel. The panel shows what no block has room for: the full line, what the block waits for and unlocks, and the review actions.
+- A click on a block title enters the block. This is the only way in. The title is a real link.
+- A task group opens as a large dialog in the page. It has its own address (`?open=<group>`), so Back and Esc close it and the link can be shared.
+- An issue is a standalone page (`#/issue/<plan>/<key>`), not a dialog. A task card in the dialog has an "Open as page" action.
+- The logo goes home, to the map of the whole plan.
+- Simple and Advanced appear only where the two modes differ. Map levels have no mode switch.
+- The navigation reads Map, Plan, Review (and Milestones in Advanced).
+
+## Screenshots
+
+`screenshots/` holds the taskrock plan at 1440 and 390 px, light and dark, named `<view>-<width>-<theme>.png`:
+
+- `map-1-plan`, `map-2-part`, `map-3-group-board`: the levels of the map. The taskrock plan has no area level; a plan with areas gets a `map-3-area` shot.
+- `map-selected-panel`: a selected block with the side panel.
+- `task-group-dialog`, `task-card`: the task-group dialog, and a task card open in it.
+- `issue-page`, `plan`, `review`.
+
+Regenerate them with `bun scripts/shoot-reference.ts http://127.0.0.1:4185/` while the server below runs. It needs Chrome.
+
+## Run it
+
+Needs [Bun](https://bun.sh).
+
+```sh
+cd reference/review-ui
+bun install
+bun run build
+bun server.ts --config reference.config.json --port 4185
+```
+
+Open `http://127.0.0.1:4185/`. Marks are stored in `data/reviews-taskrock.json`, which git ignores. `bun run check` type-checks the source.
+
+## What was removed
+
+The prototype had a second plan with private company data, and tests and scripts built on that data. They are not here. The tests, the plan generator and the performance script are in the prototype history only.
