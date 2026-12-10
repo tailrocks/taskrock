@@ -110,3 +110,4 @@ fn codes(gh: &FakeGh) -> Vec<String> {
 
 mod boundary;
 mod cases;
+mod pages;
