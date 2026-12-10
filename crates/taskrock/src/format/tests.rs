@@ -31,6 +31,20 @@ fn a_heading_inside_a_fenced_block_starts_and_ends_nothing() {
 }
 
 #[test]
+fn a_shorter_fence_inside_a_long_fence_does_not_end_the_block() {
+    let body = "## A\n\n````markdown\n```\n## B\n#12\n````\n\ntext #7\n\n## B\nreal section\n";
+    assert_eq!(section(body, "B").as_deref(), Some("real section"));
+    assert_eq!(
+        section(body, "A").as_deref(),
+        Some("````markdown\n```\n## B\n#12\n````\n\ntext #7")
+    );
+    assert_eq!(
+        bare_numbers(body),
+        ["#7 is a bare issue number. Name the key instead"]
+    );
+}
+
+#[test]
 fn a_missing_section_is_reported() {
     let found = problems("## A\nx\n", &names(&["A", "B"]), &[]);
     assert_eq!(found, ["the section ## B is missing"]);

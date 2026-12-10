@@ -32,7 +32,7 @@ The workspace has one member, `crates/taskrock`. The file `src/main.rs` only par
 |---|---|---|
 | `cli` | `src/cli.rs` | The clap types `Cli` and `Command`. There is one variant for each command. |
 | `config` | `src/config.rs`, `src/config/` | The config of an organization. `config::parse` reads a file, `config::check` checks it offline and is the command `check <file>`, and `config::load` reads `<owner>/.github/taskrock.toml` and falls back to `config::default` when the file is missing. |
-| `format` | `src/format.rs` | The sections of an issue body. `format::section` reads one, `format::problems` checks a body against a format, and `format::bare_numbers` finds a bare `#123`. |
+| `format` | `src/format.rs`, `src/format/commonmark.rs`, `src/format/html.rs` | The sections of an issue body. `format::section` reads one, `format::problems` checks a body against a format, and `format::bare_numbers` finds a bare `#123`. `format::section` takes no heading from a code block or raw HTML, as the CommonMark parser `pulldown-cmark` reads them with tables and footnotes. `format::bare_numbers` takes a number only where GitHub would link it: not from a code block, a code span, a comment, a tag or the content of `<pre>` and `<code>`. |
 | `draft` | `src/draft.rs`, `src/draft/` | The draft in memory: `Plan`, `DraftIssue` and `Draft`. `draft::parse::read` reads a folder. `draft::check::check` checks it against the rules and the formats of a config, and `draft::check::run` is the command. Its children are `graph` and `body`. `draft::coverage` is the read-only report of `check --coverage`. |
 | `apply` | `src/apply.rs`, `src/apply/` | Creates the issues of a draft on GitHub. Its children are `blockers`, `create`, `existing`, `fields`, `marker`, `milestones`, `project`, `status` and `portfolio`. `status` sets Triage or Todo, and `portfolio` adds the initiatives to the portfolio project. |
 | `ready` | `src/ready.rs`, `src/ready/body.rs` | Sorts the open tasks into the ready, waiting on owner, in progress and blocked groups, and lists the problems of the plan. `body` reads the bodies, checks the build sections and finds the files that two tasks name. |
@@ -81,6 +81,8 @@ There are three kinds of tests.
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`
   - `src/draft/check/title_tests.rs`
+  - `src/format/fence_tests.rs`
+  - `src/format/html_tests.rs`
   - `src/github/items/project_tests.rs`
   - `src/link/pull_tests.rs`
   - `src/pr/snapshot/case_tests.rs`

@@ -1,31 +1,42 @@
 //! The sections of an issue body, checked against a format of the config.
 
+mod commonmark;
+#[cfg(test)]
+mod fence_tests;
+mod html;
+#[cfg(test)]
+mod html_tests;
 #[cfg(test)]
 mod tests;
+
+use std::ops::Range;
+
+use self::commonmark::Part;
 
 /// The text of section `name`, trimmed, or None when the heading is missing.
 ///
 /// A section is the lines after a line whose trimmed text is `## <name>`, up
-/// to the next line that starts with `## `. Lines inside fenced code blocks
-/// never start or end a section.
+/// to the next line that starts with `## `. A line in a code block or in raw
+/// HTML never starts or ends a section.
 #[must_use]
 pub fn section(body: &str, name: &str) -> Option<String> {
     let heading = format!("## {name}");
-    let mut fenced = false;
+    let hidden = Hidden::read(body);
     let mut found = false;
     let mut lines: Vec<&str> = Vec::new();
-    for line in body.lines() {
-        let fence = line.starts_with("```");
+    let mut end = 0;
+    for full in body.split_inclusive('\n') {
+        end += full.len();
+        let line = full.trim_end_matches(['\r', '\n']);
+        // Where the text of the line starts, after its indentation.
+        let shown = !hidden.contains(end - full.trim_start().len());
         if found {
-            if !fenced && line.starts_with("## ") {
+            if shown && line.starts_with("## ") {
                 break;
             }
             lines.push(line);
-        } else if !fenced && line.trim() == heading {
+        } else if shown && line.trim() == heading {
             found = true;
-        }
-        if fence {
-            fenced = !fenced;
         }
     }
     found.then(|| lines.join("\n").trim().to_owned())
@@ -103,49 +114,43 @@ fn outside_code(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
-/// One message per bare issue number outside code.
-#[must_use]
-pub fn bare_numbers(body: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut fenced = false;
-    for line in body.lines() {
-        if line.starts_with("```") {
-            fenced = !fenced;
-            continue;
-        }
-        if !fenced {
-            out.extend(line_numbers(line));
-        }
+/// The byte ranges of a body that `CommonMark` does not read as Markdown text:
+/// code blocks, code spans, HTML blocks and inline HTML. They are in order and
+/// do not overlap.
+struct Hidden(Vec<Range<usize>>);
+
+impl Hidden {
+    fn read(body: &str) -> Self {
+        let ranges = commonmark::parts(body)
+            .into_iter()
+            .filter_map(|(part, range)| {
+                matches!(part, Part::Code | Part::HtmlBlock | Part::InlineHtml).then_some(range)
+            });
+        Self(ranges.collect())
     }
-    out
+
+    fn contains(&self, at: usize) -> bool {
+        let next = self.0.partition_point(|range| range.end <= at);
+        self.0.get(next).is_some_and(|range| range.start <= at)
+    }
 }
 
-fn line_numbers(line: &str) -> Vec<String> {
-    let ticks: Vec<usize> = line.match_indices('`').map(|(index, _)| index).collect();
-    let paired = ticks.len() - ticks.len() % 2;
-    let in_span = |at: usize| {
-        ticks[..paired]
-            .chunks(2)
-            .any(|pair| at >= pair[0] && at <= pair[1])
-    };
-    let mut out = Vec::new();
-    let mut before: Option<char> = None;
-    for (index, ch) in line.char_indices() {
-        let bare_start = ch == '#'
-            && !in_span(index)
-            && before.is_none_or(|b| !(b.is_alphanumeric() || b == '&' || b == '/'));
-        if bare_start {
-            let digits: String = line[index + 1..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            if !digits.is_empty() {
-                out.push(format!(
-                    "#{digits} is a bare issue number. Name the key instead"
-                ));
-            }
-        }
-        before = Some(ch);
-    }
-    out
+/// One message per bare issue number that GitHub would link: one outside code,
+/// comments, tags and the content of `<pre>` and `<code>`.
+#[must_use]
+pub fn bare_numbers(body: &str) -> Vec<String> {
+    let unlinked = html::Unlinked::read(body);
+    body.match_indices('#')
+        .filter(|(at, _)| !unlinked.contains(*at))
+        .filter_map(|(at, _)| number_at(body, at))
+        .map(|digits| format!("#{digits} is a bare issue number. Name the key instead"))
+        .collect()
+}
+
+/// The digits of the bare issue number whose `#` is at byte `at` of `body`.
+fn number_at(body: &str, at: usize) -> Option<&str> {
+    let joined = body[..at].ends_with(|c: char| c.is_alphanumeric() || c == '&' || c == '/');
+    let rest = &body[at + 1..];
+    let length = rest.bytes().take_while(u8::is_ascii_digit).count();
+    (!joined && length > 0).then(|| &rest[..length])
 }
