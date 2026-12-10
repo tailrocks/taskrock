@@ -9,7 +9,7 @@ use crate::draft::{Draft, ParentMilestones, links};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get, is_status};
-use crate::link::IssueLink;
+use crate::link::{IssueLink, ascii_case_key};
 
 #[cfg(test)]
 mod flow_tests;
@@ -61,10 +61,12 @@ pub(super) fn resolve(
             .ok_or_else(|| Error::Json("id".to_owned()))?;
         check_room(draft, existing, &link, &value)?;
         if let Some(title) = value["milestone"]["title"].as_str() {
-            resolved.milestones.insert(link.url(), title.to_owned());
+            resolved
+                .milestones
+                .insert(ascii_case_key(&link.url()), title.to_owned());
         }
         resolved.found.insert(
-            link.url(),
+            ascii_case_key(&link.url()),
             Created {
                 link,
                 id,

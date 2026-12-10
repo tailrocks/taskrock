@@ -9,11 +9,13 @@ use crate::gh::Gh;
 use crate::github::{get, get_all, is_status};
 use crate::link::PullLink;
 
+mod check_runs;
+mod codex_status;
+
+pub(super) use check_runs::check_runs;
+
 /// The size of one page of a read that returns an object, so `get_all` cannot page it.
 const PAGE: u64 = 100;
-/// The bot that posts the state of its review as a hidden comment.
-const CODEX_BOT: &str = "chatgpt-codex-connector[bot]";
-const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 /// The start of the line that names the reviewer in the review of the manager.
 const REVIEWER: &str = "Reviewer:";
 
@@ -63,20 +65,6 @@ struct Repo {
 }
 
 #[derive(Deserialize)]
-struct Runs {
-    total_count: u64,
-    check_runs: Vec<Run>,
-}
-
-#[derive(Deserialize)]
-struct Run {
-    id: u64,
-    name: String,
-    status: String,
-    conclusion: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct Combined {
     total_count: u64,
     statuses: Vec<Status>,
@@ -117,18 +105,6 @@ struct Note {
 #[derive(Deserialize)]
 struct User {
     login: String,
-}
-
-#[derive(Deserialize)]
-struct State {
-    code_review: Review,
-    security_review: Review,
-}
-
-#[derive(Deserialize)]
-struct Review {
-    commit_sha: String,
-    status: String,
 }
 
 fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
@@ -172,6 +148,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         mergeable: pull.mergeable,
         mergeable_state: pull.mergeable_state.unwrap_or_else(|| "unknown".to_owned()),
         checks: Vec::new(),
+        check_sources: Vec::new(),
         required_checks: Vec::new(),
         verdicts: Vec::new(),
         threads: Vec::new(),
@@ -183,43 +160,6 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         problems: Vec::new(),
         threads_unread: Vec::new(),
     })
-}
-
-/// Read 2: the check runs of the head commit. The answer is an object.
-pub(super) fn check_runs(
-    gh: &dyn Gh,
-    link: &PullLink,
-    head: &str,
-    problems: &mut Vec<String>,
-) -> Result<Vec<CheckFact>, Error> {
-    let path = format!(
-        "{}/commits/{head}/check-runs?per_page={PAGE}",
-        link.repo_path()
-    );
-    let runs: Runs = decode(get(gh, &path)?)?;
-    if runs.total_count > PAGE {
-        problems.push(format!(
-            "The head commit has {} check runs and only {PAGE} were read.",
-            runs.total_count
-        ));
-    }
-    // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
-    // second check suite, so a name can come back more than once. Only its newest run, the one
-    // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
-    let mut facts: Vec<(u64, CheckFact)> = Vec::new();
-    for run in runs.check_runs {
-        let fact = CheckFact {
-            completed: run.status == "completed",
-            name: run.name,
-            conclusion: run.conclusion,
-        };
-        match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
-            Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
-            Some(_) => {}
-            None => facts.push((run.id, fact)),
-        }
-    }
-    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
 }
 
 /// Read 3: the combined commit status of the head commit.
@@ -316,9 +256,9 @@ pub(super) fn comments(
     for note in notes.iter().filter(|note| {
         note.user
             .as_ref()
-            .is_some_and(|user| user.login == CODEX_BOT)
+            .is_some_and(|user| codex_status::is_bot(&user.login))
     }) {
-        match note.body.as_deref().and_then(codex_state) {
+        match note.body.as_deref().and_then(codex_status::codex_state) {
             Some(Ok(fact)) => codex = Some(fact),
             Some(Err(error)) => {
                 problems.push(format!("The Codex review state does not parse: {error}."));
@@ -327,20 +267,6 @@ pub(super) fn comments(
         }
     }
     Ok(codex)
-}
-
-/// The Codex state in a comment body: `None` when it has no state.
-fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
-    let (_, after) = body.split_once(CODEX_MARKER)?;
-    let json = after.split_once(" -->").map_or(after, |(json, _)| json);
-    let state: Result<State, Error> =
-        serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
-    Some(state.map(|state| CodexFact {
-        code_sha: state.code_review.commit_sha,
-        code_status: state.code_review.status,
-        security_sha: state.security_review.commit_sha,
-        security_status: state.security_review.status,
-    }))
 }
 
 /// The verdict of a review body that has a line starting with `Reviewer:` and whose last

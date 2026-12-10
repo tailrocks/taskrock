@@ -12,6 +12,7 @@ use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get, get_all, is_status};
 use crate::link::IssueLink;
+use crate::link::ascii_case_key;
 
 #[cfg(test)]
 mod tests;
@@ -42,7 +43,7 @@ fn draft_repos(draft: &Draft) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut repos = Vec::new();
     for issue in &draft.issues {
-        if seen.insert(issue.repo.clone()) {
+        if seen.insert(ascii_case_key(&issue.repo)) {
             repos.push(issue.repo.clone());
         }
     }
