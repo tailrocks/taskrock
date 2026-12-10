@@ -31,7 +31,6 @@ pub struct CheckFact {
     pub name: String,
     pub completed: bool,
     pub conclusion: Option<String>,
-    pub app_id: Option<u64>,
 }
 
 /// A required check context and the GitHub App allowed to provide it, when pinned.
@@ -41,7 +40,8 @@ pub struct RequiredCheckFact {
     pub integration_id: Option<u64>,
 }
 
-/// One check run of the head commit, with what the workflow veto needs to map it to its run.
+/// One check run of the head commit, with its app and outcome, and what the workflow veto needs to
+/// map it to its run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckSource {
     pub id: u64,
@@ -49,6 +49,8 @@ pub struct CheckSource {
     pub app_slug: Option<String>,
     pub app_id: Option<u64>,
     pub suite_id: Option<u64>,
+    pub completed: bool,
+    pub conclusion: Option<String>,
 }
 
 /// A `VERDICT: PASS|FAIL head=<sha>` line at the end of a review that has a `Reviewer:` line.

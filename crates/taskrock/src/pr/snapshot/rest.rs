@@ -201,7 +201,6 @@ pub(super) fn statuses(
             name: status.context,
             completed,
             conclusion: conclusion.map(str::to_owned),
-            app_id: None,
         });
     }
     Ok(facts)

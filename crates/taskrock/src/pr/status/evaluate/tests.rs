@@ -63,7 +63,6 @@ pub(super) fn check(name: &str, conclusion: Option<&str>) -> CheckFact {
         name: name.into(),
         completed: true,
         conclusion: conclusion.map(Into::into),
-        app_id: None,
     }
 }
 

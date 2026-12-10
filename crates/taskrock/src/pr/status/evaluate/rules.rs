@@ -1,7 +1,7 @@
 //! The rules about the pull request itself and its checks.
 
 use super::Finding;
-use crate::pr::snapshot::{CheckFact, PullSnapshot};
+use crate::pr::snapshot::{CheckFact, CheckSource, PullSnapshot};
 use crate::pr::status::code::Code;
 use crate::stack;
 
@@ -101,7 +101,7 @@ pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
     let (mut pending, mut failed) = (Vec::new(), Vec::new());
     for name in names {
         let facts: Vec<&CheckFact> = snapshot.checks.iter().filter(|c| c.name == name).collect();
-        wrong_app(snapshot, name, &facts, out);
+        wrong_app(snapshot, name, out);
         if facts.is_empty() || facts.iter().any(|check| !check.completed) {
             pending.push(name.to_owned());
         } else if facts.iter().any(|check| fails(check)) {
@@ -130,20 +130,31 @@ pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
     }
 }
 
-fn wrong_app(snapshot: &PullSnapshot, name: &str, facts: &[&CheckFact], out: &mut Vec<Finding>) {
-    for required in snapshot
+/// A required check pinned to an app, whose newest run of the name succeeded from another known
+/// app while the newest run of the pinned app does not pass. Apps share a name, so the pinned app
+/// is judged by its own newest run, not by the one run that counts for the name.
+fn wrong_app(snapshot: &PullSnapshot, name: &str, out: &mut Vec<Finding>) {
+    let runs = || snapshot.check_sources.iter().filter(|run| run.name == name);
+    let Some(newest) = runs()
+        .max_by_key(|run| run.id)
+        .filter(|run| run.completed && run.conclusion.as_deref() == Some("success"))
+    else {
+        return;
+    };
+    let Some(app_id) = newest.app_id else {
+        return;
+    };
+    let pins = snapshot
         .required_check_apps
         .iter()
         .filter(|required| required.context == name)
-    {
-        let successful = facts
-            .iter()
-            .find(|check| check.completed && check.conclusion.as_deref() == Some("success"));
-        if let (Some(required_id), Some(Some(app_id))) = (
-            required.integration_id,
-            successful.map(|check| check.app_id),
-        ) && app_id != required_id
-        {
+        .filter_map(|required| required.integration_id);
+    for required_id in pins {
+        let satisfied = runs()
+            .filter(|run| run.app_id == Some(required_id))
+            .max_by_key(|run| run.id)
+            .is_some_and(passes);
+        if !satisfied {
             out.push(Finding::new(
                 Code::RequiredCheckWrongApp,
                 format!(
@@ -153,6 +164,14 @@ fn wrong_app(snapshot: &PullSnapshot, name: &str, facts: &[&CheckFact], out: &mu
             ));
         }
     }
+}
+
+fn passes(run: &CheckSource) -> bool {
+    run.completed
+        && run
+            .conclusion
+            .as_deref()
+            .is_some_and(|conclusion| PASSING.contains(&conclusion))
 }
 
 /// A completed check whose conclusion stops the merge. A missing conclusion is `unknown_state`.

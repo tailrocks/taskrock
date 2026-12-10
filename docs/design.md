@@ -156,7 +156,7 @@ The [README](../README.md) does not yet list the three `pr` commands. The skills
 
 | Finding | Kind | Owner | Condition |
 | --- | --- | --- | --- |
-| `required_check_wrong_app` | Wait | CI | A required check pinned to a known GitHub App passed from a known, different GitHub App. Rerun it from the required app and refresh status. |
+| `required_check_wrong_app` | Wait | CI | `rules::wrong_app`, which `rules::checks` calls for each check it evaluates, and so never for a draft: the ruleset pins the required check to a GitHub App, the newest check run of that name on the head completed with `success` from a known, different app, and the newest run of that name from the pinned app is missing or did not complete with `success`, `neutral` or `skipped`. Rerun it from the required app and refresh status. |
 
 `status::verdict` calls `workflow::veto` only when the baseline verdict is READY. For a passing required Actions check, it associates the selected check suite with an exact-head workflow run. A newer unfinished run of the same workflow, head repository, branch and exact pull request event without that check adds `checks_pending`. A selected manual-event check, or incomplete or ambiguous lineage data, adds `unknown_state`. Other checks and baseline verdicts retain their existing behavior. GitHub still decides a merge after the snapshot.
 

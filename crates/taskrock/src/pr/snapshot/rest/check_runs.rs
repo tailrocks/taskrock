@@ -78,6 +78,8 @@ pub(in crate::pr::snapshot) fn check_runs(
             app_slug: run.app.as_ref().and_then(|app| app.slug.clone()),
             app_id: run.app.as_ref().and_then(|app| app.id),
             suite_id: run.check_suite.as_ref().map(|suite| suite.id),
+            completed: run.status == "completed",
+            conclusion: run.conclusion.clone(),
         })
         .collect();
     // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
@@ -89,7 +91,6 @@ pub(in crate::pr::snapshot) fn check_runs(
             completed: run.status == "completed",
             name: run.name,
             conclusion: run.conclusion,
-            app_id: run.app.as_ref().and_then(|app| app.id),
         };
         match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
             Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
