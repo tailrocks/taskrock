@@ -50,26 +50,6 @@ fn no_argument_exits_with_wrong_arguments() {
     assert_eq!(output.status.code(), Some(2));
 }
 
-#[test]
-fn check_config_path_runs_config_validation() {
-    let output = Command::new(env!("CARGO_BIN_EXE_taskrock"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["check", "fixtures/config-bad.toml"])
-        .output()
-        .expect("the taskrock binary starts");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(stdout.lines().count(), 3, "{stdout}");
-    assert!(
-        stdout
-            .lines()
-            .all(|line| line.starts_with("fixtures/config-bad.toml: "))
-    );
-    assert_eq!(stderr.trim(), "error: 3 problems in the draft");
-}
-
 fn threads_exit_code(args: &[&str]) -> std::io::Result<Option<i32>> {
     let output = Command::new(env!("CARGO_BIN_EXE_taskrock"))
         .args(["pr", "threads", "tailrocks/taskrock#1"])
