@@ -10,6 +10,11 @@ use crate::gh::Gh;
 use crate::github::{get, get_all, get_dated, is_status};
 use crate::link::PullLink;
 
+mod check_runs;
+pub(super) mod codex_status;
+
+pub(super) use check_runs::check_runs;
+
 /// The size of one page of a read that returns an object, so `get_all` cannot page it.
 const PAGE: u64 = 100;
 /// The start of the line that names the reviewer in the review of the manager.
@@ -61,20 +66,6 @@ struct Head {
 struct Repo {
     full_name: String,
     default_branch: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Runs {
-    total_count: u64,
-    check_runs: Vec<Run>,
-}
-
-#[derive(Deserialize)]
-struct Run {
-    id: u64,
-    name: String,
-    status: String,
-    conclusion: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +166,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         mergeable: pull.mergeable,
         mergeable_state: pull.mergeable_state.unwrap_or_else(|| "unknown".to_owned()),
         checks: Vec::new(),
+        check_sources: Vec::new(),
         required_checks: Vec::new(),
         verdicts: Vec::new(),
         threads: Vec::new(),
@@ -191,43 +183,6 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
         problems,
         threads_unread: Vec::new(),
     })
-}
-
-/// Read 2: the check runs of the head commit. The answer is an object.
-pub(super) fn check_runs(
-    gh: &dyn Gh,
-    link: &PullLink,
-    head: &str,
-    problems: &mut Vec<String>,
-) -> Result<Vec<CheckFact>, Error> {
-    let path = format!(
-        "{}/commits/{head}/check-runs?per_page={PAGE}",
-        link.repo_path()
-    );
-    let runs: Runs = decode(get(gh, &path)?)?;
-    if runs.total_count > PAGE {
-        problems.push(format!(
-            "The head commit has {} check runs and only {PAGE} were read.",
-            runs.total_count
-        ));
-    }
-    // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
-    // second check suite, so a name can come back more than once. Only its newest run, the one
-    // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
-    let mut facts: Vec<(u64, CheckFact)> = Vec::new();
-    for run in runs.check_runs {
-        let fact = CheckFact {
-            completed: run.status == "completed",
-            name: run.name,
-            conclusion: run.conclusion,
-        };
-        match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
-            Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
-            Some(_) => {}
-            None => facts.push((run.id, fact)),
-        }
-    }
-    Ok(facts.into_iter().map(|(_, fact)| fact).collect())
 }
 
 /// The first time GitHub created a check suite for this commit.

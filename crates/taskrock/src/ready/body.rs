@@ -9,6 +9,7 @@ use crate::gh::Gh;
 use crate::github::get_all;
 use crate::github::items::Item;
 use crate::link::IssueLink;
+use crate::link::ascii_case_key;
 
 #[cfg(test)]
 mod tests;
@@ -23,12 +24,18 @@ mod tests;
 /// Returns [`Error::Gh`] when `gh` fails, [`Error::Json`] when the answer is
 /// not JSON.
 pub(super) fn bodies(gh: &dyn Gh, scope: &[&Item]) -> Result<BTreeMap<IssueLink, String>, Error> {
-    let mut repos = BTreeSet::new();
+    let mut repos = BTreeMap::new();
     for item in scope {
-        repos.insert((item.link.owner.clone(), item.link.repo.clone()));
+        let key = (
+            ascii_case_key(&item.link.owner),
+            ascii_case_key(&item.link.repo),
+        );
+        repos
+            .entry(key)
+            .or_insert_with(|| (item.link.owner.clone(), item.link.repo.clone()));
     }
     let mut out = BTreeMap::new();
-    for (owner, repo) in repos {
+    for (_, (owner, repo)) in repos {
         let path = format!("repos/{owner}/{repo}/issues?state=open&per_page=100");
         for value in get_all(gh, &path)? {
             if value.get("pull_request").is_some() {

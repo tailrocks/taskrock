@@ -49,6 +49,7 @@ impl Scene {
             gh.ok("graphql", &self.ledger())
         };
         gh.ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
+            .ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
             .ok("check-suites", EMPTY_SUITES)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", "[[]]")

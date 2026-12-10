@@ -1,9 +1,10 @@
 //! One test per wait code.
 
 use super::independent::{CODEX, old, state, with};
-use super::{State, check, codes, judge, ready};
+use super::{State, Verdict, check, codes, judge, ready};
 use crate::config::{self, Required};
-use crate::pr::snapshot::{BotStatus, QueueEntry};
+use crate::pr::snapshot::case_tests::Case;
+use crate::pr::snapshot::{BotStatus, QueueEntry, read};
 
 #[test]
 fn evaluate_mergeability_pending_when_github_has_not_decided() {
@@ -37,6 +38,41 @@ fn evaluate_a_check_that_is_not_required_is_not_judged() {
     let mut snapshot = ready();
     snapshot.checks.push(check("Extra", Some("failure")));
     assert_eq!(judge(&snapshot).findings, []);
+}
+
+/// The pull 3033 after `edit`, without its bot threads, which would be findings.
+fn judged_3033(edit: impl FnOnce(&mut Case)) -> Verdict {
+    let mut case = Case::recorded(3033);
+    // Two minutes after the time that a comment without one gets.
+    case.date = "Thu, 26 Nov 2026 19:52:00 GMT".to_owned();
+    edit(&mut case);
+    let mut snapshot = read(&case.gh(), &case.link()).expect("snapshot reads");
+    assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
+    snapshot.threads.clear();
+    super::evaluate(&snapshot, &config::default(), &case.link())
+}
+
+#[test]
+fn evaluate_null_security_review_as_pending_when_codex_is_configured() {
+    let verdict = judged_3033(|case| {
+        case.comments =
+            include_str!("../../../../../fixtures/pr/comments-codex-security-unrun.json")
+                .to_owned();
+    });
+    assert!(codes(&verdict).contains(&"bot_review_pending"));
+}
+
+#[test]
+fn evaluate_null_codex_commit_sha_as_pending_for_the_current_head() {
+    let verdict = judged_3033(|case| {
+        case.comments = case.comments.replacen(
+            r#"\"commit_sha\":\"3b6cd7b7a4bea711be14782afc0bf464ac82fc13\""#,
+            r#"\"commit_sha\":null"#,
+            1,
+        );
+    });
+    assert!(codes(&verdict).contains(&"bot_review_pending"));
+    assert!(!codes(&verdict).contains(&"unknown_state"));
 }
 
 #[test]

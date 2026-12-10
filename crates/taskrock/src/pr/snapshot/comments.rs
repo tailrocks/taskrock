@@ -3,10 +3,9 @@
 use serde::Deserialize;
 
 use super::ledger::ReviewActor;
-use super::{BotReview, BotState, BotStatus, ReviewRequest, Timestamp};
-use crate::error::Error;
+use super::rest::codex_status::codex_state;
+use super::{BotState, ReviewRequest, Timestamp};
 
-const STATE_MARKER: &str = "<!-- codex-review-state:v1 ";
 const REQUEST_MARKER: &str = "<!-- taskrock-review-request:v1 ";
 
 #[derive(Debug, Default)]
@@ -27,20 +26,6 @@ pub(super) struct Comment {
     pub editor: Option<ReviewActor>,
 }
 
-#[derive(Deserialize)]
-struct State {
-    code_review: Review,
-    security_review: Review,
-}
-
-#[derive(Deserialize)]
-struct Review {
-    commit_sha: Option<String>,
-    status: Option<String>,
-    has_unresolved_findings: Option<bool>,
-    has_any_findings: Option<bool>,
-}
-
 impl Markers {
     /// Read request markers even when their author has disappeared.
     pub(super) fn request(&mut self, comment: &Comment) {
@@ -51,7 +36,7 @@ impl Markers {
 
     pub(super) fn state(&mut self, comment: &Comment, login: &str) {
         let seen = Timestamp::parse(&comment.updated_at);
-        match state(&comment.body, login, seen) {
+        match codex_state(&comment.body, login, seen) {
             Some(Ok(state)) => self.states.push(state),
             Some(Err(error)) => self.problems.push(format!(
                 "The review state of {login} does not parse: {error}."
@@ -78,35 +63,4 @@ fn request(body: &str, at: Option<Timestamp>) -> Option<ReviewRequest> {
         head: head.to_ascii_lowercase(),
         at: at?,
     })
-}
-
-/// The review state in a comment body. An unreadable time keeps the state from being trusted.
-fn state(body: &str, login: &str, seen: Option<Timestamp>) -> Option<Result<BotState, Error>> {
-    let (_, after) = body.split_once(STATE_MARKER)?;
-    let (json, _) = after.split_once(" -->")?;
-    let parsed: Result<State, Error> =
-        serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
-    Some(parsed.and_then(|state| {
-        let seen_at = seen.ok_or_else(|| Error::Json("the comment has no readable time".into()))?;
-        Ok(BotState {
-            login: login.to_owned(),
-            code: review(state.code_review),
-            security: review(state.security_review),
-            seen_at,
-        })
-    }))
-}
-
-/// Only `completed` satisfies a review; failed or unrecognized terminal statuses are blockers.
-fn review(raw: Review) -> BotReview {
-    BotReview {
-        sha: raw.commit_sha.unwrap_or_default(),
-        status: match raw.status.as_deref() {
-            Some("completed") => BotStatus::Completed,
-            Some("running" | "pending") | None => BotStatus::Running,
-            Some(_) => BotStatus::Failed,
-        },
-        findings: raw.has_unresolved_findings,
-        has_any_findings: raw.has_any_findings,
-    }
 }

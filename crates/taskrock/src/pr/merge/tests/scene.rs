@@ -204,6 +204,7 @@ impl Scene {
             .ok("issues/5/comments", &self.comments());
         let gh = gh.ok("graphql", &self.ledger());
         gh.ok("check-runs", &self.check_runs())
+            .ok("check-runs", &self.check_runs())
             .ok("check-suites", EMPTY_SUITES)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", RULES)
