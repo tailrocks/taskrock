@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::apply::create_issues;
+use crate::draft::ParentMilestones;
 use crate::gh::FakeGh;
 
 use super::super::tests::{FIELDS, MISSING, created, folder, not_found, options, post_bodies};
@@ -54,4 +55,20 @@ fn missing_milestone_is_created_once() {
     for body in post_bodies(&gh).into_iter().skip(2) {
         assert_eq!(body["milestone"], json!(4), "tasks reuse the milestone");
     }
+}
+
+#[test]
+fn milestones_list_a_repository_once_across_ascii_casing() {
+    let mut draft = crate::draft::parse::read(&folder()).expect("draft");
+    draft.plan.repo = "TAILROCKS/HOLLA".to_owned();
+    draft.issues[0].repo = "tailrocks/holla".to_owned();
+    let gh = FakeGh::new().ok("milestones?state=all", "[[]]");
+    let result = super::milestone_numbers(&gh, &draft, &ParentMilestones::new(), true);
+    assert!(result.is_ok(), "one milestone listing completes");
+    let listings = gh
+        .calls()
+        .iter()
+        .filter(|(call, _)| call.contains("milestones?state=all"))
+        .count();
+    assert_eq!(listings, 1, "one listing per repository");
 }

@@ -4,7 +4,7 @@ use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::get;
 use crate::link::PullLink;
-use crate::pr::snapshot::{CheckFact, PullSnapshot};
+use crate::pr::snapshot::{CheckFact, CheckSource, PullSnapshot};
 use serde::Deserialize;
 use std::cell::RefCell;
 
@@ -13,7 +13,6 @@ mod tests;
 
 pub(super) struct Capture<'a> {
     gh: &'a dyn Gh,
-    checks: RefCell<Option<String>>,
     rules: RefCell<Option<String>>,
 }
 
@@ -21,7 +20,6 @@ impl<'a> Capture<'a> {
     pub(super) fn new(gh: &'a dyn Gh) -> Self {
         Self {
             gh,
-            checks: RefCell::new(None),
             rules: RefCell::new(None),
         }
     }
@@ -30,11 +28,6 @@ impl<'a> Capture<'a> {
 impl Gh for Capture<'_> {
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, Error> {
         let result = self.gh.run(args, input);
-        if args.iter().any(|arg| arg.contains("/check-runs?"))
-            && let Ok(stdout) = &result
-        {
-            *self.checks.borrow_mut() = Some(crate::github::response_body(stdout).to_owned());
-        }
         if args.iter().any(|arg| arg.contains("/rules/branches/"))
             && let Ok(stdout) = &result
         {
@@ -44,28 +37,6 @@ impl Gh for Capture<'_> {
     }
 }
 
-#[derive(Deserialize)]
-struct Checks {
-    total_count: u64,
-    check_runs: Vec<Check>,
-}
-#[derive(Deserialize)]
-struct Check {
-    id: u64,
-    name: String,
-    app: Option<App>,
-    #[serde(rename = "check_suite")]
-    suite: Option<Suite>,
-}
-#[derive(Deserialize)]
-struct App {
-    slug: Option<String>,
-    id: Option<u64>,
-}
-#[derive(Deserialize)]
-struct Suite {
-    id: u64,
-}
 #[derive(Deserialize)]
 struct Runs {
     total_count: u64,
@@ -116,16 +87,8 @@ pub(super) fn veto(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapsho
     if snapshot.required_checks.is_empty() {
         return;
     }
-    let body = gh.checks.borrow();
-    let Some(checks): Option<Checks> = body
-        .as_ref()
-        .and_then(|body| serde_json::from_str(body).ok())
-    else {
-        snapshot
-            .problems
-            .push("The check sources could not be read.".into());
-        return;
-    };
+    // The runs are the ones the snapshot read twice and found stable, so none is missing.
+    let checks = snapshot.check_sources.clone();
     let rules = gh.rules.borrow();
     let mut missing_app = false;
     let candidates: Vec<_> = snapshot
@@ -133,15 +96,12 @@ pub(super) fn veto(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapsho
         .iter()
         .filter_map(|name| {
             checks
-                .check_runs
                 .iter()
                 .filter(|check| check.name == *name)
                 .max_by_key(|check| check.id)
+                .filter(|check| check.app_slug.as_deref() == Some("github-actions"))
                 .filter(|check| {
-                    check.app.as_ref().and_then(|app| app.slug.as_deref()) == Some("github-actions")
-                })
-                .filter(|check| {
-                    let id = check.app.as_ref().and_then(|app| app.id);
+                    let id = check.app_id;
                     let matched = rules
                         .as_deref()
                         .and_then(|rules| required_app(rules, name, id));
@@ -160,17 +120,11 @@ pub(super) fn veto(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapsho
     if candidates.is_empty() {
         return;
     }
-    if checks.total_count > checks.check_runs.len() as u64 {
-        snapshot
-            .problems
-            .push("The required check sources were truncated.".into());
-        return;
-    }
     let Some(runs) = read_runs(gh, link, snapshot) else {
         return;
     };
     for check in candidates {
-        assess(check, &checks.check_runs, &runs.workflow_runs, snapshot);
+        assess(check, &checks, &runs.workflow_runs, snapshot);
     }
 }
 
@@ -198,15 +152,14 @@ fn read_runs(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapshot) -> 
     Some(runs)
 }
 
-fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnapshot) {
+fn assess(check: &CheckSource, checks: &[CheckSource], runs: &[Run], snapshot: &mut PullSnapshot) {
     let matches: Vec<_> = runs
         .iter()
         .filter(|run| {
-            Some(run.check_suite_id) == check.suite.as_ref().map(|s| s.id)
-                && run.head_sha == snapshot.head_sha
+            Some(run.check_suite_id) == check.suite_id && run.head_sha == snapshot.head_sha
         })
         .collect();
-    if check.suite.is_none() || matches.len() != 1 {
+    if check.suite_id.is_none() || matches.len() != 1 {
         snapshot.problems.push(format!(
             "The Actions check {} has no unique workflow mapping.",
             check.name
@@ -250,8 +203,8 @@ fn assess(check: &Check, checks: &[Check], runs: &[Run], snapshot: &mut PullSnap
 }
 
 fn assess_newer(
-    check: &Check,
-    checks: &[Check],
+    check: &CheckSource,
+    checks: &[CheckSource],
     runs: &[Run],
     snapshot: &mut PullSnapshot,
     old: &Run,
@@ -307,13 +260,10 @@ fn same_repo(run: &Run, repo: &str) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case(repo))
 }
 
-fn has_check(check: &Check, checks: &[Check], run: &Run) -> bool {
+fn has_check(check: &CheckSource, checks: &[CheckSource], run: &Run) -> bool {
     checks.iter().any(|found| {
         found.name == check.name
-            && found
-                .suite
-                .as_ref()
-                .is_some_and(|suite| suite.id == run.check_suite_id)
-            && found.app.as_ref().and_then(|app| app.slug.as_deref()) == Some("github-actions")
+            && found.suite_id == Some(run.check_suite_id)
+            && found.app_slug.as_deref() == Some("github-actions")
     })
 }

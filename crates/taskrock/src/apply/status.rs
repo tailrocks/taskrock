@@ -11,6 +11,8 @@ use crate::gh::Gh;
 use crate::github::items::{Item, StatusField, project_items, set_status, status_field};
 
 #[cfg(test)]
+mod canonical_tests;
+#[cfg(test)]
 mod tests;
 
 const TRIAGE: &str = "Triage";

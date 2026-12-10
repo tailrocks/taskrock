@@ -72,9 +72,11 @@ There are three kinds of tests.
   - `src/apply/links/milestone_room_tests.rs`
   - `src/apply/links/milestone_tests.rs`
   - `src/apply/links/order_tests.rs`
+  - `src/apply/status/canonical_tests.rs`
   - `src/claim/body_tests.rs`
   - `src/claim/refuse_tests.rs`
   - `src/claim/release_tests.rs`
+  - `src/link/case_tests.rs`
   - `src/config/check/codex_tests.rs`
   - `src/draft/check/links_tests.rs`
   - `src/draft/check/root_tests.rs`
@@ -106,11 +108,15 @@ There are three kinds of tests.
   - `src/pr/status/render/tests/json.rs`
   - `src/pr/status/workflow/tests/cases.rs`
   - `src/pr/status/workflow/tests/boundary.rs`
+  - `src/pr/status/workflow/tests/responses.rs`
   - `src/ready/tests/rate_limit.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`
   - `src/pr/threads/tests/write.rs`
+  - `src/ready/body/tests/listing.rs`
+  - `src/ready/body/tests/problems.rs`
+  - `src/ready/body/tests/report.rs`
   - `src/setup/fields/tests/create.rs`
   - `src/setup/fields/tests/update.rs`
   - `src/setup/fields/tests/wanted.rs`

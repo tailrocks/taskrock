@@ -337,12 +337,14 @@ fn create(
     ids: &[(&str, String)],
 ) -> Result<(), Error> {
     run.say(line(Action::Create, spec.name));
-    let input = json!({
+    let mut input = json!({
         "projectId": project.id,
         "name": spec.name,
         "layout": spec.layout.graphql(),
-        "configuration": {"visibleFieldIds": field_ids(ids)},
     });
+    if spec.layout != Layout::Roadmap {
+        input["configuration"] = json!({"visibleFieldIds": field_ids(ids)});
+    }
     let Some(data) = write(run, CREATE, &input)? else {
         return Ok(());
     };

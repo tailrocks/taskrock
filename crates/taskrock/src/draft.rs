@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::fields::Routing;
 use crate::link::ProjectLink;
+use crate::link::ascii_case_key;
 
 #[cfg(test)]
 mod tests;
@@ -88,7 +89,13 @@ impl Draft {
         if issue.milestone.is_some() || self.plan.milestone.is_some() {
             return None;
         }
-        parents.get(issue.parent.as_deref()?).map(String::as_str)
+        let parent = issue.parent.as_deref()?;
+        let key = if links::is_link(parent) {
+            ascii_case_key(parent)
+        } else {
+            parent.to_owned()
+        };
+        parents.get(&key).map(String::as_str)
     }
 }
 

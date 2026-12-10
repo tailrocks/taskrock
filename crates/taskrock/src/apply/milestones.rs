@@ -8,6 +8,7 @@ use crate::draft::{Draft, ParentMilestones};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get_all, send};
+use crate::link::ascii_case_key;
 
 #[cfg(test)]
 mod tests;
@@ -38,23 +39,23 @@ pub(super) fn milestone_numbers(
         let have = listed(gh, &repo)?;
         check_plan_milestone(draft, &repo, &have)?;
         for (title, number) in inherited_numbers(draft, &repo, parents, &have)? {
-            numbers.insert((repo.clone(), title), number);
+            numbers.insert((ascii_case_key(&repo), title), number);
         }
         listings.push((repo, have));
     }
     for (repo, have) in listings {
         for title in wanted_titles(draft, &repo) {
             if let Some(number) = have.get(&title) {
-                numbers.insert((repo.clone(), title), *number);
+                numbers.insert((ascii_case_key(&repo), title), *number);
             } else if !dry_run {
                 let number = create(gh, &repo, &title, description(draft, &title))?;
-                numbers.insert((repo.clone(), title), number);
+                numbers.insert((ascii_case_key(&repo), title), number);
             }
         }
         if let Some(title) = &draft.plan.milestone
             && let Some(number) = have.get(title)
         {
-            numbers.insert((repo, title.clone()), *number);
+            numbers.insert((ascii_case_key(&repo), title.clone()), *number);
         }
     }
     Ok(numbers)
@@ -72,10 +73,9 @@ fn check_plan_milestone(
     let Some(title) = &draft.plan.milestone else {
         return Ok(());
     };
-    let used = draft
-        .issues
-        .iter()
-        .any(|issue| issue.repo == repo && issue.milestone.is_none());
+    let used = draft.issues.iter().any(|issue| {
+        ascii_case_key(&issue.repo) == ascii_case_key(repo) && issue.milestone.is_none()
+    });
     if used && !have.contains_key(title) && !wanted_titles(draft, repo).contains(title) {
         return Err(Error::Project(format!(
             "no milestone {title} in {repo}. Run taskrock setup"
@@ -93,7 +93,11 @@ fn inherited_numbers(
     have: &BTreeMap<String, u64>,
 ) -> Result<BTreeMap<String, u64>, Error> {
     let mut numbers = BTreeMap::new();
-    for issue in draft.issues.iter().filter(|issue| issue.repo == repo) {
+    for issue in draft
+        .issues
+        .iter()
+        .filter(|issue| ascii_case_key(&issue.repo) == ascii_case_key(repo))
+    {
         let Some(title) = draft.inherited(issue, parents) else {
             continue;
         };
@@ -112,7 +116,7 @@ fn draft_repos(draft: &Draft) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut repos = Vec::new();
     for repo in std::iter::once(&draft.plan.repo).chain(draft.issues.iter().map(|i| &i.repo)) {
-        if seen.insert(repo.clone()) {
+        if seen.insert(ascii_case_key(repo)) {
             repos.push(repo.clone());
         }
     }
@@ -125,7 +129,7 @@ fn wanted_titles(draft: &Draft, repo: &str) -> Vec<String> {
     let mut titles = Vec::new();
     for issue in &draft.issues {
         if let Some(title) = &issue.milestone
-            && issue.repo == repo
+            && ascii_case_key(&issue.repo) == ascii_case_key(repo)
             && seen.insert(title.clone())
         {
             titles.push(title.clone());

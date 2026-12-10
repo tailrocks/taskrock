@@ -25,15 +25,6 @@ fn get_rejects_text_that_is_not_json() {
 }
 
 #[test]
-fn get_all_joins_pages() {
-    let gh = FakeGh::new().ok("api", "[[1,2],[3]]");
-    assert_eq!(
-        get_all(&gh, "path").expect("pages"),
-        [json!(1), json!(2), json!(3)]
-    );
-}
-
-#[test]
 fn get_all_joins_pages_without_including_headers() {
     let gh = FakeGh::new().ok("api", "[[1,2],[3]]");
     assert_eq!(
