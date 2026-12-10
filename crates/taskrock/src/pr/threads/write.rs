@@ -17,6 +17,12 @@ fn marker(thread: &ThreadFact) -> String {
     format!("<!-- taskrock:{} -->", thread.id)
 }
 
+/// True when the last non-blank line of `body` is `marker`, where `settle` writes it. A marker
+/// anywhere else is a quote, and no text before it, such as an unclosed fence, can hide it.
+fn has_marker(body: &str, marker: &str) -> bool {
+    body.lines().rev().find(|line| !line.trim().is_empty()) == Some(marker)
+}
+
 /// Reply to `thread` with `text`, unless a reply of taskrock is already there,
 /// then resolve it. A rerun after a crash between the two writes only resolves.
 pub(super) fn settle(
@@ -26,7 +32,7 @@ pub(super) fn settle(
     text: &str,
 ) -> Result<(), Error> {
     let marker = marker(thread);
-    if !thread.bodies.iter().any(|body| body.contains(&marker)) {
+    if !thread.bodies.iter().any(|body| has_marker(body, &marker)) {
         reply(gh, link, thread, &format!("{text}\n\n{marker}"))?;
     }
     resolve(gh, thread)
