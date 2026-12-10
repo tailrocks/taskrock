@@ -1,5 +1,8 @@
 //! The marker line that links a GitHub issue to its draft.
 
+#[cfg(test)]
+mod tests;
+
 /// The marker that ends the body of the issue created from `key`.
 #[must_use]
 pub(super) fn marker(plan_id: &str, key: &str) -> String {
