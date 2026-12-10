@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
+use crate::config::{self, Reviewer};
 use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
 
@@ -13,6 +14,10 @@ pub(crate) struct Case {
     pub pull: String,
     pub checks: String,
     pub suites: String,
+    /// The events of the issue, read only when the head has a check suite.
+    pub events: String,
+    /// The reviewers whose state comments the read takes.
+    pub reviewers: Vec<Reviewer>,
     pub status: String,
     pub reviews: String,
     pub rules: Result<String, String>,
@@ -40,6 +45,8 @@ impl Case {
             pull: fixture("pull", &n),
             checks: fixture("checks", &n),
             suites: EMPTY_SUITES.to_owned(),
+            events: "[[]]".to_owned(),
+            reviewers: config::default().review.independent.reviewers,
             status: fixture("status", &n),
             reviews: fixture("reviews", &n),
             rules: Ok(fixture("rules", "main")),
@@ -70,6 +77,7 @@ impl Case {
         let gh = FakeGh::new()
             .ok(&format!("pulls/{n}/reviews"), &self.reviews)
             .ok("check-suites", &self.suites)
+            .ok("/events", &self.events)
             .ok("/status", &self.status);
         let gh = checks.iter().fold(gh, |gh, page| gh.ok("check-runs", page));
         let gh = match &self.rules {
@@ -134,8 +142,18 @@ pub(crate) fn ledger_comment(comment: &serde_json::Value) -> serde_json::Value {
         .as_str()
         .unwrap_or("2026-11-26T19:50:26Z");
     let updated = comment["updated_at"].as_str().unwrap_or(created);
-    json!({"body": comment["body"].as_str().unwrap_or(""), "author": author,
-        "createdAt": created, "updatedAt": updated, "lastEditedAt": null, "editor": null})
+    json!({"id": "IC", "body": comment["body"].as_str().unwrap_or(""), "author": author,
+        "createdAt": created, "updatedAt": updated, "lastEditedAt": null, "editor": null,
+        "userContentEdits": history(&[], None)})
+}
+
+/// One page of an edit history, by these editors.
+pub(crate) fn history(editors: &[serde_json::Value], next: Option<&str>) -> serde_json::Value {
+    let nodes: Vec<_> = editors
+        .iter()
+        .map(|editor| json!({"editor": editor}))
+        .collect();
+    json!({"pageInfo": {"hasNextPage": next.is_some(), "endCursor": next}, "nodes": nodes})
 }
 
 /// One complete page for each of the ledger's three connections.

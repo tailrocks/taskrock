@@ -2,14 +2,16 @@
 
 use serde_json::{Value, json};
 
-use crate::pr::snapshot::case_tests::{Case, ledger_page};
+use crate::pr::snapshot::case_tests::{Case, history, ledger_page};
 use crate::pr::snapshot::{PullSnapshot, ReviewChangeKind, read};
 use crate::pr::status;
+
+mod records;
 
 fn read_pages(pages: Vec<Result<String, String>>) -> PullSnapshot {
     let mut case = Case::recorded(2963);
     case.ledger = Some(pages);
-    read(&case.gh(), &case.link()).expect("the pull is read")
+    read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
 }
 
 fn next_event_page() -> String {
@@ -35,7 +37,7 @@ fn ledger_reads_deletions_on_later_pages_without_rereading_other_connections() {
     let second = ledger_page(&[], &[], &[event]);
     case.ledger = Some(vec![Ok(next_event_page()), Ok(second.to_string())]);
     let gh = case.gh();
-    let snapshot = read(&gh, &case.link()).expect("the pull is read");
+    let snapshot = read(&gh, &case.link(), &case.reviewers).expect("the pull is read");
     let changes = &snapshot.review_ledger.changes;
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].kind, ReviewChangeKind::CommentDeleted);
@@ -74,21 +76,9 @@ fn ledger_a_failed_later_page_makes_the_review_state_unknown() {
     );
 }
 
-#[test]
-fn ledger_an_unidentifiable_deletion_is_not_a_complete_ledger() {
-    let page = ledger_page(&[], &[], &[deletion(&Value::Null)]);
-    let snapshot = read_pages(vec![Ok(page.to_string())]);
-    assert!(
-        snapshot
-            .problems
-            .iter()
-            .any(|p| p.contains("deletion has no author"))
-    );
-}
-
 fn review(author: &Value) -> Value {
     json!({"id": "R", "state": "COMMENTED", "author": author, "isMinimized": false,
-        "lastEditedAt": null, "editor": null})
+        "lastEditedAt": null, "editor": null, "userContentEdits": history(&[], None)})
 }
 
 #[test]

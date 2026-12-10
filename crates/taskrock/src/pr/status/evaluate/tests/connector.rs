@@ -38,7 +38,7 @@ fn recorded(pr: u64, edit: impl FnOnce(&mut Value)) -> PullSnapshot {
     let ledger = ledger_page(std::slice::from_ref(&case["comment"]), &[], &[]);
     source.ledger = Some(vec![Ok(ledger.to_string())]);
     source.graphs = vec![graph.to_string()];
-    let found = read(&source.gh(), &source.link()).expect("the pull is read");
+    let found = read(&source.gh(), &source.link(), &source.reviewers).expect("the pull is read");
     assert_eq!(found.problems, [] as [String; 0]);
     let head = case["head"].as_str().expect("a head");
     let mut snapshot = ready();

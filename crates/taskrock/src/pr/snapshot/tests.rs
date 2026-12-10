@@ -5,7 +5,7 @@ use super::{BotStatus, PullState, Timestamp, read};
 use crate::gh::FakeGh;
 
 fn snapshot(case: &Case) -> super::PullSnapshot {
-    read(&case.gh(), &case.link()).expect("the pull is read")
+    read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn snapshot_pages_the_threads_by_cursor() {
     let mut case = Case::recorded(2963);
     case.graphs = vec![page(2, Some("C1"), 1), page(1, None, 1)];
     let gh = case.gh();
-    let snapshot = read(&gh, &case.link()).expect("the pull is read");
+    let snapshot = read(&gh, &case.link(), &case.reviewers).expect("the pull is read");
     assert_eq!(snapshot.threads.len(), 3);
     let calls = gh.calls();
     let threads = |input: &str| input.contains("reviewThreads");
@@ -110,16 +110,19 @@ fn snapshot_a_failed_read_is_a_problem_and_a_failed_pull_is_an_error() {
     case.graphs.clear();
     let problem = snapshot(&case).problems.remove(0);
     assert!(problem.starts_with("The review threads and the merge queue could not be read"));
-    assert!(read(&FakeGh::new(), &case.link()).is_err());
+    assert!(read(&FakeGh::new(), &case.link(), &case.reviewers).is_err());
 }
 
 #[test]
-fn snapshot_a_codex_comment_that_does_not_parse_is_a_problem() {
+fn snapshot_a_codex_comment_that_does_not_parse_is_kept_as_unreadable() {
     let mut case = Case::recorded(2963);
     case.comments = case.comments.replace(r#"{\"code_review\""#, r#"{\"nope\""#);
     let snapshot = snapshot(&case);
+    assert_eq!(snapshot.bot_states, []);
     assert!(
-        snapshot.bot_states.is_empty() && snapshot.problems[0].contains("chatgpt-codex-connector")
+        snapshot.unreadable_states[0]
+            .login
+            .contains("chatgpt-codex-connector")
     );
 }
 

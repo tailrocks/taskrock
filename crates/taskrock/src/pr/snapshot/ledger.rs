@@ -6,15 +6,21 @@ use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
 use super::comments::{Comment, Markers};
+use crate::config::Reviewer;
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::graphql;
 use crate::link::PullLink;
 
+mod edits;
+pub(super) use edits::Edit;
+
 #[cfg(test)]
 mod tests;
 
-const MAX_PAGES: usize = 10;
+/// The most pages of 100 that one connection is read for: a pull request with more than 10,000
+/// comments, reviews or deletion and dismissal events cannot be read.
+const MAX_PAGES: usize = 100;
 
 const QUERY: &str = "query ReviewLedger(
   $owner: String!, $name: String!, $n: Int!,
@@ -25,11 +31,17 @@ const QUERY: &str = "query ReviewLedger(
     pullRequest(number: $n) {
       comments(first: 100, after: $commentCursor) @include(if: $readComments) {
         pageInfo { hasNextPage endCursor }
-        nodes { body createdAt updatedAt author { ...Identity } lastEditedAt editor { ...Identity } }
+        nodes {
+          id body createdAt updatedAt author { ...Identity } lastEditedAt editor { ...Identity }
+          userContentEdits(first: 100) { ...History }
+        }
       }
       reviews(first: 100, after: $reviewCursor) @include(if: $readReviews) {
         pageInfo { hasNextPage endCursor }
-        nodes { id author { ...Identity } state isMinimized lastEditedAt editor { ...Identity } }
+        nodes {
+          id author { ...Identity } state isMinimized lastEditedAt editor { ...Identity }
+          userContentEdits(first: 100) { ...History }
+        }
       }
       timelineItems(first: 100, after: $eventCursor,
         itemTypes: [COMMENT_DELETED_EVENT, REVIEW_DISMISSED_EVENT]) @include(if: $readEvents) {
@@ -43,7 +55,11 @@ const QUERY: &str = "query ReviewLedger(
     }
   }
 }
-fragment Identity on Actor { login __typename }";
+fragment Identity on Actor { login __typename }
+fragment History on UserContentEditConnection {
+  pageInfo { hasNextPage endCursor }
+  nodes { editor { ...Identity } }
+}";
 
 /// A GitHub identity, with the kind of account identified by GitHub.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -128,14 +144,14 @@ struct Pull {
     timeline_items: Option<Page<Event>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Page<T> {
+pub(super) struct Page<T> {
     page_info: PageInfo,
     nodes: Vec<T>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PageInfo {
     has_next_page: bool,
@@ -151,6 +167,7 @@ struct Review {
     is_minimized: bool,
     last_edited_at: Option<String>,
     editor: Option<ReviewActor>,
+    user_content_edits: Page<Edit>,
 }
 
 #[derive(Deserialize)]
@@ -203,77 +220,78 @@ impl Ledger {
         self.facts.changes.push(ReviewChange { login, actor, kind });
     }
 
-    fn comment(&mut self, comment: Comment) {
+    fn comment(
+        &mut self,
+        gh: &dyn Gh,
+        mut comment: Comment,
+        reviewers: &[Reviewer],
+    ) -> Result<(), Error> {
         self.comments.request(&comment);
-        let Some(author) = &comment.author else {
-            return;
-        };
-        let Some(login) = author.bot_login() else {
-            // User-authored state can never attest a review.
-            return;
+        // User-authored state can never attest a review.
+        let Some(login) = comment.author.as_ref().and_then(ReviewActor::bot_login) else {
+            return Ok(());
         };
         self.facts.bot_activity.push(login.clone());
-        if comment.last_edited_at.is_some()
-            && !comment
-                .editor
-                .as_ref()
-                .is_some_and(|editor| editor.is_same_bot(&login))
-        {
-            self.change(login, comment.editor, ReviewChangeKind::CommentEdited);
-        } else {
-            self.comments.state(&comment, &login);
+        let last = comment.last_edited_at.is_some().then(|| Edit {
+            editor: comment.editor.take(),
+        });
+        let history = std::mem::take(&mut comment.user_content_edits);
+        match edits::by_another(gh, &comment.id, &login, last, history)? {
+            Some(edit) => self.change(login, edit.editor, ReviewChangeKind::CommentEdited),
+            None => self.comments.state(&comment, &login, reviewers),
         }
+        Ok(())
     }
 
-    fn review(&mut self, review: Review) {
+    fn review(&mut self, gh: &dyn Gh, review: Review) -> Result<(), Error> {
         let Some(login) = review.author.as_ref().and_then(ReviewActor::bot_login) else {
-            return;
+            return Ok(());
         };
         if review.state == "PENDING" {
-            return;
+            return Ok(());
         }
         self.facts.bot_activity.push(login.clone());
-        if review.state == "DISMISSED" {
-            self.dismissed_reviews.push((review.id, login.clone()));
-        }
         if review.is_minimized {
             self.change(login.clone(), None, ReviewChangeKind::ReviewMinimized);
         }
-        if review.last_edited_at.is_some()
-            && !review
-                .editor
-                .as_ref()
-                .is_some_and(|editor| editor.is_same_bot(&login))
-        {
-            self.change(login, review.editor, ReviewChangeKind::ReviewEdited);
+        let editor = review.editor;
+        let last = review.last_edited_at.is_some().then_some(Edit { editor });
+        let history = review.user_content_edits;
+        if let Some(edit) = edits::by_another(gh, &review.id, &login, last, history)? {
+            self.change(login.clone(), edit.editor, ReviewChangeKind::ReviewEdited);
         }
+        if review.state == "DISMISSED" {
+            self.dismissed_reviews.push((review.id, login));
+        }
+        Ok(())
     }
 
-    fn event(&mut self, event: Event) -> Result<(), Error> {
+    /// An event that GitHub cannot tie to an author says nothing about any reviewer, and it is
+    /// there for good: it is left out, so that it blocks nothing.
+    fn event(&mut self, event: Event) {
         match event {
             Event::CommentDeletedEvent {
                 actor,
                 deleted_comment_author,
             } => {
-                let author = deleted_comment_author
-                    .ok_or_else(|| Error::Json("a comment deletion has no author".into()))?;
-                if let Some(login) = author.bot_login() {
+                if let Some(login) = deleted_comment_author.and_then(|a| a.bot_login()) {
                     self.change(login, actor, ReviewChangeKind::CommentDeleted);
                 }
             }
             Event::ReviewDismissedEvent { actor, review } => {
-                let review =
-                    review.ok_or_else(|| Error::Json("a dismissal has no review".into()))?;
-                self.dismissals.insert(review.id);
-                let author = review
-                    .author
-                    .ok_or_else(|| Error::Json("a dismissed review has no author".into()))?;
+                let Some(Dismissed {
+                    id,
+                    author: Some(author),
+                }) = review
+                else {
+                    return;
+                };
+                self.dismissals.insert(id);
                 if let Some(login) = author.bot_login() {
                     self.change(login, actor, ReviewChangeKind::ReviewDismissed);
                 }
             }
         }
-        Ok(())
     }
 
     fn finish(mut self) -> Self {
@@ -287,7 +305,7 @@ impl Ledger {
 }
 
 /// Read each connection to its end. Incomplete ledgers must never be used as evidence.
-pub(super) fn read(gh: &dyn Gh, link: &PullLink) -> Result<Ledger, Error> {
+pub(super) fn read(gh: &dyn Gh, link: &PullLink, reviewers: &[Reviewer]) -> Result<Ledger, Error> {
     let mut ledger = Ledger::default();
     let (mut comments, mut reviews, mut events) =
         (Cursor::default(), Cursor::default(), Cursor::default());
@@ -301,13 +319,13 @@ pub(super) fn read(gh: &dyn Gh, link: &PullLink) -> Result<Ledger, Error> {
             .map_err(|error| Error::Json(error.to_string()))?;
         let pull = data.repository.pull_request;
         for comment in comments.take(pull.comments)? {
-            ledger.comment(comment);
+            ledger.comment(gh, comment, reviewers)?;
         }
         for review in reviews.take(pull.reviews)? {
-            ledger.review(review);
+            ledger.review(gh, review)?;
         }
         for event in events.take(pull.timeline_items)? {
-            ledger.event(event)?;
+            ledger.event(event);
         }
         if comments.done && reviews.done && events.done {
             return Ok(ledger.finish());

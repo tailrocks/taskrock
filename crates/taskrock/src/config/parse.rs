@@ -137,8 +137,8 @@ enum RawReviewerKind {
 }
 
 /// What the removed key `review.codex` becomes.
-const CODEX_REMOVED: &str = "review.codex was removed; use [review.independent] with required = 1 and repos = [<the repositories>] \
-    (the default reviewer is the Codex connector); required = 0 makes the bot review advisory";
+const CODEX_REMOVED: &str = "review.codex was removed; delete the key. For a list of repositories use [review.independent] with required = 1 and \
+    repos = [<the repositories>] (the default reviewer is the Codex connector); required = 0 makes the bot review advisory. An empty list needs no replacement";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

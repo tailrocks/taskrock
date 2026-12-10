@@ -2,26 +2,22 @@ use crate::pr::snapshot::case_tests::Case;
 use crate::pr::snapshot::{BotState, BotStatus, PullSnapshot, read};
 
 fn snapshot(case: &Case) -> PullSnapshot {
-    read(&case.gh(), &case.link()).expect("the pull is read")
+    read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
 }
 
 fn codex(snapshot: &PullSnapshot) -> &BotState {
     snapshot
         .bot_states
         .last()
-        .unwrap_or_else(|| panic!("Codex state failed to parse: {:?}", snapshot.problems))
+        .unwrap_or_else(|| panic!("no Codex state: {:?}", snapshot.unreadable_states))
 }
 
 fn assert_refused(snapshot: &PullSnapshot) {
     assert!(
-        snapshot.bot_states.is_empty()
-            && snapshot
-                .problems
-                .iter()
-                .any(|problem| problem.contains("does not parse")),
-        "states: {:?}, problems: {:?}",
+        snapshot.bot_states.is_empty() && !snapshot.unreadable_states.is_empty(),
+        "states: {:?}, unreadable: {:?}",
         snapshot.bot_states,
-        snapshot.problems
+        snapshot.unreadable_states
     );
 }
 

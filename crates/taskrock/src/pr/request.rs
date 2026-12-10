@@ -3,7 +3,8 @@
 //! A request is a comment with a hidden line that names the head and the reviewer. The command
 //! derives what to do from the comments that exist, so a rerun after a crash or a second run
 //! posts nothing for a head and a reviewer that were already asked. After `stuck_after_minutes`
-//! without an answer only `--again` asks once more.
+//! without an answer, or after a review that failed, only `--again` asks once more. What there is
+//! to do follows from `head_reviews`, the answer that `pr status` judges.
 
 use serde_json::json;
 
@@ -21,6 +22,16 @@ mod support_tests;
 #[cfg(test)]
 mod tests;
 
+/// What to do about one reviewer.
+enum Step {
+    /// Nothing to post, and nothing is wrong.
+    Leave(String),
+    /// Nothing is posted until someone acts.
+    Blocked(String),
+    /// Post the request.
+    Ask,
+}
+
 /// What a run did, one line per reviewer, and its exit code.
 struct Outcome {
     lines: Vec<String>,
@@ -28,7 +39,8 @@ struct Outcome {
 }
 
 /// Run `taskrock pr request-review` and return its exit code: 0 when every reviewer that can
-/// be asked has been asked or has answered, 20 when one is stuck and `again` was not given.
+/// be asked has been asked, has answered or is still in time, 20 when one is stuck or failed and
+/// `again` was not given, or when its records were changed or cannot be read.
 ///
 /// # Errors
 ///
@@ -43,7 +55,7 @@ pub fn run(gh: &dyn Gh, link: &PullLink, again: bool) -> Result<u8, Error> {
 
 fn execute(gh: &dyn Gh, link: &PullLink, again: bool) -> Result<Outcome, Error> {
     let config = config::load::load(gh, &link.owner)?;
-    let snapshot = snapshot::read(gh, link)?;
+    let snapshot = snapshot::read(gh, link, &config.review.independent.reviewers)?;
     if snapshot.state != PullState::Open {
         return Err(Error::Refused("the pull request is not open".to_owned()));
     }
@@ -64,7 +76,7 @@ fn execute(gh: &dyn Gh, link: &PullLink, again: bool) -> Result<Outcome, Error> 
         lines: Vec::new(),
         code: EXIT_DONE,
     };
-    for (reviewer, review) in head_reviews(&snapshot, &config) {
+    for (reviewer, review) in head_reviews(&snapshot, &config, &link.repo) {
         let login = &reviewer.login;
         let Some(text) = &reviewer.request else {
             outcome.lines.push(format!(
@@ -72,23 +84,13 @@ fn execute(gh: &dyn Gh, link: &PullLink, again: bool) -> Result<Outcome, Error> 
             ));
             continue;
         };
-        let said = match review {
-            HeadReview::Satisfied => format!("{login}: has reviewed {head}"),
-            HeadReview::Findings => format!("{login}: has reviewed {head} and reports findings"),
-            HeadReview::Running { .. } => format!("{login}: is reviewing {head}"),
-            HeadReview::Missing {
-                requested: Some(_), ..
-            } => {
-                format!("{login}: was asked for {head} already; --again is for a stuck review")
-            }
-            HeadReview::Stuck { .. } if !again => {
+        let said = match step(review, login, head, again) {
+            Step::Leave(said) => said,
+            Step::Blocked(said) => {
                 outcome.code = EXIT_BLOCKED;
-                format!("{login}: is stuck on {head}; run again with --again to ask once more")
+                said
             }
-            HeadReview::Missing {
-                requested: None, ..
-            }
-            | HeadReview::Stuck { .. } => {
+            Step::Ask => {
                 post(gh, link, reviewer, text, &snapshot.head_sha)?;
                 format!("{login}: asked for {head}")
             }
@@ -96,6 +98,42 @@ fn execute(gh: &dyn Gh, link: &PullLink, again: bool) -> Result<Outcome, Error> 
         outcome.lines.push(said);
     }
     Ok(outcome)
+}
+
+fn step(review: HeadReview, login: &str, head: &str, again: bool) -> Step {
+    match review {
+        HeadReview::Satisfied => Step::Leave(format!("{login}: has reviewed {head}")),
+        HeadReview::Findings => {
+            Step::Leave(format!("{login}: has reviewed {head} and reports findings"))
+        }
+        HeadReview::Tampered => Step::Blocked(format!(
+            "{login}: its review records were changed; a person has to look at them first"
+        )),
+        HeadReview::Unreadable(why) => Step::Blocked(format!("{login}: not asked. {why}")),
+        HeadReview::Failed { asked: Some(_) } => Step::Leave(format!(
+            "{login}: failed on {head} and was asked again already"
+        )),
+        HeadReview::Failed { asked: None } if !again => Step::Blocked(format!(
+            "{login}: its review of {head} failed; run again with --again to ask once more"
+        )),
+        HeadReview::Awaited => Step::Leave(format!(
+            "{login}: has not started on {head} yet; it reviews a new head by itself"
+        )),
+        HeadReview::Running { .. } => Step::Leave(format!("{login}: is reviewing {head}")),
+        HeadReview::Missing {
+            requested: Some(_), ..
+        } => Step::Leave(format!(
+            "{login}: was asked for {head} already; --again is for a stuck review"
+        )),
+        HeadReview::Stuck { .. } if !again => Step::Blocked(format!(
+            "{login}: is stuck on {head}; run again with --again to ask once more"
+        )),
+        HeadReview::Missing {
+            requested: None, ..
+        }
+        | HeadReview::Failed { asked: None }
+        | HeadReview::Stuck { .. } => Step::Ask,
+    }
 }
 
 /// The comment: the request, then the hidden line that names the head and the reviewer.

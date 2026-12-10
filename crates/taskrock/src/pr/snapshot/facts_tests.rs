@@ -20,7 +20,7 @@ fn snapshot_verdicts_of_reviews_are_ordered_by_time() {
     let late = note("2026-03-01T00:00:00Z", "FAIL");
     let early = note("2026-01-01T00:00:00Z", "PASS");
     case.reviews = format!("[[{late},{early}]]");
-    let found = read(&case.gh(), &case.link())
+    let found = read(&case.gh(), &case.link(), &case.reviewers)
         .expect("the pull is read")
         .verdicts;
     let found: Vec<_> = found.iter().map(|v| (v.at.as_str(), v.pass)).collect();
@@ -38,14 +38,14 @@ fn snapshot_the_merge_queue_rule_alone_means_a_queue() {
     let mut case = Case::recorded(2963);
     case.graphs = vec![page(1, None, 1)];
     assert!(
-        read(&case.gh(), &case.link())
+        read(&case.gh(), &case.link(), &case.reviewers)
             .expect("read")
             .queue
             .has_queue
     );
     case.rules = Ok("[[]]".to_owned());
     assert!(
-        !read(&case.gh(), &case.link())
+        !read(&case.gh(), &case.link(), &case.reviewers)
             .expect("read")
             .queue
             .has_queue
@@ -58,7 +58,7 @@ fn snapshot_an_error_on_a_later_page_keeps_the_earlier_pages() {
     case.rules = Ok("[[]]".to_owned());
     case.graphs = vec![queued(&page(3, Some("C1"), 101))];
     let gh = case.gh().fail("graphql", "gh: Bad Gateway (HTTP 502)");
-    let snapshot = read(&gh, &case.link()).expect("the pull is read");
+    let snapshot = read(&gh, &case.link(), &case.reviewers).expect("the pull is read");
     assert_eq!(snapshot.threads.len(), 3);
     assert!(snapshot.queue.has_queue);
     let entry = snapshot.queue.entry.as_ref();

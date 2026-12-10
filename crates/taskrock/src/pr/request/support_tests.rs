@@ -16,6 +16,10 @@ pub(super) struct Scene {
     pub comments: Vec<Value>,
     pub unreadable: bool,
     pub config: Option<String>,
+    /// When the check suite of the head was created.
+    pub suite: Option<&'static str>,
+    /// When the pull request was marked ready for review.
+    pub ready: Option<&'static str>,
 }
 
 impl Scene {
@@ -26,6 +30,8 @@ impl Scene {
             comments,
             unreadable: false,
             config: None,
+            suite: None,
+            ready: None,
         }
     }
 
@@ -46,9 +52,17 @@ impl Scene {
         } else {
             gh.ok("graphql", &self.ledger())
         };
+        let suites = self.suite.map_or_else(
+            || EMPTY_SUITES.to_owned(),
+            |at| json!([{"total_count":1,"check_suites":[{"created_at":at}]}]).to_string(),
+        );
+        let events: Vec<_> = (self.ready.iter())
+            .map(|at| json!({"event":"ready_for_review","created_at":at}))
+            .collect();
+        let gh = gh.ok("issues/5/events", &json!([events]).to_string());
         gh.ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
             .ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
-            .ok("check-suites", EMPTY_SUITES)
+            .ok("check-suites", &suites)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", "[[]]")
             .ok("pulls/5", &included(FAKE_DATE, &pull.to_string()))

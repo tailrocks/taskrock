@@ -1,6 +1,6 @@
 //! Changes to the records of a reviewer.
 
-use super::independent::{CODEX, ago, done, judged, needing, old, state, with};
+use super::independent::{CODEX, ago, done, judged, needing, state, with};
 use super::{HEAD, codes, ready};
 use crate::pr::snapshot::{BotStatus, ReviewActor, ReviewChange, ReviewChangeKind};
 
@@ -75,16 +75,12 @@ fn dismissed_or_minimized_review_blocks() {
 }
 
 #[test]
-fn state_for_head_is_consistent_when_other_heads_are_mixed_in() {
+fn state_for_head_is_the_one_of_the_reviewer() {
     let found = || state(CODEX, HEAD, BotStatus::Completed, Some(true), ago(10));
-    let mut snapshot = with(done(CODEX, HEAD));
-    snapshot.bot_states.push(done(CODEX, &old()));
+    let mut snapshot = with(done("other[bot]", HEAD));
+    snapshot.bot_states.push(done(CODEX, HEAD));
     assert_eq!(judged(&snapshot, &needing(1)).findings, []);
-    let mut earlier = found();
-    earlier.seen_at = ago(90);
-    snapshot.bot_states.insert(0, earlier);
-    assert_eq!(judged(&snapshot, &needing(1)).findings, []);
-    snapshot.bot_states.push(found());
+    snapshot.bot_states[1] = found();
     assert_eq!(
         codes(&judged(&snapshot, &needing(1))),
         ["bot_review_findings"]

@@ -2,8 +2,8 @@
 
 /// The login of the Codex connector. GitHub sets the author of a comment, and no user account
 /// can hold a login that ends in `[bot]`, so a user cannot post a comment as this author. A user
-/// with write access can still edit the comment, so the snapshot also requires that this App
-/// wrote the body last (`pr::snapshot::comments`).
+/// with write access can still edit the comment, so the snapshot also requires that nobody but this
+/// App ever edited it (`pr::snapshot::ledger`).
 pub const CODEX_LOGIN: &str = "chatgpt-codex-connector[bot]";
 
 /// How a reviewer records its review of a head.

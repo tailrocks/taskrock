@@ -69,5 +69,9 @@ fn config_review_codex_is_removed_and_the_error_names_the_replacement() {
             message.contains("[review.independent]") && message.contains("required"),
             "{message}"
         );
+        assert!(
+            message.contains("delete the key") && message.contains("empty list"),
+            "{message}"
+        );
     }
 }

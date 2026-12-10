@@ -162,9 +162,10 @@ A commit status names no app in the REST read, so it never satisfies a pin, even
 | --- | --- | --- | --- |
 | `required_check_wrong_app` | Wait | CI | `rules::standing`: a pinned app has no run of the required name, no counting run or status of the name is unfinished or failed, and a run or status of the name passed. With no pass at all, the missing run is `checks_pending`. |
 | `bot_review_tampered` | Blocker | Human | `independent::tampered::tampered`: someone other than the reviewer's App edited, deleted, dismissed or minimised one of its records. |
-| `bot_review_failed` | Blocker | Human | `independent::failed_on_head`: a review of the head ended in a status other than `completed`. |
-| `bot_review_findings` | Blocker | Builder | `independent::head_review`: the reviewer has an unresolved thread, or its state flags a finding on the head and it wrote no thread on that head. |
-| `bot_review_stuck` | Blocker | Human | `independent::head_review` and `since_head`: the head is not reviewed `stuck_after_minutes` after it appeared, the review started or it was asked for. |
+| `bot_review_failed` | Blocker | Human | `independent::head::head_review`: a review of the head ended in a status other than `completed`. |
+| `unknown_state` | Blocker | taskrock | `independent::head::unreadable`: a configured reviewer has a second state comment, or one that does not parse. |
+| `bot_review_findings` | Blocker | Builder | `independent::head::head_review`: the reviewer has an unresolved thread, or its state flags a finding on the head and it wrote no thread on that head. By design, resolved threads on the head outweigh the flag, which the connector never clears. |
+| `bot_review_stuck` | Blocker | Human | `independent::head::head_review` and `since_head`: the head is not reviewed `stuck_after_minutes` after it appeared or was marked ready for review, the review started or it was asked for. |
 | `bot_review_missing` | Blocker | Reviewer | `independent::judge`: a required review of the head has no state, no request and no check suite to measure a wait from. |
 | `bot_review_pending` | Wait | Bot | The same review inside `stuck_after_minutes`. |
 | `bot_review_stale` | Note | Bot | `required = 0` and the review of a reviewer that was active on the pull request is missing or stuck. |

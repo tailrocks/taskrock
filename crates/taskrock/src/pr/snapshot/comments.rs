@@ -2,9 +2,10 @@
 
 use serde::Deserialize;
 
-use super::ledger::ReviewActor;
+use super::ledger::{Edit, Page, ReviewActor};
 use super::rest::codex_status::codex_state;
-use super::{BotState, ReviewRequest, Timestamp};
+use super::{BotState, ReviewRequest, Timestamp, UnreadableState};
+use crate::config::Reviewer;
 
 const REQUEST_MARKER: &str = "<!-- taskrock-review-request:v1 ";
 
@@ -12,35 +13,48 @@ const REQUEST_MARKER: &str = "<!-- taskrock-review-request:v1 ";
 pub(super) struct Markers {
     pub states: Vec<BotState>,
     pub requests: Vec<ReviewRequest>,
-    pub problems: Vec<String>,
+    pub unreadable: Vec<UnreadableState>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Comment {
+    pub id: String,
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
     pub author: Option<ReviewActor>,
     pub last_edited_at: Option<String>,
     pub editor: Option<ReviewActor>,
+    pub user_content_edits: Page<Edit>,
 }
 
 impl Markers {
-    /// Read request markers even when their author has disappeared.
+    /// Read request markers even when their author has disappeared. A request is dated by its
+    /// last edit: a marker that was added to an old comment was not asked for back then.
     pub(super) fn request(&mut self, comment: &Comment) {
-        if let Some(request) = request(&comment.body, Timestamp::parse(&comment.created_at)) {
+        let at = comment.last_edited_at.as_ref();
+        let at = Timestamp::parse(at.unwrap_or(&comment.created_at));
+        if let Some(request) = request(&comment.body, at) {
             self.requests.push(request);
         }
     }
 
-    pub(super) fn state(&mut self, comment: &Comment, login: &str) {
+    /// Read the state in a comment of `login`. Only a configured reviewer can have one.
+    pub(super) fn state(&mut self, comment: &Comment, login: &str, reviewers: &[Reviewer]) {
+        if !reviewers
+            .iter()
+            .any(|reviewer| reviewer.login.eq_ignore_ascii_case(login))
+        {
+            return;
+        }
         let seen = Timestamp::parse(&comment.updated_at);
         match codex_state(&comment.body, login, seen) {
             Some(Ok(state)) => self.states.push(state),
-            Some(Err(error)) => self.problems.push(format!(
-                "The review state of {login} does not parse: {error}."
-            )),
+            Some(Err(error)) => self.unreadable.push(UnreadableState {
+                login: login.to_owned(),
+                error: error.to_string(),
+            }),
             None => {}
         }
     }

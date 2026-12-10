@@ -15,7 +15,7 @@ fn recorded(number: u64) -> (PullLink, PullSnapshot, Verdict) {
         case.date = "Sat, 28 Nov 2026 02:30:00 GMT".to_owned();
     }
     let link = case.link();
-    let snapshot = read(&case.gh(), &link).expect("the pull is read");
+    let snapshot = read(&case.gh(), &link, &case.reviewers).expect("the pull is read");
     let mut config = config::default();
     config.review.independent.required = Some(1);
     let verdict = evaluate(&snapshot, &config, &link);

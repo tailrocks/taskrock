@@ -7,7 +7,7 @@ use serde_json::json;
 fn read_dated(date: &str) -> PullSnapshot {
     let mut case = Case::recorded(2963);
     case.date = date.to_owned();
-    read(&case.gh(), &case.link()).expect("the pull is read")
+    read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn clock_uses_the_earliest_check_suite_creation_across_pages() {
         {"total_count": 2, "check_suites": [{"created_at": "2026-12-02T11:40:00Z"}]}
     ])
     .to_string();
-    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    let snapshot = read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read");
     assert_eq!(
         snapshot.head_since,
         Timestamp::parse("2026-12-02T11:40:00Z")
@@ -61,11 +61,38 @@ fn clock_uses_the_earliest_check_suite_creation_across_pages() {
 }
 
 #[test]
+fn clock_the_wait_starts_at_the_later_of_the_suite_and_the_last_ready_for_review() {
+    let event = |event: &str, at: &str| json!({"event": event, "created_at": at});
+    let since = |events: Result<serde_json::Value, ()>| {
+        let mut case = Case::recorded(2963);
+        case.suites = json!([{"total_count": 1,
+            "check_suites": [{"created_at": "2026-12-02T11:00:00Z"}]}])
+        .to_string();
+        case.events = events.map_or_else(|()| "nonsense".to_owned(), |e| e.to_string());
+        read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
+    };
+    let later = since(Ok(json!([
+        [event("ready_for_review", "2026-12-02T11:30:00Z")],
+        [
+            event("ready_for_review", "2026-12-02T11:45:00Z"),
+            event("labeled", "2026-12-02T11:55:00Z")
+        ]
+    ])));
+    assert_eq!(later.head_since, Timestamp::parse("2026-12-02T11:45:00Z"));
+    let earlier = since(Ok(json!([[event(
+        "ready_for_review",
+        "2026-12-02T10:00:00Z"
+    )]])));
+    assert_eq!(earlier.head_since, Timestamp::parse("2026-12-02T11:00:00Z"));
+    assert!(since(Err(())).problems[0].contains("issue events"));
+}
+
+#[test]
 fn clock_incomplete_check_suite_data_cannot_start_the_wait() {
     let mut case = Case::recorded(2963);
     case.suites =
         r#"[{"total_count":2,"check_suites":[{"created_at":"2026-12-02T11:50:00Z"}]}]"#.to_owned();
-    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    let snapshot = read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read");
     assert!(snapshot.head_since.is_none());
     assert!(
         snapshot

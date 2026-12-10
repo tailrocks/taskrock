@@ -15,6 +15,7 @@ mod head_wait;
 mod independent;
 mod ledger;
 mod order;
+mod states;
 mod waits;
 
 pub(super) const HEAD: &str = "1234567890abcdef1234567890abcdef12345678";
@@ -60,6 +61,7 @@ pub(super) fn ready() -> PullSnapshot {
             entry: None,
         },
         bot_states: Vec::new(),
+        unreadable_states: Vec::new(),
         review_ledger: ReviewLedger::default(),
         requests: Vec::new(),
         head_since: None,

@@ -55,7 +55,7 @@ fn request_review_two_consecutive_again_calls_post_only_once() {
 fn running() -> serde_json::Value {
     let state = json!({"code_review": {"commit_sha": HEAD, "status": "running", "has_any_findings": false, "has_unresolved_findings": false},
         "security_review": {"commit_sha": HEAD, "status": "running", "has_any_findings": false, "has_unresolved_findings": false}});
-    json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
+    json!({"body": format!("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {state} -->"),
         "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}})
 }
 
@@ -63,7 +63,7 @@ fn running() -> serde_json::Value {
 fn request_review_does_not_ask_a_reviewer_that_reviewed_the_head() {
     let state = json!({"code_review": {"commit_sha": HEAD, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false},
         "security_review": {"commit_sha": HEAD, "status": "completed", "has_any_findings": false, "has_unresolved_findings": false}});
-    let review = json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
+    let review = json!({"body": format!("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {state} -->"),
         "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}});
     let (gh, result) = run(&Scene::at(HEAD, vec![review]), false);
     assert!(result.expect("done").lines[0].contains("has reviewed 0123456"));

@@ -127,7 +127,7 @@ impl Scene {
             } else {
                 state
             };
-            json!({"id": 11, "body": format!("<!-- codex-review-state:v1 {state} -->"),
+            json!({"id": 11, "body": format!("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {state} -->"),
                 "created_at": "2026-11-28T10:00:00Z", "user": {"login": "chatgpt-codex-connector[bot]"}})
         };
         json!([self.codex_head.map(note).into_iter().collect::<Vec<_>>()]).to_string()

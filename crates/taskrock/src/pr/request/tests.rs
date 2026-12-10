@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::request_marker;
 
+mod answers;
 mod stuck;
 
 use super::support_tests::{CODEX, FAR_AHEAD, HEAD, OLD, Scene, asked, posts, run};

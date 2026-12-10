@@ -9,8 +9,11 @@ const CODEX: &str = "chatgpt-codex-connector[bot]";
 
 fn read_with(comments: &[Value]) -> PullSnapshot {
     let mut case = Case::recorded(2963);
+    let mut other = case.reviewers[0].clone();
+    "x[bot]".clone_into(&mut other.login);
+    case.reviewers.push(other);
     case.ledger = Some(vec![Ok(ledger_page(comments, &[], &[]).to_string())]);
-    read(&case.gh(), &case.link()).expect("the pull is read")
+    read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
 }
 
 fn comment(login: &str, body: &str) -> Value {
@@ -22,10 +25,11 @@ fn state(code_status: &str, findings: Option<bool>) -> String {
     let code = json!({"commit_sha": "a".repeat(40), "status": code_status,
         "has_unresolved_findings": findings, "has_any_findings": true});
     let security = json!({"commit_sha": "b".repeat(40), "status": "completed"});
-    format!(
-        "<!-- codex-review-state:v1 {} -->",
-        json!({"code_review": code, "security_review": security})
-    )
+    summary(&json!({"code_review": code, "security_review": security}))
+}
+
+fn summary(state: &Value) -> String {
+    format!("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {state} -->")
 }
 
 #[test]
@@ -74,10 +78,7 @@ fn comments_read_failed_and_unknown_statuses_as_terminal() {
 fn comments_read_null_security_review_as_incomplete() {
     let code = json!({"commit_sha":"a".repeat(40), "status":"completed", "has_any_findings":true, "has_unresolved_findings":true});
     let security = json!({"commit_sha":null,"status":null,"has_any_findings":null,"has_unresolved_findings":null});
-    let body = format!(
-        "<!-- codex-review-state:v1 {} -->",
-        json!({"code_review":code,"security_review":security})
-    );
+    let body = summary(&json!({"code_review":code,"security_review":security}));
     let found = read_with(&[comment(CODEX, &body)]);
     assert_eq!(found.bot_states.len(), 1);
     assert_eq!(found.bot_states[0].security.status, BotStatus::Running);
@@ -103,16 +104,45 @@ fn comments_read_a_request_of_a_head_and_a_login() {
 
 #[test]
 fn comments_ignore_user_state_and_report_a_malformed_bot_state() {
-    let bad = "<!-- codex-review-state:v1 {\"nope\":1} -->";
+    let bad = &summary(&json!({"nope": 1}));
     let user = read_with(&[
         comment("chatgpt-codex-connector", &state("completed", None)),
         comment("someone", bad),
     ]);
-    assert!(user.bot_states.is_empty() && user.problems.is_empty());
+    assert!(user.bot_states.is_empty() && user.unreadable_states.is_empty());
     assert_eq!(user.review_ledger.bot_activity, [] as [String; 0]);
     let bot = read_with(&[comment("x[bot]", bad)]);
-    assert!(bot.bot_states.is_empty() && bot.problems[0].contains("x[bot]"));
+    assert_eq!(bot.bot_states, []);
+    assert_eq!(bot.unreadable_states[0].login, "x[bot]");
     assert_eq!(bot.review_ledger.bot_activity, ["x[bot]"]);
+}
+
+#[test]
+fn comments_take_a_state_only_from_the_summary_comment_of_a_configured_reviewer() {
+    let real = state("completed", None);
+    let quoted = format!("The diff adds:\n{real}");
+    let unmarked = real.replace("<!-- codex-pull-request-review-summary -->\n", "");
+    let found = read_with(&[
+        comment("other[bot]", &real),
+        comment("other[bot]", &summary(&json!({"nope": 1}))),
+        comment(CODEX, &quoted),
+        comment(CODEX, &unmarked),
+    ]);
+    assert_eq!(found.bot_states, []);
+    assert_eq!(found.unreadable_states, []);
+    assert_eq!(found.problems, [] as [String; 0]);
+}
+
+#[test]
+fn comments_date_an_edited_request_by_its_last_edit() {
+    let body = request_marker(&"c".repeat(40), "x[bot]");
+    let mut node = comment("reviewer", &body);
+    node["lastEditedAt"] = json!("2026-11-28T09:00:00Z");
+    let found = read_with(&[node]);
+    assert_eq!(
+        found.requests[0].at,
+        Timestamp::parse("2026-11-28T09:00:00Z").expect("a time")
+    );
 }
 
 fn edited_state(editor: Value) -> PullSnapshot {
@@ -155,7 +185,7 @@ fn rules_say_whether_the_base_waits_for_review_threads() {
     let rules = |rules: Result<String, String>| {
         let mut case = Case::recorded(2963);
         case.rules = rules;
-        read(&case.gh(), &case.link())
+        read(&case.gh(), &case.link(), &case.reviewers)
             .expect("the pull is read")
             .thread_resolution
     };

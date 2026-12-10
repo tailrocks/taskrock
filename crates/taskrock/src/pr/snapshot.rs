@@ -1,6 +1,7 @@
 //! One read of a pull request: every fact that `pr status`, `pr threads` and
 //! `pr merge` need, or the reason why a fact could not be read.
 
+use crate::config::Reviewer;
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::link::PullLink;
@@ -131,6 +132,13 @@ pub struct BotState {
     pub seen_at: Timestamp,
 }
 
+/// A state comment of a configured reviewer that does not parse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableState {
+    pub login: String,
+    pub error: String,
+}
+
 /// A request for a review that `taskrock pr request-review` posted for one head and one login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewRequest {
@@ -166,12 +174,15 @@ pub struct PullSnapshot {
     pub verdicts: Vec<VerdictFact>,
     pub threads: Vec<ThreadFact>,
     pub queue: QueueFact,
-    /// The review states of the comments, in the order of the comments. The last one of an
-    /// author is its current one.
+    /// The review states in the summary comments of the configured reviewers, in the order of the
+    /// comments. A reviewer keeps one: a second one is judged as a state that cannot be read.
     pub bot_states: Vec<BotState>,
+    pub unreadable_states: Vec<UnreadableState>,
     pub review_ledger: ReviewLedger,
     pub requests: Vec<ReviewRequest>,
-    /// When GitHub created the head's earliest check suite. `None` when there are no suites.
+    /// Since when a review of the head can be expected: the later of the creation of its earliest
+    /// check suite and the last time the pull request was marked ready for review. `None` when
+    /// there are no suites.
     pub head_since: Option<Timestamp>,
     /// The `Date` of the answer of GitHub to the read of the pull request: the time of GitHub, never
     /// the time of this machine.
@@ -185,23 +196,29 @@ pub struct PullSnapshot {
     pub threads_unread: Vec<String>,
 }
 
-/// Read the pull request, including its review threads, merge queue and review ledger.
+/// Read the pull request, including its review threads, merge queue and review ledger. Review
+/// states are taken only from the comments of `reviewers`.
 ///
 /// # Errors
 ///
 /// Returns the error of the read of `pulls/<n>`. Every other read that fails
 /// adds one sentence to `problems` instead.
-pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
+pub fn read(gh: &dyn Gh, link: &PullLink, reviewers: &[Reviewer]) -> Result<PullSnapshot, Error> {
     let mut snapshot = rest::pull(gh, link)?;
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = std::mem::take(&mut snapshot.problems);
     let runs = rest::check_runs(gh, link, &head, &mut problems);
     snapshot.check_sources = settle(runs, "check runs", &mut problems);
-    snapshot.head_since = settle(
+    let suite = settle(
         rest::check_suites(gh, link, &head),
         "check suites",
         &mut problems,
     );
+    // A draft is not reviewed, so the wait for its head starts when it is marked ready.
+    snapshot.head_since = suite.map(|suite| {
+        let ready = rest::ready_for_review(gh, link);
+        settle(ready, "issue events", &mut problems).map_or(suite, |ready| ready.max(suite))
+    });
     let statuses = rest::statuses(gh, link, &head, &mut problems);
     let statuses = settle(statuses, "commit statuses", &mut problems);
     let rules = settle(rest::rules(gh, link, &base), "branch rules", &mut problems);
@@ -213,11 +230,12 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));
-    let ledger = settle(ledger::read(gh, link), "review ledger", &mut problems);
+    let ledger = ledger::read(gh, link, reviewers);
+    let ledger = settle(ledger, "review ledger", &mut problems);
     snapshot.bot_states = ledger.comments.states;
     snapshot.requests = ledger.comments.requests;
     snapshot.review_ledger = ledger.facts;
-    problems.extend(ledger.comments.problems);
+    snapshot.unreadable_states = ledger.comments.unreadable;
     let found = graph::read(gh, link, &base, &mut problems);
     let graph = found.unwrap_or_else(|error| {
         graph::Graph::failed(unreadable("review threads and the merge queue", &error))

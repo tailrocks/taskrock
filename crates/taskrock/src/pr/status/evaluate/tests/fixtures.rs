@@ -9,7 +9,7 @@ use crate::pr::snapshot::read;
 fn recorded_at(number: u64, date: &str) -> Verdict {
     let mut case = Case::recorded(number);
     case.date = date.to_owned();
-    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    let snapshot = read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read");
     evaluate(&snapshot, &needing(1), &case.link())
 }
 
@@ -70,7 +70,8 @@ fn evaluate_a_wait_is_measured_by_the_date_of_github_and_not_by_this_machine() {
     let evaluate_at = |date: &str| {
         let mut case = Case::recorded(3033);
         case.date = date.to_owned();
-        let mut snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+        let mut snapshot =
+            read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read");
         snapshot.threads.clear();
         evaluate(&snapshot, &needing(1), &case.link())
     };

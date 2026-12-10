@@ -80,6 +80,13 @@ struct Suite {
     created_at: String,
 }
 
+/// One entry of the events of an issue.
+#[derive(Deserialize)]
+struct IssueEvent {
+    event: String,
+    created_at: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Combined {
     total_count: u64,
@@ -178,6 +185,7 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
             entry: None,
         },
         bot_states: Vec::new(),
+        unreadable_states: Vec::new(),
         review_ledger: super::ReviewLedger::default(),
         requests: Vec::new(),
         head_since: None,
@@ -219,6 +227,24 @@ pub(super) fn check_suites(
         )));
     }
     Ok(earliest)
+}
+
+/// The last time the pull request was marked ready for review. `None` when it never was a draft.
+pub(super) fn ready_for_review(gh: &dyn Gh, link: &PullLink) -> Result<Option<Timestamp>, Error> {
+    let path = format!(
+        "{}/issues/{}/events?per_page={PAGE}",
+        link.repo_path(),
+        link.number
+    );
+    let mut latest = None;
+    for event in decode_all::<IssueEvent>(get_all(gh, &path)?)? {
+        if event.event == "ready_for_review" {
+            let at = event.created_at.as_deref().and_then(Timestamp::parse);
+            let at = at.ok_or_else(|| Error::Json("an event has no readable time".into()))?;
+            latest = latest.max(Some(at));
+        }
+    }
+    Ok(latest)
 }
 
 /// Read 3: the combined commit status of the head commit.

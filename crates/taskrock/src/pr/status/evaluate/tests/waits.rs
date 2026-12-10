@@ -46,7 +46,7 @@ fn judged_3033(edit: impl FnOnce(&mut Case)) -> Verdict {
     // Two minutes after the time that a comment without one gets.
     case.date = "Thu, 26 Nov 2026 19:52:00 GMT".to_owned();
     edit(&mut case);
-    let mut snapshot = read(&case.gh(), &case.link()).expect("snapshot reads");
+    let mut snapshot = read(&case.gh(), &case.link(), &case.reviewers).expect("snapshot reads");
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
     snapshot.threads.clear();
     super::evaluate(&snapshot, &needing(1), &case.link())

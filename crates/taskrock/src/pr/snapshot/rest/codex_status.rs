@@ -5,7 +5,9 @@ use std::fmt;
 use crate::error::Error;
 use crate::pr::snapshot::{BotReview, BotState, BotStatus, Timestamp};
 
-/// The start of the hidden comment in which a bot keeps the state of its review.
+/// The first line of the one comment in which the connector keeps its summary.
+const SUMMARY_MARKER: &str = "<!-- codex-pull-request-review-summary -->";
+/// The start of the hidden line of that comment that holds the state of its review.
 const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 
 #[derive(Deserialize)]
@@ -68,14 +70,16 @@ where
     }
 }
 
-/// The Codex state in a comment body of `login`: `None` when it has no state. An unreadable
+/// The Codex state in a comment body of `login`: `None` when the body is not a summary comment
+/// or has no state, so that a comment that only quotes the state line says nothing. An unreadable
 /// time keeps the state from being trusted.
 pub(in crate::pr::snapshot) fn codex_state(
     body: &str,
     login: &str,
     seen: Option<Timestamp>,
 ) -> Option<Result<BotState, Error>> {
-    let (_, after) = body.split_once(CODEX_MARKER)?;
+    let summary = body.strip_prefix(SUMMARY_MARKER)?;
+    let (_, after) = summary.split_once(CODEX_MARKER)?;
     let (json, _) = after.split_once(" -->")?;
     let state: Result<State, Error> =
         serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
