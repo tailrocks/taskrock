@@ -37,6 +37,35 @@ fn a_missing_column_is_added_from_the_org_field() {
 }
 
 #[test]
+fn columns_after_the_first_fifty_fields_are_seen() {
+    let mut nodes = vec![json!({
+        "id": "F_status",
+        "name": "Status",
+        "options": [
+            {"id": "O_1", "name": "Todo", "color": "BLUE", "description": ""},
+            {"id": "O_2", "name": "In Progress", "color": "BLUE", "description": ""},
+            {"id": "O_3", "name": "Done", "color": "BLUE", "description": ""},
+            {"id": "O_4", "name": "Triage", "color": "BLUE", "description": ""}
+        ]
+    })];
+    nodes.extend((0..50).map(|n| json!({"id": format!("F_{n}"), "name": format!("Extra {n}")})));
+    nodes.extend(
+        ROUTING
+            .iter()
+            .map(|name| json!({"id": format!("F_{name}"), "name": name})),
+    );
+    let response = json!({"data": {"node": {"fields": {"nodes": nodes}}}}).to_string();
+    let gh = FakeGh::new().ok("graphql", &response);
+    let list = [(wanted(ProjectKind::Delivery), Some(found()))];
+    let (result, lines) = run_step(&gh, &list, false);
+    result.expect("step");
+    assert_eq!(lines.len(), 9);
+    assert!(lines.iter().all(|line| line.starts_with("exists ")));
+    assert_eq!(gh.calls().len(), 1);
+    assert!(sent(&gh, 0).0.contains("fields(first:100)"));
+}
+
+#[test]
 fn a_portfolio_project_wants_the_two_dates() {
     let org = json!([{"id": 1, "name": "Target date", "node_id": "IF_T"}]);
     let gh = FakeGh::new()

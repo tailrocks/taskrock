@@ -1,5 +1,7 @@
 //! Tests of `base`.
 
+mod chain;
+
 use crate::error::Error;
 use crate::gh::FakeGh;
 use crate::github::items::Item;
