@@ -19,7 +19,25 @@ fn base64_matches_the_standard_alphabet_and_padding() {
 #[test]
 fn a_token_is_one_word() {
     assert!(Token::parse("gho_abc\n").is_ok());
-    for bad in ["", "\n", "a b", "a\nb", "a-b", "tok\n\n"] {
+    // An installation token is `ghs_<app id>_<JWT>`: base64url parts joined by dots.
+    assert!(
+        Token::parse("ghs_12345_eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxIn0.c2ln-bmF0_dXJl\n").is_ok()
+    );
+    for bad in [
+        "",
+        "\n",
+        "a b",
+        "a\nb",
+        "a\rb",
+        "a\r\n",
+        "a\r\nX-Injected: 1",
+        "a\0b",
+        "a\tb",
+        "a:b",
+        "a\"b",
+        "tok\n\n",
+        "t\u{f6}k",
+    ] {
         assert!(Token::parse(bad).is_err(), "{bad:?}");
     }
 }

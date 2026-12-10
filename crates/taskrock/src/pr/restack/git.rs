@@ -47,7 +47,8 @@ impl Query {
     }
 }
 
-/// A GitHub token, as `gh auth token` printed it: one word of `[A-Za-z0-9_]`.
+/// A GitHub token, as `gh auth token` printed it: one word of `[A-Za-z0-9_.-]`. An installation
+/// token (`ghs_<app id>_<JWT>`) holds the dots and dashes of its JWT.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Token(String);
 
@@ -62,10 +63,12 @@ impl Token {
     ///
     /// # Errors
     ///
-    /// Returns the refusal text when `text` is empty or holds anything but `[A-Za-z0-9_]`.
+    /// Returns the refusal text when `text` is empty or holds anything but `[A-Za-z0-9_.-]`, so no
+    /// space, line break or other character that could end a header gets through.
     pub fn parse(text: &str) -> Result<Self, String> {
         let token = text.strip_suffix('\n').unwrap_or(text);
-        if !token.is_empty() && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+        if !token.is_empty() && token.chars().all(allowed) {
             Ok(Self(token.to_owned()))
         } else {
             Err("gh auth token printed no token: run gh auth login".to_owned())

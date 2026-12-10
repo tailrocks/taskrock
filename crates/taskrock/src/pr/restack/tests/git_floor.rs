@@ -2,9 +2,23 @@
 //! after `checkout --detach`, so that call takes a validated object id instead (`replay`).
 #![cfg(unix)]
 
+use std::path::Path;
+
 use super::http_remote::{DERIVED, Mode, Run, Server};
 use super::layouts::{calls, logging_git, path_of, report};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES};
+
+/// The logged calls, without the words that name the private repository.
+fn commands(log: &Path) -> Vec<String> {
+    let names_it = |word: &&str| word.starts_with("--git-dir=") || word.starts_with("--work-tree=");
+    calls(log)
+        .iter()
+        .map(|call| {
+            let words: Vec<&str> = call.split(' ').skip_while(names_it).collect();
+            words.join(" ")
+        })
+        .collect()
+}
 
 /// G1: the detach call is `checkout -q --detach <full lowercase hex oid>`, with no
 /// `--end-of-options`, which a validated oid does not need.
@@ -20,7 +34,7 @@ fn g1_the_detach_call_carries_a_validated_oid() {
     }
     .go(&fx);
     report("G1", &result);
-    let detach: Vec<String> = calls(&log)
+    let detach: Vec<String> = commands(&log)
         .into_iter()
         .filter(|call| call.contains("checkout"))
         .collect();
@@ -47,7 +61,7 @@ fn g2_the_range_diff_call_has_two_ranges_that_cannot_be_options() {
     }
     .go(&fx);
     report("G2", &result);
-    let ranges: Vec<String> = calls(&log)
+    let ranges: Vec<String> = commands(&log)
         .into_iter()
         .filter(|call| call.starts_with("range-diff"))
         .collect();

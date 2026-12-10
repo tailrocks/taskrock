@@ -11,9 +11,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{error::Error, gh::FakeGh, scratch::Scratch};
+use crate::{error::Error, scratch::Scratch};
 
 use super::super::{Git, Output, Place, Query, RealGit};
+use super::hub::{Hub, Listed};
 pub(super) use super::operator_proxy::Proxy;
 use super::real_git::{Repo, git};
 use super::support::link;
@@ -30,6 +31,8 @@ pub(super) struct Fixture {
     pub(super) out: Scratch,
     pub(super) base: String,
     pub(super) old: String,
+    /// What GitHub lists for a commit. Pull request 4, merged, brought `base` to the default branch.
+    pub(super) listed: Vec<Listed>,
 }
 
 /// The committer every fixture's repository config names.
@@ -74,15 +77,11 @@ impl Fixture {
         commit(&path, &[target], "target");
         let bare_text = origin_dir.to_str().expect("utf8");
         assert!(git(&path, &["init", "--bare", "-q", bare_text]));
+        let landed = format!("{parent}:refs/pull/4/head");
+        let refs = ["main:main", "feat/child:feat/child", &landed];
         assert!(git(
             &path,
-            &[
-                "push",
-                "-q",
-                bare_text,
-                "main:main",
-                "feat/child:feat/child"
-            ]
+            &[&["push", "-q", bare_text], &refs[..]].concat()
         ));
         assert!(git(&path, &["checkout", "-q", "feat/child"]));
         assert!(git(&path, &["remote", "add", "origin", origin]));
@@ -90,9 +89,28 @@ impl Fixture {
         Self {
             repo,
             out,
+            listed: vec![Listed::merged(4, &[&parent])],
             base: parent,
             old,
         }
+    }
+
+    /// GitHub for this fixture, with pull request 5 at `head` and `token`.
+    pub(super) fn hub(&self, head: &str, token: &str) -> Hub {
+        Hub::new(head, token, &self.listed)
+    }
+
+    /// Pull request `number` was merged into the default branch with `head`, holding `commits`.
+    pub(super) fn land(&mut self, number: u64, head: &str, commits: &[&str]) {
+        self.publish_pull(number, head);
+        self.listed.push(Listed::merged(number, commits));
+    }
+
+    /// The origin's `refs/pull/<number>/head`.
+    pub(super) fn publish_pull(&self, number: u64, head: &str) {
+        let bare = self.bare().display().to_string();
+        let spec = format!("{head}:refs/pull/{number}/head");
+        assert!(git(&self.path(), &["push", "-q", "-f", &bare, &spec]));
     }
 
     pub(super) fn path(&self) -> PathBuf {
@@ -148,13 +166,7 @@ impl Fixture {
 
     /// Like `run`, with `env` as the operator's complete environment, duplicates and all.
     pub(super) fn run_raw(&self, env: Vec<(OsString, OsString)>) -> Result<u8, Error> {
-        let response = include_str!("../../../../fixtures/pull-restack-open.json").replace(
-            "\"sha\":\"2222222222222222222222222222222222222222\"",
-            &format!("\"sha\":\"{}\"", self.old),
-        );
-        let gh = FakeGh::new()
-            .ok("pulls/5", &response)
-            .ok("auth token", "gho_fixture\n");
+        let gh = self.hub(&self.old, "gho_fixture");
         let operator = OperatorGit {
             real: RealGit::with_env(env, Some(self.path())),
             target: self.bare().display().to_string(),
@@ -179,13 +191,7 @@ impl Fixture {
         (parent, head): (&str, &str),
         cwd: Option<&Path>,
     ) -> Result<u8, Error> {
-        let response = include_str!("../../../../fixtures/pull-restack-open.json").replace(
-            "\"sha\":\"2222222222222222222222222222222222222222\"",
-            &format!("\"sha\":\"{head}\""),
-        );
-        let gh = FakeGh::new()
-            .ok("pulls/5", &response)
-            .ok("auth token", "gho_fixture\n");
+        let gh = self.hub(head, "gho_fixture");
         let mut env: Vec<(OsString, OsString)> = vec![
             ("PATH".into(), absolute_path()),
             ("HOME".into(), self.out.path().into()),

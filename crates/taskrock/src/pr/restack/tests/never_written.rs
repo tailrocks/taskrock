@@ -89,6 +89,7 @@ fn publish(fx: &mut Fixture, base: Option<String>) {
     args.extend(&refs[usize::from(base.is_none())..]);
     assert!(git(&fx.path(), &args));
     if let Some(base) = base {
+        fx.land(8, &base, &[&base]);
         fx.base = base;
     }
 }

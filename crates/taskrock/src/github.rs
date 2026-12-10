@@ -35,9 +35,24 @@ pub fn get_on(gh: &dyn Gh, host: &str, path: &str) -> Result<serde_json::Value, 
 ///
 /// Returns [`Error::Gh`] when `gh` fails, [`Error::Json`] when the output is not JSON.
 pub fn get_all(gh: &dyn Gh, path: &str) -> Result<Vec<serde_json::Value>, Error> {
-    let stdout = gh.run(&["api", "--paginate", "--slurp", path], None)?;
+    flatten(&gh.run(&["api", "--paginate", "--slurp", path], None)?)
+}
+
+/// `gh api --hostname <host> --paginate --slurp <path>`: like [`get_all`], on `host` whatever
+/// `GH_HOST` says.
+///
+/// # Errors
+///
+/// Returns [`Error::Gh`] when `gh` fails, [`Error::Json`] when the output is not JSON.
+pub fn get_all_on(gh: &dyn Gh, host: &str, path: &str) -> Result<Vec<serde_json::Value>, Error> {
+    let args = ["api", "--hostname", host, "--paginate", "--slurp", path];
+    flatten(&gh.run(&args, None)?)
+}
+
+/// The items of the pages that `gh api --slurp` printed, as one list.
+fn flatten(stdout: &str) -> Result<Vec<serde_json::Value>, Error> {
     let pages: Vec<Vec<serde_json::Value>> =
-        serde_json::from_str(&stdout).map_err(|error| Error::Json(error.to_string()))?;
+        serde_json::from_str(stdout).map_err(|error| Error::Json(error.to_string()))?;
     Ok(pages.into_iter().flatten().collect())
 }
 

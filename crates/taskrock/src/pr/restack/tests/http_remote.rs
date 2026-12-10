@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{error::Error, gh::FakeGh};
+use crate::error::Error;
 
 use super::super::{Git, Output, Place, Query, RealGit};
 use super::operator_git::{Fixture, absolute_path, retargeted};
@@ -290,13 +290,7 @@ impl Run<'_> {
         if let Some(server) = self.server {
             server.log.lock().expect("log").clear();
         }
-        let response = include_str!("../../../../fixtures/pull-restack-open.json").replace(
-            "\"sha\":\"2222222222222222222222222222222222222222\"",
-            &format!("\"sha\":\"{}\"", fx.old),
-        );
-        let gh = FakeGh::new()
-            .ok("pulls/5", &response)
-            .ok("auth token", &format!("{}\n", self.token));
+        let gh = fx.hub(&fx.old, self.token);
         let mut env: Vec<(OsString, OsString)> = vec![
             ("PATH".into(), absolute_path()),
             ("HOME".into(), fx.out.path().into()),

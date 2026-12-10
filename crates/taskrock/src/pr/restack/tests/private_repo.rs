@@ -9,6 +9,7 @@ use std::fs;
 use crate::{error::Error, scratch::Scratch};
 
 use super::super::{Git, Place, RealGit};
+use super::layouts::{git_wrapper, path_of};
 use super::operator_git::{FAIL, Fixture, NO_ATTRIBUTES, SSH, absolute_path, commit, rev};
 use super::real_git::{Repo, git};
 use super::wrappers::{assert_rows, check_served, network_probe};
@@ -219,6 +220,42 @@ fn network_spawns_run_in_an_empty_directory() {
     );
     assert!(!seen.contains("visible"), "the cwd held the work tree");
     check_served(&fx, &result).expect("served");
+}
+
+// The private work tree holds the pull request's files, so no Git command starts inside it.
+
+#[test]
+fn private_spawns_start_in_an_empty_directory() {
+    let fx = Fixture::new(FAIL, NO_ATTRIBUTES, SSH);
+    let log = fx.out.path().join("cwd.log");
+    let prelude = format!("printf '%s %s\\n' \"$PWD\" \"$*\" >> '{}'", log.display());
+    let wrapper = git_wrapper(&fx, "cwdbin", &prelude);
+    let path = path_of(&[wrapper.parent().expect("dir")]);
+    let result = fx.run(&[("PATH", path)]);
+    check_served(&fx, &result).expect("served");
+    let seen = fs::read_to_string(&log).expect("log");
+    for command in [
+        "init",
+        "mktree",
+        "checkout",
+        "rebase",
+        "range-diff",
+        "merge-tree",
+    ] {
+        let word = format!(" {command} ");
+        let spawns: Vec<&str> = seen
+            .lines()
+            .filter(|line| format!("{line} ").contains(&word))
+            .collect();
+        assert!(!spawns.is_empty(), "control: no {command} in {seen}");
+        assert!(
+            spawns.iter().all(|line| line
+                .split(' ')
+                .next()
+                .is_some_and(|dir| dir.contains("restack-empty"))),
+            "{command} did not start in the empty directory: {spawns:?}"
+        );
+    }
 }
 
 // Test review A1: the private rebase reads no attributes from the pull request's tree.

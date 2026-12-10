@@ -148,8 +148,8 @@ pub enum PrCommand {
     Restack {
         /// The link of the pull request.
         link: String,
-        /// The old parent head: the full lowercase hex id of an ancestor of the pull request head
-        /// whose changes the default branch already has.
+        /// The old parent: the full lowercase hex id of the last commit of the merged parent pull
+        /// request that this pull request holds. The pushed commits are not signed.
         #[arg(long, required = true)]
         onto_from: Option<String>,
     },

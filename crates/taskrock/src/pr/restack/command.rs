@@ -1,19 +1,21 @@
 //! The one place that starts Git processes for a restack.
 //!
 //! Every command runs the canonical `git` that the sealed environment checked, after
-//! `env_clear()`. Settings reach Git only as `GIT_CONFIG_*` pairs, never as `-c` words. There
-//! are three places:
-//! - a [`Query`] reads the operator's repository with the operator's config, `-C <cwd>`, from
-//!   an empty directory, with only `PATH` and `HOME`. Queries never write and never start a
-//!   configured program;
-//! - [`Place::Private`] runs in a private repository under the temporary directory. It borrows
+//! `env_clear()`, and starts in the empty directory: no process starts among the pull request's
+//! files. Settings reach Git only as `GIT_CONFIG_*` pairs, never as `-c` words. There are three
+//! places:
+//! - a [`Query`] reads the operator's repository with the operator's config, told where it is
+//!   with `--git-dir` and `--work-tree`, and sees only what finds that config and the identity
+//!   (`Sealed::query_command`). Queries never write and never start a configured program;
+//! - [`Place::Private`] works on a private repository under the temporary directory. It borrows
 //!   the operator's objects through `objects/info/alternates`, has no hooks and no config of
 //!   its own, reads no system or global config, and reads attributes from the empty tree only.
-//!   The operator's `user.name` and `user.email` are its only operator settings;
-//! - [`Place::Network`] runs `fetch` and `push` on the private repository, from the empty
-//!   directory, over HTTPS to one [`Remote`]: its token header scoped to its URL, no redirect,
-//!   no prompt, no read of the operator's repository and no background maintenance. A
-//!   failure keeps Git's standard error with the token removed.
+//!   The operator's `user.name` and `user.email` are its only operator settings, so the commits
+//!   it makes are not signed;
+//! - [`Place::Network`] runs `fetch` and `push` on the private repository over HTTPS to one
+//!   [`Remote`]: its token header scoped to its URL, no redirect, no prompt, no read of the
+//!   operator's repository and no background maintenance. A failure keeps Git's standard error
+//!   with the token removed.
 //!
 //! The private repository is removed when the `RealGit` is dropped.
 
@@ -125,21 +127,21 @@ impl RealGit {
         }
     }
 
-    /// `git` from the sealed environment, without `gh`'s variables, started in `cwd`.
-    fn command(&self, cwd: &Path) -> Result<Command, String> {
-        self.sealed()?.git(cwd)
+    /// `git` from the sealed environment, without `gh`'s variables, in the empty directory.
+    fn command(&self) -> Result<Command, String> {
+        let sealed = self.sealed()?;
+        sealed.git(sealed.empty())
     }
 
-    /// A command in the private repository with `settings` after the fixed ones. `attributes`
+    /// A command for the private repository with `settings` after the fixed ones. `attributes`
     /// is the tree attributes are read from; it is `None` only while the repository is being
     /// made, before any file is checked out.
     fn private_command(
         &self,
-        repo: &Path,
         attributes: Option<&str>,
         settings: &[Pair],
     ) -> Result<Command, String> {
-        let mut command = self.command(repo)?;
+        let mut command = self.command()?;
         let fixed = PRIVATE.map(|(key, value)| (key.to_owned(), value.to_owned()));
         isolated(&mut command, fixed.iter().chain(settings));
         if let Some(tree) = attributes {
@@ -169,8 +171,10 @@ impl RealGit {
         scratch::create_private_dir(&repo)
             .map_err(|error| format!("{}: {error}", repo.display()))?;
         let init = format!("--object-format={format}");
-        let made = finish(self.private_command(&repo, None, &[]).map(|mut command| {
-            command.args(["init", "-q", "--template=", &init, "."]);
+        let made = finish(self.private_command(None, &[]).map(|mut command| {
+            command
+                .args(["init", "-q", "--template=", &init])
+                .arg(&repo);
             command
         }))?;
         if !made.success {
@@ -180,8 +184,8 @@ impl RealGit {
         std::fs::create_dir_all(&info)
             .and_then(|()| std::fs::write(info.join("alternates"), format!("{common}/objects\n")))
             .map_err(|error| format!("cannot borrow the repository's objects: {error}"))?;
-        let tree = finish(self.private_command(&repo, None, &[]).map(|mut command| {
-            command.arg("mktree");
+        let tree = finish(self.private_command(None, &[]).map(|mut command| {
+            on(&mut command, &repo).arg("mktree");
             command
         }))?;
         let empty_tree = tree.text.trim().to_owned();
@@ -239,6 +243,13 @@ impl RealGit {
     }
 }
 
+/// Tell `command` which repository and work tree it works on, since it does not start there.
+fn on<'a>(command: &'a mut Command, repo: &Path) -> &'a mut Command {
+    command
+        .arg(format!("--git-dir={}", repo.join(".git").display()))
+        .arg(format!("--work-tree={}", repo.display()))
+}
+
 /// No system or global config, and exactly `settings` as `GIT_CONFIG_*` pairs.
 fn isolated<'a>(command: &mut Command, settings: impl IntoIterator<Item = &'a Pair>) {
     command
@@ -280,18 +291,15 @@ impl Git for RealGit {
         let command = match place {
             Place::Private => {
                 let tree = Some(private.empty_tree.as_str());
-                let mut command = self.private_command(&private.repo(), tree, identity)?;
-                command.args(args);
+                let mut command = self.private_command(tree, identity)?;
+                on(&mut command, &private.repo()).args(args);
                 command
             }
             Place::Network(remote) => {
-                let mut command = self.command(self.sealed()?.empty())?;
+                let mut command = self.command()?;
                 isolated(&mut command, &remote.settings());
                 command.env("GIT_TERMINAL_PROMPT", "0");
-                let git_dir = private.repo().join(".git");
-                command
-                    .arg(format!("--git-dir={}", git_dir.display()))
-                    .args(args);
+                on(&mut command, &private.repo()).args(args);
                 return network(command, remote, args);
             }
         };

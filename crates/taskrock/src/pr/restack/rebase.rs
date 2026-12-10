@@ -2,6 +2,19 @@
 
 /// Fetch the default branch and the pull request head into the private repository.
 pub(super) fn fetch_args(url: &str, default: &str, head: &str) -> Vec<String> {
+    let branch = |name: &str| format!("+refs/heads/{name}:refs/remotes/origin/{name}");
+    fetch(url, [branch(default), branch(head)])
+}
+
+/// Fetch the head that the merged pull request `number` had into the private repository.
+pub(super) fn fetch_pull_args(url: &str, number: u64) -> Vec<String> {
+    fetch(
+        url,
+        [format!("+refs/pull/{number}/head:refs/pull/{number}/head")],
+    )
+}
+
+fn fetch(url: &str, refspecs: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut args: Vec<String> = [
         "fetch",
         "--no-tags",
@@ -11,9 +24,7 @@ pub(super) fn fetch_args(url: &str, default: &str, head: &str) -> Vec<String> {
     ]
     .map(str::to_owned)
     .to_vec();
-    for branch in [default, head] {
-        args.push(format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"));
-    }
+    args.extend(refspecs);
     args
 }
 

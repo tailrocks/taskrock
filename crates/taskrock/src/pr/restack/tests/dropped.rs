@@ -19,7 +19,7 @@ fn stacked() -> (Fixture, String) {
 }
 
 /// Squash `parent` into the default branch, let `then` add to it, and publish it.
-fn squash(fx: &Fixture, parent: &str, then: impl FnOnce(&Fixture)) {
+pub(super) fn squash(fx: &Fixture, parent: &str, then: impl FnOnce(&Fixture)) {
     let path = fx.path();
     assert!(git(&path, &["checkout", "-q", "main"]));
     assert!(git(&path, &["merge", "-q", "--squash", parent]));
@@ -42,23 +42,26 @@ fn refused_row(row: &str, fx: &Fixture, parent: &str) -> (String, Result<(), Str
     (row.to_owned(), outcome)
 }
 
+/// A pull request merged into the default branch holds the commit, and the default branch still
+/// lacks its change: only the merged tree refuses it.
 #[test]
-fn a_commit_that_only_the_pull_request_has_is_never_dropped() {
-    let (fx, own) = stacked();
-    let own_commit = refused_row("the pull request's own commit", &fx, &own);
-    let head = refused_row("the pull request head", &fx, &fx.old);
-    assert_rows(vec![own_commit, head]);
+fn a_change_the_default_branch_lacks_is_never_dropped() {
+    let (mut fx, own) = stacked();
+    fx.land(7, &own, &[&own]);
+    assert_rows(vec![refused_row("never landed", &fx, &own)]);
 }
 
 #[test]
 fn a_parent_that_the_default_branch_changed_again_is_refused() {
-    let (edited, parent) = stacked();
+    let (mut edited, parent) = stacked();
+    edited.land(7, &parent, &[&parent]);
     squash(&edited, &parent, |fx| {
         fs::write(fx.path().join("prog"), "#!/bin/sh\nexit 2\n").expect("prog");
         commit(&fx.path(), &["prog"], "change the parent's file");
     });
     let conflict = refused_row("changed again", &edited, &parent);
-    let (reverted, parent) = stacked();
+    let (mut reverted, parent) = stacked();
+    reverted.land(7, &parent, &[&parent]);
     squash(&reverted, &parent, |fx| {
         assert!(git(&fx.path(), &["revert", "--no-edit", "HEAD"]));
     });
@@ -79,6 +82,7 @@ fn a_conflict_refuses_even_when_the_merged_tree_is_the_default_one() {
     assert!(git(&path, &["rm", "-q", "f"]));
     assert!(git(&path, &["commit", "-qm", "delete f"]));
     let deletion = rev(&Repo(path.clone()), "HEAD");
+    fx.land(7, &deletion, &[&tools, &deletion]);
     fs::write(path.join("g"), "g\n").expect("g");
     commit(&path, &["g"], "more");
     fx.old = rev(&Repo(path.clone()), "HEAD");
@@ -98,6 +102,7 @@ fn a_conflict_refuses_even_when_the_merged_tree_is_the_default_one() {
 fn a_squashed_parent_is_dropped_and_a_rerun_changes_nothing() {
     let (mut fx, parent) = stacked();
     squash(&fx, &parent, |_| {});
+    fx.land(7, &parent, &[&parent]);
     let first = fx.run_onto(&[], &parent);
     report("squashed parent", &first);
     assert_rows(vec![(

@@ -102,10 +102,21 @@ fn head_already_on_the_default_branch_is_a_no_op() {
     git.replies
         .borrow_mut()
         .retain(|(call, _)| !call.starts_with("private: merge-base"));
-    for _ in ["--onto-from", "default branch"] {
+    for _ in [
+        "head on the default branch",
+        "--onto-from in the merged head",
+    ] {
         git.replies
             .borrow_mut()
             .push(("private: merge-base --is-ancestor".into(), ok("")));
+    }
+    for list in [
+        "private: rev-list refs/remotes/origin/main..2222",
+        "private: rev-list 2222222222222222222222222222222222222222 ^refs/remotes/origin/main",
+    ] {
+        git.replies
+            .borrow_mut()
+            .push((list.into(), ok("oldcommit\n")));
     }
     assert_eq!(
         super::super::run(&gh(), &link(), Some(PARENT), &git).expect("no-op"),
@@ -138,22 +149,23 @@ fn the_update_hint_quotes_the_head_ref() {
     }
 }
 
-/// Round 10, item 3: the metadata request names `github.com`, as the token request, the fetch
+/// Round 10, item 3: every API request names `github.com`, as the token request, the fetch
 /// and the push do, so a `GH_HOST` in the operator's environment cannot move it to another host.
 #[test]
-fn the_metadata_request_names_github_com() {
+fn every_api_request_names_github_com() {
     let gh = gh();
     let git = Script::new("1: a = 1: b same", true);
     super::super::run(&gh, &link(), Some(PARENT), &git).expect("restack");
     let calls = gh.calls();
-    let metadata: Vec<&str> = calls
+    let api: Vec<&str> = calls
         .iter()
         .map(|(args, _)| args.as_str())
-        .filter(|args| args.contains("pulls/5"))
+        .filter(|args| args.starts_with("api "))
         .collect();
-    assert_eq!(
-        metadata,
-        ["api --hostname github.com repos/o/r/pulls/5"],
+    assert_eq!(api.len(), 3, "{calls:?}");
+    assert!(
+        api.iter()
+            .all(|args| args.starts_with("api --hostname github.com ")),
         "{calls:?}"
     );
 }

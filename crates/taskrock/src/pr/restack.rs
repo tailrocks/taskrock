@@ -31,10 +31,13 @@ use crate::{
     pr::snapshot::{self, PullSnapshot, PullState},
 };
 
+use self::landed::Landed;
+
 mod alternates;
 mod command;
 mod git;
 mod identity;
+mod landed;
 mod landing;
 mod launch;
 mod layout;
@@ -54,12 +57,13 @@ const EOO: &str = "--end-of-options";
 /// `.gitattributes` out of the rebase.
 const MIN_GIT: (u32, u32) = (2, 41);
 
-/// Rebase, verify with range-diff, and push the pull request branch.
+/// Rebase, verify with range-diff, and push the pull request branch. A head that is already on
+/// the default branch is left alone, once `--onto-from` is proven and nothing landed is left in it.
 ///
 /// # Errors
 ///
-/// Returns an error when pull request metadata cannot be read, Git fails, or
-/// the rebase changes a commit.
+/// Returns an error when GitHub cannot be read, `--onto-from` is not proven to be the old
+/// parent, Git fails, or the rebase changes a commit.
 pub fn run(
     gh: &dyn Gh,
     link: &PullLink,
@@ -82,12 +86,26 @@ pub fn run(
     let network = Place::Network(&remote);
     network_outcome(run_owned(git, network, &fetch), "fetch failed")?;
     let old = fetched_head(git, branch, &pull.head_sha)?;
-    // Before `--onto-from` is judged: a rerun after the push still names the old parent.
-    if range::is_ancestor(git, &default, &old) {
+    range::check_commit(git, parent)?;
+    // A rerun after the push: the head no longer holds `parent`, which must still be proven.
+    let current = range::is_ancestor(git, &default, &old);
+    if !current {
+        range::check_replay(git, parent, &old)?;
+    }
+    let landed = Landed {
+        gh,
+        git,
+        link,
+        default_branch: &pull.default_branch,
+    };
+    landed.check_parent(&remote, parent)?;
+    if current {
+        landed.check_kept(&default, &default, &old)?;
         println!("{old}");
         return Ok(0);
     }
-    range::check(git, &default, parent, &old)?;
+    range::check_dropped(git, &default, parent)?;
+    landed.check_kept(&default, parent, &old)?;
     let new = replay(git, &default, parent, &old)?;
     let push = rebase::push_args(&remote.url, branch, &old, &new);
     network_outcome(run_owned(git, network, &push), "push failed")?;

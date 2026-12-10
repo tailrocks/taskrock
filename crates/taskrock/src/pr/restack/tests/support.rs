@@ -43,6 +43,19 @@ impl Script {
                 outcome(true),
             ),
             ("private: merge-base --is-ancestor", outcome(false)),
+            ("network: fetch", ok("")),
+            (
+                "private: merge-base --is-ancestor 1111111111111111111111111111111111111111 refs/pull/4/head",
+                outcome(true),
+            ),
+            (
+                "private: rev-list 1111111111111111111111111111111111111111..2222222222222222222222222222222222222222",
+                ok("oldcommit\n"),
+            ),
+            (
+                "private: rev-list 2222222222222222222222222222222222222222 ^1111111111111111111111111111111111111111",
+                ok("oldcommit\n"),
+            ),
             ("private: rev-list --merges", ok("")),
             (
                 "private: rev-parse --verify refs/remotes/origin/main^{tree}",
@@ -154,6 +167,11 @@ pub(super) fn gh() -> FakeGh {
             include_str!("../../../../fixtures/pull-restack-open.json"),
         )
         .ok("auth token", "gho_fixture\n")
+        .ok(
+            "commits/1111111111111111111111111111111111111111/pulls",
+            r#"[[{"number":4,"merged_at":"2026-01-01T00:00:00Z","base":{"ref":"main","repo":{"full_name":"o/r"}}}]]"#,
+        )
+        .ok("commits/oldcommit/pulls", "[[]]")
 }
 
 pub(super) fn link() -> PullLink {

@@ -30,6 +30,22 @@ fn fork_pull_request_refuses_before_git() {
 }
 
 #[test]
+fn a_pull_request_into_another_branch_refuses_before_git() {
+    let pull = include_str!("../../../../fixtures/pull-restack-open.json")
+        .replace(r#""base":{"ref":"main""#, r#""base":{"ref":"feat/parent""#);
+    let gh = FakeGh::new()
+        .ok("pulls/5", &pull)
+        .ok("auth token", "gho_fixture\n");
+    let git = bare(Vec::new());
+    let error = super::super::run(&gh, &link(), Some(PARENT), &git).expect_err("stacked");
+    assert!(
+        error.to_string().contains("must target the default branch"),
+        "{error}"
+    );
+    assert!(git.calls.borrow().is_empty());
+}
+
+#[test]
 fn merge_commit_in_range_refuses_before_rebase() {
     let git = bare(vec![("private: rev-list --merges", ok("mergecommit"))]);
     assert!(super::super::run(&gh(), &link(), Some(PARENT), &git).is_err());
