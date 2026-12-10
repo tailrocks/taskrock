@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Tag, TagEnd};
+use super::commonmark::{self, Part};
 
 /// A piece of markup at the start of a string, with its length in bytes.
 enum Markup<'a> {
@@ -28,26 +28,28 @@ pub(super) struct Unlinked {
 
 impl Unlinked {
     pub(super) fn read(body: &str) -> Self {
-        let spaced = super::space_fence_tails(body);
         let mut out = Self::default();
         // The HTML block being read and where it starts. Its lines keep their
         // offsets, and the markers of quotes and lists become spaces.
         let mut block = (String::new(), 0);
-        for (event, range) in super::parse(&spaced) {
-            match event {
-                Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => out.ranges.push(range),
-                Event::Start(Tag::HtmlBlock) => block = (String::new(), range.start),
-                Event::Html(_) => {
+        for (part, range) in commonmark::parts(body) {
+            match part {
+                Part::Code => out.ranges.push(range),
+                Part::HtmlBlock => block = (String::new(), range.start),
+                Part::HtmlLine => {
                     let gap = range.start - block.1 - block.0.len();
                     block.0.extend(std::iter::repeat_n(' ', gap));
-                    block.0.push_str(&spaced[range]);
+                    block.0.push_str(&body[range]);
                 }
-                Event::End(TagEnd::HtmlBlock) => out.scan(&block.0, block.1, body.len()),
-                Event::InlineHtml(html) => {
-                    out.scan(&html, range.start, body.len());
+                Part::HtmlBlockEnd => out.scan(&block.0, block.1, body.len()),
+                Part::InlineHtml => {
+                    // Only a tag can open or close an element.
+                    let html = &body[range.clone()];
+                    if !html.starts_with("<!") && !html.starts_with("<?") {
+                        out.scan(html, range.start, body.len());
+                    }
                     out.ranges.push(range);
                 }
-                _ => {}
             }
         }
         if out.open != [0, 0] {

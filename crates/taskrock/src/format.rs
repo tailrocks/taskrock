@@ -1,5 +1,6 @@
 //! The sections of an issue body, checked against a format of the config.
 
+mod commonmark;
 #[cfg(test)]
 mod fence_tests;
 mod html;
@@ -10,7 +11,7 @@ mod tests;
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, OffsetIter, Options, Parser, Tag};
+use self::commonmark::Part;
 
 /// The text of section `name`, trimmed, or None when the heading is missing.
 ///
@@ -120,16 +121,11 @@ struct Hidden(Vec<Range<usize>>);
 
 impl Hidden {
     fn read(body: &str) -> Self {
-        let spaced = space_fence_tails(body);
-        let ranges = parse(&spaced).filter_map(|(event, range)| {
-            matches!(
-                event,
-                Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock)
-                    | Event::Code(_)
-                    | Event::InlineHtml(_)
-            )
-            .then_some(range)
-        });
+        let ranges = commonmark::parts(body)
+            .into_iter()
+            .filter_map(|(part, range)| {
+                matches!(part, Part::Code | Part::HtmlBlock | Part::InlineHtml).then_some(range)
+            });
         Self(ranges.collect())
     }
 
@@ -137,30 +133,6 @@ impl Hidden {
         let next = self.0.partition_point(|range| range.end <= at);
         self.0.get(next).is_some_and(|range| range.start <= at)
     }
-}
-
-fn parse(body: &str) -> OffsetIter<'_> {
-    // GitHub reads tables and footnotes, and both change where code is.
-    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES;
-    Parser::new_ext(body, options).into_offset_iter()
-}
-
-/// `body` with each tab after the last backtick or tilde of a line made a space,
-/// at the same byte offsets. `CommonMark` lets spaces and tabs follow a closing
-/// fence, but pulldown-cmark 0.13.6 allows only spaces. Its pull request 1150
-/// fixes that and is in no release yet.
-fn space_fence_tails(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
-    for line in body.split_inclusive('\n') {
-        let text = line.trim_end_matches([' ', '\t', '\r', '\n']);
-        if text.ends_with(['`', '~']) {
-            out.push_str(text);
-            out.push_str(&line[text.len()..].replace('\t', " "));
-        } else {
-            out.push_str(line);
-        }
-    }
-    out
 }
 
 /// One message per bare issue number that GitHub would link: one outside code,

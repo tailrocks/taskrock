@@ -147,3 +147,43 @@ fn tables_and_footnotes_are_read_as_github_reads_them() {
     // The indented line continues the footnote, so it is not code.
     assert_eq!(numbers("x[^1]\n\n[^1]: note\n\n    see #2\n"), ["#2"]);
 }
+
+#[test]
+fn any_raw_closing_tag_ends_a_raw_html_block() {
+    // The `<pre>` element stays open past its block, so GitHub links nothing in it.
+    let body = "<pre>\n</script>\n## B\n#12\n";
+    assert_eq!(section(body, "B").as_deref(), Some("#12"));
+    assert_eq!(numbers(body), Vec::<String>::new());
+    for body in [
+        "<pre>\n</PRE>\n## B\n#12\n",
+        "<script>\n</pre>\n## B\n#12\n",
+        "<STYLE>\n</textarea>\n## B\n#12\n",
+        "> <textarea>\n> </Script>\n\n## B\n#12\n",
+    ] {
+        assert_eq!(section(body, "B").as_deref(), Some("#12"), "{body}");
+        assert_eq!(numbers(body), ["#12"], "{body}");
+    }
+    assert_eq!(section("<script>\n</script >\n## B\n", "B"), None);
+    // Only `pre` and `code` hide their content, whatever block they are in.
+    assert_eq!(numbers("a <script> #1"), ["#1"]);
+}
+
+#[test]
+fn a_quoted_declaration_ends_in_its_text_not_at_a_quote_marker() {
+    for body in [
+        "> text <!X\n> #99\n> x >\n",
+        "> > a <!X\n> > #99\n> > x >\n",
+        "- > a <!X\n  > #99\n  > x >\n",
+        "> - a <!X\n>   #99\n>   x >\n",
+        "> a <!X\n> `y` #99 <pre> >\n\ntext",
+    ] {
+        assert_eq!(numbers(body), Vec::<String>::new(), "{body}");
+    }
+    assert_eq!(numbers("> a <!X\n> #99\n> x >\n> #12\n"), ["#12"]);
+    // With no `>` in the paragraph, the `<!` is text.
+    assert_eq!(numbers("> a <!X\n> #99\n> x\n\n#5 >\n"), ["#99", "#5"]);
+    assert_eq!(numbers("> a <!X\n> ## B\n> #12 >\n"), ["#12"]);
+    assert_eq!(numbers("> # a <!X\n> #12 >\n"), ["#12"]);
+    // Outside a quote that `>` is the end of the declaration.
+    assert_eq!(numbers("a <!X\n    > #12\n"), ["#12"]);
+}
