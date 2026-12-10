@@ -3,7 +3,9 @@
 use super::{State, Verdict, evaluate};
 use crate::config;
 use crate::link::PullLink;
-use crate::pr::snapshot::{CheckFact, PullSnapshot, PullState, QueueFact, ThreadFact, VerdictFact};
+use crate::pr::snapshot::{
+    CheckFact, PullSnapshot, PullState, QueueFact, RequiredCheckFact, ThreadFact, VerdictFact,
+};
 
 mod blockers;
 mod fixtures;
@@ -40,6 +42,10 @@ pub(super) fn ready() -> PullSnapshot {
         checks: vec![check("Required", Some("success"))],
         check_sources: Vec::new(),
         required_checks: vec!["Required".into()],
+        required_check_apps: vec![RequiredCheckFact {
+            context: "Required".into(),
+            integration_id: None,
+        }],
         verdicts: vec![verdict(true, HEAD, 1)],
         threads: Vec::new(),
         queue: QueueFact {

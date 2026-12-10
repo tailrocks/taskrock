@@ -1,41 +1,13 @@
 //! Conservative veto for required Actions checks before their newer job exists.
 
-use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::get;
 use crate::link::PullLink;
-use crate::pr::snapshot::{CheckFact, CheckSource, PullSnapshot};
+use crate::pr::snapshot::{CheckFact, CheckSource, PullSnapshot, counting};
 use serde::Deserialize;
-use std::cell::RefCell;
 
 #[cfg(test)]
 mod tests;
-
-pub(super) struct Capture<'a> {
-    gh: &'a dyn Gh,
-    rules: RefCell<Option<String>>,
-}
-
-impl<'a> Capture<'a> {
-    pub(super) fn new(gh: &'a dyn Gh) -> Self {
-        Self {
-            gh,
-            rules: RefCell::new(None),
-        }
-    }
-}
-
-impl Gh for Capture<'_> {
-    fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, Error> {
-        let result = self.gh.run(args, input);
-        if args.iter().any(|arg| arg.contains("/rules/branches/"))
-            && let Ok(body) = &result
-        {
-            *self.rules.borrow_mut() = Some(body.clone());
-        }
-        result
-    }
-}
 
 #[derive(Deserialize)]
 struct Runs {
@@ -60,63 +32,18 @@ struct Repository {
     full_name: Option<String>,
 }
 
-fn required_app(rules: &str, name: &str, id: Option<u64>) -> Option<bool> {
-    let pages: Vec<Vec<serde_json::Value>> = serde_json::from_str(rules).ok()?;
-    let required = pages
-        .iter()
-        .flatten()
-        .filter(|rule| rule["type"] == "required_status_checks")
-        .flat_map(|rule| {
-            rule["parameters"]["required_status_checks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-        })
-        .filter(|rule| rule["context"] == name);
-    let mut pins = Vec::new();
-    for rule in required {
-        pins.push(rule["integration_id"].as_u64());
-    }
-    if pins.contains(&None) {
-        return Some(true);
-    }
-    id.map(|id| pins.contains(&Some(id)))
-}
-
-pub(super) fn veto(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapshot) {
+pub(super) fn veto(gh: &dyn Gh, link: &PullLink, snapshot: &mut PullSnapshot) {
     if snapshot.required_checks.is_empty() {
         return;
     }
     // The runs are the ones the snapshot read twice and found stable, so none is missing.
     let checks = snapshot.check_sources.clone();
-    let rules = gh.rules.borrow();
-    let mut missing_app = false;
     let candidates: Vec<_> = snapshot
         .required_checks
         .iter()
-        .filter_map(|name| {
-            checks
-                .iter()
-                .filter(|check| check.name == *name)
-                .max_by_key(|check| check.id)
-                .filter(|check| check.app_slug.as_deref() == Some("github-actions"))
-                .filter(|check| {
-                    let id = check.app_id;
-                    let matched = rules
-                        .as_deref()
-                        .and_then(|rules| required_app(rules, name, id));
-                    if matched.is_none() {
-                        missing_app = true;
-                    }
-                    matched.unwrap_or(false)
-                })
-        })
+        .flat_map(|name| counting::runs(&checks, &snapshot.required_check_apps, name))
+        .filter(|check| check.app_slug.as_deref() == Some("github-actions"))
         .collect();
-    if missing_app {
-        snapshot
-            .problems
-            .push("A required Actions check has no identifiable app.".into());
-    }
     if candidates.is_empty() {
         return;
     }
@@ -128,7 +55,7 @@ pub(super) fn veto(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapsho
     }
 }
 
-fn read_runs(gh: &Capture<'_>, link: &PullLink, snapshot: &mut PullSnapshot) -> Option<Runs> {
+fn read_runs(gh: &dyn Gh, link: &PullLink, snapshot: &mut PullSnapshot) -> Option<Runs> {
     let path = format!(
         "{}/actions/runs?head_sha={}&per_page=100",
         link.repo_path(),
