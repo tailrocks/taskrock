@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;
 
 /// The number of the next folder of this process.
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -49,11 +51,14 @@ impl Scratch {
     ///
     /// # Errors
     ///
-    /// Returns an error if the file cannot be written or renamed into place.
+    /// Returns `ErrorKind::InvalidInput` if `name` has a path separator or is not a normal path
+    /// component (empty, `.`, `..`), and an error if the file cannot be written or renamed into
+    /// place.
     pub fn write(&self, name: &str, text: &str) -> std::io::Result<PathBuf> {
-        let mut components = Path::new(name).components();
-        if !matches!(components.next(), Some(std::path::Component::Normal(_)))
-            || components.next().is_some()
+        // `components` drops a trailing `/` or `/.`, so separators are refused on the text.
+        let first = Path::new(name).components().next();
+        if name.contains(std::path::is_separator)
+            || !matches!(first, Some(std::path::Component::Normal(_)))
         {
             return Err(std::io::Error::new(
                 ErrorKind::InvalidInput,
