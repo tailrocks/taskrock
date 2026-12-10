@@ -127,6 +127,7 @@ There are three kinds of tests.
   - `src/setup/fields/tests/update.rs`
   - `src/setup/fields/tests/wanted.rs`
   - `src/setup/project_fields/tests/columns.rs`
+  - `src/projects/tests/pages.rs`
   - `src/setup/projects/tests/fixes.rs`
   - `src/setup/tests/complete.rs`
   - `src/setup/tests/testing.rs`
