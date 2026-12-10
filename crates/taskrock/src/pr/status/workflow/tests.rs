@@ -58,7 +58,7 @@ fn fake_pages(
     let reviews = json!([[{"body":format!("Reviewer: reviewer\nVERDICT: PASS head={HEAD}"),"submitted_at":"2026-11-28T10:00:00Z","user":{"login":"reviewer"}}]]);
     let graph = json!({"data":{"repository":{"mergeQueue":null,"pullRequest":{"mergeQueueEntry":null,"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}});
     let gh = FakeGh::new()
-        .fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)")
+        .fail("taskrock.toml", "gh: Not Found (HTTP 404)")
         .ok("pulls/5/reviews", &reviews.to_string())
         .ok("issues/5/comments", "[[]]")
         .ok("check-suites", EMPTY_SUITES)
@@ -113,3 +113,5 @@ fn codes(gh: &FakeGh) -> Vec<String> {
 
 mod boundary;
 mod cases;
+mod pages;
+mod pinned;

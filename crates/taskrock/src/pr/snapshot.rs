@@ -6,6 +6,7 @@ use crate::gh::Gh;
 use crate::link::PullLink;
 
 mod comments;
+pub(super) mod counting;
 mod graph;
 mod ledger;
 mod rest;
@@ -44,7 +45,15 @@ pub struct CheckFact {
     pub conclusion: Option<String>,
 }
 
-/// One check run of the head commit, with what the workflow veto needs to map it to its run.
+/// A required check context and the GitHub App allowed to provide it, when pinned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiredCheckFact {
+    pub context: String,
+    pub integration_id: Option<u64>,
+}
+
+/// One check run of the head commit, with its app and outcome, and what the workflow veto needs to
+/// map it to its run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckSource {
     pub id: u64,
@@ -52,6 +61,8 @@ pub struct CheckSource {
     pub app_slug: Option<String>,
     pub app_id: Option<u64>,
     pub suite_id: Option<u64>,
+    pub completed: bool,
+    pub conclusion: Option<String>,
 }
 
 /// A `VERDICT: PASS|FAIL head=<sha>` line at the end of a review that has a `Reviewer:` line.
@@ -143,11 +154,13 @@ pub struct PullSnapshot {
     pub cross_repository: bool,
     pub mergeable: Option<bool>,
     pub mergeable_state: String,
+    /// The check runs that count (`counting`), then the commit statuses.
     pub checks: Vec<CheckFact>,
-    /// Every run of `checks` that was read, not only the newest of each name. Complete only when
-    /// `problems` says nothing about the check runs.
+    /// Every check run that was read, whether it counts or not. Complete only when `problems`
+    /// says nothing about the check runs.
     pub check_sources: Vec<CheckSource>,
     pub required_checks: Vec<String>,
+    pub required_check_apps: Vec<RequiredCheckFact>,
     pub verdicts: Vec<VerdictFact>,
     pub threads: Vec<ThreadFact>,
     pub queue: QueueFact,
@@ -181,19 +194,20 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = std::mem::take(&mut snapshot.problems);
     let runs = rest::check_runs(gh, link, &head, &mut problems);
-    (snapshot.checks, snapshot.check_sources) = settle(runs, "check runs", &mut problems);
+    snapshot.check_sources = settle(runs, "check runs", &mut problems);
     snapshot.head_since = settle(
         rest::check_suites(gh, link, &head),
         "check suites",
         &mut problems,
     );
     let statuses = rest::statuses(gh, link, &head, &mut problems);
-    snapshot
-        .checks
-        .extend(settle(statuses, "commit statuses", &mut problems));
+    let statuses = settle(statuses, "commit statuses", &mut problems);
     let rules = settle(rest::rules(gh, link, &base), "branch rules", &mut problems);
     snapshot.required_checks = rules.required_checks;
     snapshot.thread_resolution = rules.thread_resolution;
+    snapshot.required_check_apps = rules.required_check_apps;
+    snapshot.checks = counting::facts(&snapshot.check_sources, &snapshot.required_check_apps);
+    snapshot.checks.extend(statuses);
     let reviews = settle(rest::reviews(gh, link), "reviews", &mut problems);
     snapshot.verdicts = reviews;
     snapshot.verdicts.sort_by(|a, b| a.at.cmp(&b.at));

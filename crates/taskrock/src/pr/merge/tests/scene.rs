@@ -58,7 +58,8 @@ pub(super) struct Scene {
     pub threads: usize,
     /// The `taskrock.toml` of the owner, or none.
     pub config: Option<String>,
-    pub check_failed: Option<bool>,
+    /// The conclusion of the run of `Required`, or no run.
+    pub check: Option<&'static str>,
 }
 
 impl Scene {
@@ -78,7 +79,7 @@ impl Scene {
             codex_deleted_by: None,
             threads: 0,
             config: None,
-            check_failed: Some(false),
+            check: Some("success"),
         }
     }
 
@@ -135,15 +136,8 @@ impl Scene {
     }
 
     fn check_runs(&self) -> String {
-        let runs = match self.check_failed {
-            None => json!([]),
-            Some(false) => {
-                json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "success"}])
-            }
-            Some(true) => {
-                json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "failure"}])
-            }
-        };
+        let run = |conclusion| json!({"id": 1, "name": "Required", "status": "completed", "conclusion": conclusion});
+        let runs = json!(self.check.map(run).into_iter().collect::<Vec<_>>());
         json!({"total_count": runs.as_array().map_or(0, Vec::len), "check_runs": runs}).to_string()
     }
 
@@ -194,7 +188,7 @@ impl Scene {
     }
 
     /// The replies of one read of the pull request, after those of `gh`.
-    fn reads(&self, gh: FakeGh) -> FakeGh {
+    fn reads(&self, gh: FakeGh, rules: &str) -> FakeGh {
         let gh = match &self.config {
             Some(text) => gh.ok("contents/taskrock.toml", text),
             None => gh.fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)"),
@@ -207,7 +201,7 @@ impl Scene {
             .ok("check-runs", &self.check_runs())
             .ok("check-suites", EMPTY_SUITES)
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
-            .ok("rules/branches", RULES)
+            .ok("rules/branches", rules)
             .ok("pulls/5", &included(FAKE_DATE, &self.pull()))
             .ok("graphql", &self.graph())
     }
@@ -218,8 +212,13 @@ impl Scene {
         self.then(self)
     }
 
+    /// Two reads whose branch rules are `rules`.
+    pub(super) fn gh_with_rules(&self, rules: &str) -> FakeGh {
+        self.reads(self.reads(FakeGh::new(), rules), rules)
+    }
+
     /// The gate reads this scene, the fence reads `later`: what changed in between.
     pub(super) fn then(&self, later: &Self) -> FakeGh {
-        later.reads(self.reads(FakeGh::new()))
+        later.reads(self.reads(FakeGh::new(), RULES), RULES)
     }
 }

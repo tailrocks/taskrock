@@ -3,7 +3,7 @@
 use super::Code::{self, *};
 use crate::pr::status::evaluate::Kind::{self, Blocker, Note, Wait};
 
-const TABLE: [(Code, &str, Kind, &str); 24] = [
+const TABLE: [(Code, &str, Kind, &str); 25] = [
     (PrNotOpen, "pr_not_open", Blocker, "human"),
     (UnknownState, "unknown_state", Blocker, "taskrock"),
     (BaseNotDefault, "base_not_default", Blocker, "taskrock"),
@@ -25,6 +25,12 @@ const TABLE: [(Code, &str, Kind, &str); 24] = [
     (MergeabilityPending, "mergeability_pending", Wait, "github"),
     (BotReviewPending, "bot_review_pending", Wait, "bot"),
     (ChecksPending, "checks_pending", Wait, "ci"),
+    (
+        RequiredCheckWrongApp,
+        "required_check_wrong_app",
+        Wait,
+        "ci",
+    ),
     (Queued, "queued", Wait, "taskrock"),
     (BotReviewStale, "bot_review_stale", Note, "bot"),
     (ThreadResolutionOff, "thread_resolution_off", Note, "owner"),
