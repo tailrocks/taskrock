@@ -1,0 +1,7 @@
+# Run state: the owner's marks and their locks.
+data/reviews*.json
+data/reviews*.json.lock
+# Built or installed.
+dist/
+node_modules/
+*.log
