@@ -17,7 +17,7 @@ pub fn section(body: &str, name: &str) -> Option<String> {
     let mut found = false;
     let mut lines: Vec<&str> = Vec::new();
     for line in body.lines() {
-        let in_fence = fence.is_some();
+        let in_fence = advance(line, &mut fence);
         if found {
             if !in_fence && line.starts_with("## ") {
                 break;
@@ -26,7 +26,6 @@ pub fn section(body: &str, name: &str) -> Option<String> {
         } else if !in_fence && line.trim() == heading {
             found = true;
         }
-        fence = fence_transition(line, fence);
     }
     found.then(|| lines.join("\n").trim().to_owned())
 }
@@ -103,31 +102,81 @@ fn outside_code(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
-/// Update an active Markdown fence, or open one on this line.
-fn fence_transition(line: &str, active: Option<(u8, usize)>) -> Option<(u8, usize)> {
-    let indent = line.bytes().take_while(|byte| *byte == b' ').count();
-    if indent > 3 {
-        return active;
-    }
-    let rest = &line[indent..];
-    let Some(&marker) = rest.as_bytes().first() else {
-        return active;
+/// An open fenced code block.
+#[derive(Clone, Copy)]
+struct Fence {
+    marker: u8,
+    length: usize,
+    /// Where the content of its list item starts, 0 outside a list.
+    column: usize,
+}
+
+/// Move `fence` past `line`. True when the line is inside a block that an
+/// earlier line opened, its closing line included.
+fn advance(line: &str, fence: &mut Option<Fence>) -> bool {
+    // A line left of the list item of a fence ends the item, and the fence with it.
+    let open = fence.filter(|open| line.trim().is_empty() || indent(line) >= open.column);
+    *fence = match open {
+        Some(open) => (!closes(line, open)).then_some(open),
+        None => opening(line),
     };
-    if marker != b'`' && marker != b'~' {
-        return active;
+    open.is_some()
+}
+
+fn indent(line: &str) -> usize {
+    line.bytes().take_while(|byte| *byte == b' ').count()
+}
+
+/// The marker and length of the fence run that starts `text`, and what follows.
+fn fence_run(text: &str) -> Option<(u8, usize, &str)> {
+    let marker = *text.as_bytes().first()?;
+    let length = text.bytes().take_while(|byte| *byte == marker).count();
+    (matches!(marker, b'`' | b'~') && length >= 3).then(|| (marker, length, &text[length..]))
+}
+
+fn closes(line: &str, open: Fence) -> bool {
+    let indent = indent(line);
+    indent <= open.column + 3
+        && fence_run(&line[indent..]).is_some_and(|(marker, length, rest)| {
+            marker == open.marker
+                && length >= open.length
+                && rest.bytes().all(|byte| matches!(byte, b' ' | b'\t'))
+        })
+}
+
+/// The fence that `line` opens, also after the markers of list items.
+fn opening(line: &str) -> Option<Fence> {
+    let indent = indent(line);
+    if indent > 3 {
+        return None;
     }
-    let length = rest.bytes().take_while(|byte| *byte == marker).count();
-    if length < 3 {
-        return active;
+    let mut text = &line[indent..];
+    let mut column = 0;
+    while let Some(content) = list_content(text) {
+        column = line.len() - content.len();
+        text = content;
     }
-    match active {
-        Some((open, open_length)) => (marker != open
-            || length < open_length
-            || !rest[length..].bytes().all(|byte| byte == b' '))
-        .then_some((open, open_length)),
-        None if marker == b'`' && rest[length..].contains('`') => None,
-        None => Some((marker, length)),
-    }
+    let (marker, length, info) = fence_run(text)?;
+    (marker != b'`' || !info.contains('`')).then_some(Fence {
+        marker,
+        length,
+        column,
+    })
+}
+
+/// The content of the list item that `text` starts: after `-`, `*`, `+`, `1.` or
+/// `1)` and one to four spaces.
+fn list_content(text: &str) -> Option<&str> {
+    let after = text.strip_prefix(['-', '*', '+']).or_else(|| {
+        let number = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        (number.len() < text.len())
+            .then(|| number.strip_prefix(['.', ')']))
+            .flatten()
+    })?;
+    let content = after.trim_start_matches(' ');
+    (1..=4)
+        .contains(&(after.len() - content.len()))
+        .then_some(content)
 }
 
 /// One message per bare issue number outside code.
@@ -136,9 +185,7 @@ pub fn bare_numbers(body: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut fence = None;
     for line in body.lines() {
-        let in_fence = fence.is_some();
-        fence = fence_transition(line, fence);
-        if in_fence || fence.is_some() {
+        if advance(line, &mut fence) || fence.is_some() {
             continue;
         }
         out.extend(line_numbers(line));

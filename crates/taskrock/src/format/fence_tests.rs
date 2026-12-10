@@ -40,3 +40,42 @@ fn four_space_indented_fence_like_line_is_not_a_fence() {
         ["#12 is a bare issue number. Name the key instead"]
     );
 }
+
+#[test]
+fn a_closing_fence_may_end_in_spaces_and_tabs() {
+    let body = "## A\n```\ncode\n``` \t\n## B\n#12\n";
+    assert_eq!(section(body, "B").as_deref(), Some("#12"));
+    assert_eq!(
+        bare_numbers(body),
+        ["#12 is a bare issue number. Name the key instead"]
+    );
+}
+
+#[test]
+fn a_fence_opened_on_a_list_item_line_is_closed_by_its_indented_closer() {
+    // `#7` is in the block. `#12` follows the closer, still in the list item.
+    for body in [
+        "## A\n- ```\n  #7\n  ```\n  #12\n## B\nb\n",
+        "## A\n10. ~~~\n    #7\n    ~~~\n    #12\n## B\nb\n",
+        "## A\n  * + ```\n      #7\n      ```\n      #12\n## B\nb\n",
+    ] {
+        assert_eq!(section(body, "B").as_deref(), Some("b"), "{body}");
+        assert_eq!(
+            bare_numbers(body),
+            ["#12 is a bare issue number. Name the key instead"],
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_fence_in_a_list_item_hides_its_content_and_ends_with_the_item() {
+    let inside = "## A\n1) ```\n\n   ## B\n   #12\n";
+    assert_eq!(bare_numbers(inside), Vec::<String>::new());
+    let left = "## A\n- ```\n  code\n## B\n#12\n";
+    assert_eq!(section(left, "B").as_deref(), Some("#12"));
+    assert_eq!(
+        bare_numbers(left),
+        ["#12 is a bare issue number. Name the key instead"]
+    );
+}
