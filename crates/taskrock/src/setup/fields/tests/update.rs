@@ -50,6 +50,21 @@ fn a_field_of_sizes_called_effort_is_renamed() {
 }
 
 #[test]
+fn an_empty_effort_field_is_filled_instead_of_renamed() {
+    let config = good();
+    let mut fields = complete(&config);
+    fields[6] = members(7, "Effort", &[]);
+    let gh = FakeGh::new()
+        .ok("issue-fields", &reply(&fields))
+        .ok("-X PATCH orgs/acme/issue-fields/7", "{}");
+    let (result, lines) = run_step(&gh, &config, false);
+    result.expect("step");
+    assert!(lines.contains(&"update field Effort (add low, medium, high, xhigh, max)".to_owned()));
+    assert!(!lines.iter().any(|line| line.contains("rename to Size")));
+    assert_eq!(gh.calls().len(), 2);
+}
+
+#[test]
 fn effort_and_size_together_stop_before_any_write() {
     let mut fields = vec![members(1, "Effort", &["S"]), members(2, "Size", &["S"])];
     fields.extend(complete(&good()).split_off(1));
