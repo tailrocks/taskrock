@@ -136,10 +136,11 @@ fn rename_target(present: &[Field]) -> Result<Option<usize>, Error> {
     let Some(index) = present.iter().position(|field| field.name == "Effort") else {
         return Ok(None);
     };
-    let sizes = present[index]
-        .options
-        .iter()
-        .all(|option| SIZES.contains(&option.name.as_str()));
+    let sizes = !present[index].options.is_empty()
+        && present[index]
+            .options
+            .iter()
+            .all(|option| SIZES.contains(&option.name.as_str()));
     if !sizes {
         return Ok(None);
     }

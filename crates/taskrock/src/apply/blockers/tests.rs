@@ -60,6 +60,32 @@ fn missing_blocker_is_sent_with_blocker_id() {
 }
 
 #[test]
+fn repeated_blocker_is_sent_once() {
+    let gh = fresh()
+        .ok("issues/14/dependencies/blocked_by?per_page", "[[]]")
+        .ok(
+            "POST repos/tailrocks/holla/issues/14/dependencies/blocked_by",
+            "{}",
+        )
+        .ok(
+            "POST repos/tailrocks/holla/issues/14/dependencies/blocked_by",
+            "{}",
+        );
+    let (mut draft, found, _) = create_issues(&gh, &folder(), &options()).expect("apply");
+    let issue = draft
+        .issues
+        .iter_mut()
+        .find(|issue| issue.key == "T02")
+        .expect("T02 is in draft-good");
+    issue.blocked_by.push("T01".to_owned());
+
+    let lines = link_blockers(&gh, &draft, &found, false).expect("blockers succeed");
+
+    assert_eq!(lines, ["blocked #14 by #13"]);
+    assert_eq!(blocker_posts(&gh), [json!({"issue_id": 113})]);
+}
+
+#[test]
 fn dry_run_sends_no_post() {
     let gh = not_found(base().ok("issues?state=all", "[[]]"), 1);
     let lines = linked(&gh, true);

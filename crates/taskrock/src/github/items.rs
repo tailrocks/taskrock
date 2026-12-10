@@ -1,6 +1,7 @@
 //! The issues of a project as project items.
 
 use serde_json::Value;
+use std::collections::HashSet;
 
 use crate::config::ProjectKind;
 use crate::error::Error;
@@ -85,6 +86,16 @@ pub fn project_items(gh: &dyn Gh, project: &ProjectLink) -> Result<Vec<Item>, Er
     Ok(items)
 }
 
+/// The most `projectItems` pages `project_of` reads for one issue: 10 pages of 100, so at
+/// most 1,000 project memberships. When the 10th page still reports another page,
+/// `project_of` makes no further request and returns
+/// `Error::Json("projectItems exceeds 10 pages")` instead of judging a partial list.
+const MAX_PROJECT_PAGES: usize = 10;
+
+fn pages_exhausted() -> Error {
+    Error::Json(format!("projectItems exceeds {MAX_PROJECT_PAGES} pages"))
+}
+
 /// The project that holds an issue.
 ///
 /// # Errors
@@ -94,15 +105,52 @@ pub fn project_items(gh: &dyn Gh, project: &ProjectLink) -> Result<Vec<Item>, Er
 /// not JSON, [`Error::Project`] when the issue is in no delivery project or in
 /// more than one. A project with no marker is a delivery project.
 pub fn project_of(gh: &dyn Gh, issue: &IssueLink) -> Result<ProjectLink, Error> {
-    let query = "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:10){nodes{project{number readme owner{... on Organization{login}}}}}}}}";
-    let variables = serde_json::json!({"o": issue.owner, "r": issue.repo, "n": issue.number});
-    let data = graphql(gh, query, &variables)?;
-    let nodes = data
-        .pointer("/repository/issue/projectItems/nodes")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::Json("nodes".to_owned()))?;
+    let query = "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){issue(number:$n){projectItems(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{project{number readme owner{... on Organization{login}}}}}}}}";
+    let mut after = None;
+    let mut cursors = HashSet::new();
+    let mut nodes = Vec::new();
+    let mut complete = false;
+    for _ in 0..MAX_PROJECT_PAGES {
+        let variables = serde_json::json!({
+            "o": issue.owner,
+            "r": issue.repo,
+            "n": issue.number,
+            "after": after,
+        });
+        let data = graphql(gh, query, &variables)?;
+        let items = data
+            .pointer("/repository/issue/projectItems")
+            .ok_or_else(|| Error::Json("projectItems".to_owned()))?;
+        let page = items
+            .get("nodes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Json("nodes".to_owned()))?;
+        nodes.extend(page.iter().cloned());
+        let info = items.get("pageInfo");
+        if info
+            .and_then(|value| value.get("hasNextPage"))
+            .and_then(Value::as_bool)
+            != Some(true)
+        {
+            complete = true;
+            break;
+        }
+        let cursor = info
+            .and_then(|value| value.get("endCursor"))
+            .and_then(Value::as_str)
+            .filter(|cursor| !cursor.is_empty())
+            .ok_or_else(|| Error::Json("endCursor".to_owned()))?
+            .to_owned();
+        if !cursors.insert(cursor.clone()) {
+            return Err(Error::Json("endCursor".to_owned()));
+        }
+        after = Some(cursor);
+    }
+    if !complete {
+        return Err(pages_exhausted());
+    }
     let mut delivery = Vec::new();
-    for node in nodes {
+    for node in &nodes {
         let readme = node
             .pointer("/project/readme")
             .and_then(Value::as_str)
