@@ -9,6 +9,8 @@ use crate::link::IssueLink;
 
 use super::base;
 
+mod issue;
+
 fn link(number: u64) -> IssueLink {
     IssueLink {
         owner: "o".to_owned(),
