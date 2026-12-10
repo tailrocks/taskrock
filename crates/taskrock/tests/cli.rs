@@ -2,6 +2,9 @@
 
 use std::process::Command;
 
+use clap::Parser;
+use taskrock::gh::FakeGh;
+
 #[test]
 fn version_prints_name_and_version() {
     let output = Command::new(env!("CARGO_BIN_EXE_taskrock"))
@@ -26,6 +29,17 @@ fn help_lists_every_command() {
     ] {
         assert!(stdout.contains(command), "help lists {command}");
     }
+}
+
+#[test]
+fn template_command_prints_the_requested_template() {
+    let output = run_binary(&["template", "Bug"]).expect("the taskrock binary starts");
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    assert_eq!(
+        stdout,
+        "## What happens\n\n\n## Expected\n\n\n## How to reproduce\n\n\n## Environment\n"
+    );
 }
 
 #[test]
@@ -61,6 +75,54 @@ fn threads_resolve_needs_a_reason_and_a_reason_needs_resolve() {
     assert_eq!(
         threads_exit_code(&["--reason", "y"]).expect("the taskrock binary starts"),
         Some(2)
+    );
+}
+
+#[test]
+fn release_with_note_posts_before_releasing() {
+    const URL: &str = "https://github.com/o/r/issues/7";
+    const NOTE: &str = "## Done\n\na\n\n## Verified\n\nb\n\n## State\n\nc\n\n## Next step\n\nd\n";
+    let scratch = taskrock::scratch::Scratch::new("cli-release-note").expect("create scratch");
+    let note = scratch.write("note.md", NOTE).expect("write note");
+    let cli = taskrock::cli::Cli::try_parse_from([
+        "taskrock",
+        "release",
+        URL,
+        "--note",
+        note.to_str().expect("note path is UTF-8"),
+    ])
+    .expect("parse release command");
+    let gh = FakeGh::new()
+        .ok("POST", include_str!("../fixtures/cli-release-comment.json"))
+        .ok(
+            "graphql",
+            include_str!("../fixtures/cli-release-lookup.json"),
+        )
+        .ok(
+            "fields",
+            include_str!("../fixtures/cli-release-fields.json"),
+        )
+        .ok("items", include_str!("../fixtures/cli-release-task.json"))
+        .fail("ref/heads", "gh: Not Found (HTTP 404)")
+        .ok(
+            "fields",
+            include_str!("../fixtures/cli-release-fields.json"),
+        )
+        .ok("PATCH", "");
+
+    assert_eq!(taskrock::run(&cli, &gh).expect("release succeeds"), 0);
+    let calls = gh.calls();
+    let posted = calls
+        .iter()
+        .position(|(call, _)| call.contains("POST"))
+        .expect("note posted");
+    let released = calls
+        .iter()
+        .position(|(call, _)| call.contains("PATCH"))
+        .expect("task released");
+    assert!(
+        posted < released,
+        "note must post before task release: {calls:?}"
     );
 }
 
