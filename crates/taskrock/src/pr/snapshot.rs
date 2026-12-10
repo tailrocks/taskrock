@@ -41,6 +41,16 @@ pub struct RequiredCheckFact {
     pub integration_id: Option<u64>,
 }
 
+/// One check run of the head commit, with what the workflow veto needs to map it to its run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckSource {
+    pub id: u64,
+    pub name: String,
+    pub app_slug: Option<String>,
+    pub app_id: Option<u64>,
+    pub suite_id: Option<u64>,
+}
+
 /// A `VERDICT: PASS|FAIL head=<sha>` line at the end of a review that has a `Reviewer:` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerdictFact {
@@ -104,6 +114,9 @@ pub struct PullSnapshot {
     pub mergeable: Option<bool>,
     pub mergeable_state: String,
     pub checks: Vec<CheckFact>,
+    /// Every run of `checks` that was read, not only the newest of each name. Complete only when
+    /// `problems` says nothing about the check runs.
+    pub check_sources: Vec<CheckSource>,
     pub required_checks: Vec<String>,
     pub required_check_apps: Vec<RequiredCheckFact>,
     pub verdicts: Vec<VerdictFact>,
@@ -128,7 +141,7 @@ pub fn read(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
     let (head, base) = (snapshot.head_sha.clone(), snapshot.base_ref.clone());
     let mut problems = Vec::new();
     let runs = rest::check_runs(gh, link, &head, &mut problems);
-    snapshot.checks = settle(runs, "check runs", &mut problems);
+    (snapshot.checks, snapshot.check_sources) = settle(runs, "check runs", &mut problems);
     let statuses = rest::statuses(gh, link, &head, &mut problems);
     snapshot
         .checks

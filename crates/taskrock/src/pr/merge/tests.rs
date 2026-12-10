@@ -119,6 +119,7 @@ impl Scene {
             .ok("pulls/5/reviews", &self.reviews())
             .ok("issues/5/comments", &self.comments())
             .ok("check-runs", &self.check_runs())
+            .ok("check-runs", &self.check_runs())
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
             .ok("rules/branches", rules)
             .ok("pulls/5", &self.pull())
