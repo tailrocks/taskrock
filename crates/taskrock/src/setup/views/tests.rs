@@ -14,7 +14,7 @@ mod create;
 mod fix;
 
 /// The answer to any mutation: it holds the ID of a created view.
-const WRITE: &str = r#"{"data":{"createProjectV2View":{"projectV2View":{"id":"V_new"}}}}"#;
+const WRITE: &str = r#"{"data":{"createProjectV2View":{"projectV2View":{"id":"V_new"}},"updateProjectV2View":{"projectV2View":{"id":"V_updated"}}}}"#;
 
 pub(super) fn run_step(
     gh: &FakeGh,
