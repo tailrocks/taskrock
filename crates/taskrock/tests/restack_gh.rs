@@ -198,6 +198,7 @@ fn core_worktree_setup() -> io::Result<(Setup, PathBuf)> {
 }
 
 /// The marker program at `<dir>/gh`, shown live, then its marker cleared.
+#[cfg(target_os = "macos")]
 fn live_evil_gh(setup: &Setup, dir: &Path) -> io::Result<()> {
     let gh = dir.join("gh");
     let marker = setup.out("marker");
@@ -213,6 +214,7 @@ fn live_evil_gh(setup: &Setup, dir: &Path) -> io::Result<()> {
     fs::remove_file(marker)
 }
 
+#[cfg(target_os = "macos")]
 fn refused_before_gh(setup: &Setup, bin: &Path, entry: &str) -> io::Result<()> {
     let output = setup.restack(bin, &[("GH_TOKEN", "SECRET-TOKEN-123")])?;
     let stderr = String::from_utf8_lossy(&output.stderr);

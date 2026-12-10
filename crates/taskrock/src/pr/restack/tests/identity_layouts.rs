@@ -248,7 +248,7 @@ fn i23_every_spelling_of_a_tree_include_is_refused() {
     symlink(&tree, p.join("treelink")).expect("link");
     symlink(tree.join("evil.cfg"), p.join("filelink.cfg")).expect("link");
     let t = tree.display();
-    let spellings = [
+    let mut spellings = vec![
         (
             "file link outside",
             p.join("filelink.cfg").display().to_string(),
@@ -260,13 +260,14 @@ fn i23_every_spelling_of_a_tree_include_is_refused() {
         ("double slash", format!("{t}//evil.cfg")),
         ("dot segment", format!("{t}/./evil.cfg")),
         ("dotdot", format!("{t}/../tree/evil.cfg")),
-        (
-            "upper case",
-            format!("{}/evil.cfg", t.to_string().to_uppercase()),
-        ),
         ("chain through a tree file", format!("{t}/chain.cfg")),
         ("relative to the global", "tree/evil.cfg".to_owned()),
     ];
+    // Only a case-insensitive file system reads the upper case spelling as the tree's file.
+    let upper = format!("{}/evil.cfg", t.to_string().to_uppercase());
+    if Path::new(&upper).exists() {
+        spellings.push(("upper case", upper));
+    }
     let rows = spellings
         .into_iter()
         .map(|(name, include)| {
