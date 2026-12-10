@@ -254,27 +254,3 @@ fn snapshot_other_event_missing_repository_or_branch_keeps_baseline() {
         assert_eq!(state(&gh), State::Ready, "{field}");
     }
 }
-
-/// Check runs of `Required` as `(id, app)`, with the rules pinning the app 42.
-fn pinned(runs: &[(u64, u64)]) -> FakeGh {
-    let checks = runs
-        .iter()
-        .map(|&(id, app)| {
-            let mut check = check(id, 100, "other", "success");
-            check["app"]["id"] = json!(app);
-            check
-        })
-        .collect();
-    let rule = json!([[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required","integration_id":42}]}}]]);
-    fake_rules(checks, Ok(rule), empty_status(), Err("unexpected"), false)
-}
-
-#[test]
-fn snapshot_newer_run_of_another_app_does_not_hide_the_pinned_app() {
-    assert_eq!(state(&pinned(&[(10, 42), (20, 7)])), State::Ready);
-}
-
-#[test]
-fn snapshot_only_another_app_than_the_pinned_one_waits() {
-    assert_eq!(codes(&pinned(&[(20, 7)])), ["required_check_wrong_app"]);
-}

@@ -1,7 +1,7 @@
 //! The rules about the pull request itself and its checks.
 
 use super::Finding;
-use crate::pr::snapshot::{CheckFact, CheckSource, PullSnapshot};
+use crate::pr::snapshot::{CheckFact, CheckSource, PullSnapshot, counting};
 use crate::pr::status::code::Code;
 use crate::stack;
 
@@ -100,12 +100,19 @@ pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
     }
     let (mut pending, mut failed) = (Vec::new(), Vec::new());
     for name in names {
-        let facts: Vec<&CheckFact> = snapshot.checks.iter().filter(|c| c.name == name).collect();
-        wrong_app(snapshot, name, out);
-        if facts.is_empty() || facts.iter().any(|check| !check.completed) {
-            pending.push(name.to_owned());
-        } else if facts.iter().any(|check| fails(check)) {
-            failed.push(name.to_owned());
+        match standing(snapshot, name) {
+            Standing::Passed => {}
+            Standing::Pending => pending.push(name.to_owned()),
+            Standing::Failed => failed.push(name.to_owned()),
+            Standing::NotFromApp(app) => out.push(Finding::new(
+                Code::RequiredCheckWrongApp,
+                format!(
+                    "The required check {name} has a passing result, but no check run from GitHub App {app}, which the rules require.",
+                ),
+                format!(
+                    "run {name} from GitHub App {app}, then run taskrock pr status again; a commit status or the run of another app does not count"
+                ),
+            )),
         }
     }
     if !failed.is_empty() {
@@ -130,39 +137,36 @@ pub(super) fn checks(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
     }
 }
 
-/// A required check pinned to an app, whose newest run of the name succeeded from another known
-/// app while the newest run of the pinned app does not pass. Apps share a name, so the pinned app
-/// is judged by its own newest run, not by the one run that counts for the name.
-fn wrong_app(snapshot: &PullSnapshot, name: &str, out: &mut Vec<Finding>) {
-    let runs = || snapshot.check_sources.iter().filter(|run| run.name == name);
-    let Some(newest) = runs()
-        .max_by_key(|run| run.id)
-        .filter(|run| run.completed && run.conclusion.as_deref() == Some("success"))
-    else {
-        return;
-    };
-    let Some(app_id) = newest.app_id else {
-        return;
-    };
-    let pins = snapshot
-        .required_check_apps
-        .iter()
-        .filter(|required| required.context == name)
-        .filter_map(|required| required.integration_id);
-    for required_id in pins {
-        let satisfied = runs()
-            .filter(|run| run.app_id == Some(required_id))
-            .max_by_key(|run| run.id)
-            .is_some_and(passes);
-        if !satisfied {
-            out.push(Finding::new(
-                Code::RequiredCheckWrongApp,
-                format!(
-                    "The required check {name} passed from GitHub App {app_id}, but rules require App {required_id}.",
-                ),
-                format!("rerun {name} from GitHub App {required_id}, then refresh status"),
-            ));
-        }
+/// Where one check that the gate lists stands.
+enum Standing {
+    Passed,
+    Pending,
+    Failed,
+    /// Something of the name passed, but the app that a rule pins has no run of it.
+    NotFromApp(u64),
+}
+
+/// The facts of `name` are the runs that count (`counting`) and its commit statuses. A pinned app
+/// with no run is never passed: a commit status names no app, so it satisfies no pin.
+fn standing(snapshot: &PullSnapshot, name: &str) -> Standing {
+    let facts: Vec<&CheckFact> = snapshot.checks.iter().filter(|c| c.name == name).collect();
+    if facts.iter().any(|check| !check.completed) {
+        return Standing::Pending;
+    }
+    if facts.iter().any(|check| fails(check)) {
+        return Standing::Failed;
+    }
+    let runs = &snapshot.check_sources;
+    let missing = counting::per_rule(runs, &snapshot.required_check_apps, name)
+        .into_iter()
+        .find_map(|(pin, run)| pin.filter(|_| run.is_none()));
+    let passed_elsewhere =
+        || !facts.is_empty() || runs.iter().any(|run| run.name == name && passes(run));
+    match missing {
+        Some(app) if passed_elsewhere() => Standing::NotFromApp(app),
+        Some(_) => Standing::Pending,
+        None if facts.is_empty() => Standing::Pending,
+        None => Standing::Passed,
     }
 }
 

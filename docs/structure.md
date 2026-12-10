@@ -103,6 +103,7 @@ There are three kinds of tests.
   - `src/pr/status/render/tests/json.rs`
   - `src/pr/status/workflow/tests/cases.rs`
   - `src/pr/status/workflow/tests/boundary.rs`
+  - `src/pr/status/workflow/tests/pinned.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`

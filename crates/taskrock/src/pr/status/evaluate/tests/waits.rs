@@ -2,7 +2,7 @@
 
 use super::{HEAD, State, check, codes, evaluate, judge, link, ready};
 use crate::config::{self, Config};
-use crate::pr::snapshot::{CheckSource, CodexFact, QueueEntry};
+use crate::pr::snapshot::{CodexFact, QueueEntry};
 
 /// The default config, with the Codex connector named for the repository of `link()`.
 fn codex_repo(name: &str) -> Config {
@@ -45,70 +45,6 @@ fn evaluate_checks_pending_for_a_check_that_is_not_completed() {
         conclusion: None,
     }];
     assert_eq!(codes(&judge(&snapshot)), ["checks_pending"]);
-}
-
-fn source(id: u64, app: u64, conclusion: &str) -> CheckSource {
-    CheckSource {
-        id,
-        name: "Required".into(),
-        app_slug: None,
-        app_id: Some(app),
-        suite_id: None,
-        completed: true,
-        conclusion: Some(conclusion.into()),
-    }
-}
-
-#[test]
-fn evaluate_the_pinned_app_is_judged_by_its_own_newest_run() {
-    let mut snapshot = ready();
-    snapshot.required_check_apps[0].integration_id = Some(42);
-    for (conclusion, findings) in [
-        ("success", 0),
-        ("neutral", 0),
-        ("skipped", 0),
-        ("failure", 1),
-    ] {
-        snapshot.check_sources = vec![
-            source(1, 42, "success"),
-            source(2, 42, conclusion),
-            source(3, 7, "success"),
-        ];
-        assert_eq!(judge(&snapshot).findings.len(), findings, "{conclusion}");
-    }
-}
-
-#[test]
-fn evaluate_a_required_check_from_a_different_pinned_app_waits() {
-    let mut snapshot = ready();
-    snapshot.required_check_apps[0].integration_id = Some(42);
-    snapshot.check_sources = vec![source(1, 7, "success")];
-    let verdict = judge(&snapshot);
-    assert_eq!(codes(&verdict), ["required_check_wrong_app"]);
-    assert!(verdict.findings[0].detail.contains("Required"));
-    assert!(verdict.findings[0].detail.contains('7'));
-    assert!(verdict.findings[0].detail.contains("42"));
-    assert_eq!(verdict.findings[0].code.owner(), "ci");
-}
-
-#[test]
-fn evaluate_a_required_check_from_the_pinned_app_has_no_finding() {
-    let mut snapshot = ready();
-    snapshot.required_check_apps[0].integration_id = Some(42);
-    snapshot.check_sources = vec![source(1, 42, "success")];
-    assert_eq!(judge(&snapshot).findings, []);
-}
-
-#[test]
-fn evaluate_a_required_check_with_an_unknown_app_keeps_existing_behavior() {
-    let mut snapshot = ready();
-    snapshot.required_check_apps[0].integration_id = Some(42);
-    snapshot.check_sources = vec![source(1, 7, "success")];
-    snapshot.check_sources[0].app_id = None;
-    assert_eq!(judge(&snapshot).findings, []);
-    snapshot.check_sources[0].app_id = Some(7);
-    snapshot.required_check_apps[0].integration_id = None;
-    assert_eq!(judge(&snapshot).findings, []);
 }
 
 #[test]

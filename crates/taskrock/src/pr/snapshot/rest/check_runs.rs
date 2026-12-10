@@ -9,7 +9,7 @@ use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::get;
 use crate::link::PullLink;
-use crate::pr::snapshot::{CheckFact, CheckSource};
+use crate::pr::snapshot::CheckSource;
 
 /// How many pages of check runs one read takes: a ceiling of `MAX_PAGES * PAGE` = 1,000 runs. A
 /// head with more is `unknown_state`, the closed-safe outcome; velnor-new reaches about 110.
@@ -48,7 +48,7 @@ pub(in crate::pr::snapshot) fn check_runs(
     link: &PullLink,
     head: &str,
     problems: &mut Vec<String>,
-) -> Result<(Vec<CheckFact>, Vec<CheckSource>), Error> {
+) -> Result<Vec<CheckSource>, Error> {
     // Offset paging over a set that changes can skip a run and still reach the total, so a count
     // does not prove the read is complete. Stability does: after a read reaches the total, the
     // pages are read a second time, and both reads must give the same total and the same ids.
@@ -69,36 +69,19 @@ pub(in crate::pr::snapshot) fn check_runs(
         });
     }
     problems.extend(unread);
-    let all = first.runs;
-    let sources = all
-        .iter()
+    Ok(first
+        .runs
+        .into_iter()
         .map(|run| CheckSource {
             id: run.id,
-            name: run.name.clone(),
             app_slug: run.app.as_ref().and_then(|app| app.slug.clone()),
             app_id: run.app.as_ref().and_then(|app| app.id),
-            suite_id: run.check_suite.as_ref().map(|suite| suite.id),
+            suite_id: run.check_suite.map(|suite| suite.id),
             completed: run.status == "completed",
-            conclusion: run.conclusion.clone(),
-        })
-        .collect();
-    // A second workflow run on the head, such as the one a `ready_for_review` event starts, is a
-    // second check suite, so a name can come back more than once. Only its newest run, the one
-    // with the highest id, counts, as in `gh pr checks`. The name keeps its first place.
-    let mut facts: Vec<(u64, CheckFact)> = Vec::new();
-    for run in all {
-        let fact = CheckFact {
-            completed: run.status == "completed",
-            name: run.name,
             conclusion: run.conclusion,
-        };
-        match facts.iter_mut().find(|(_, seen)| seen.name == fact.name) {
-            Some(slot) if slot.0 < run.id => *slot = (run.id, fact),
-            Some(_) => {}
-            None => facts.push((run.id, fact)),
-        }
-    }
-    Ok((facts.into_iter().map(|(_, fact)| fact).collect(), sources))
+            name: run.name,
+        })
+        .collect())
 }
 
 /// One read of the check runs of the head, page by page.
