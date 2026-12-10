@@ -210,7 +210,7 @@ kind  = "portfolio"
 
 The folder `crates/taskrock/fixtures/` holds a complete example, `config-good.toml`.
 
-**Codex repositories.** `review.codex` names the repositories of the owner where the Codex connector reviews pull requests. In them `taskrock pr status` gives the wait `bot_review_pending` for a ready pull request that has no Codex comment yet, because the connector posts its comment some seconds after the pull request is marked ready. In any other repository a missing comment gives nothing. The default is no repository. taskrock does not detect Codex.
+**Codex repositories.** `review.codex` names the repositories of the owner where the Codex connector reviews pull requests. In them `taskrock pr status` gives the wait `bot_review_pending` for a ready pull request that has no Codex comment yet, because the connector posts its comment some seconds after the pull request is marked ready. For a review of the current head, `completed` is done and `running` or `pending` waits; a null status, if represented by the snapshot, also waits. `failed` or any other status is terminal and gives the person-owned blocker `bot_review_failed`, with the statuses in its detail. A failed review suppresses the wait finding. Repositories absent from `review.codex` get no Codex finding, including when a current-head review is running. In any other repository a missing comment gives nothing. The default is no repository. taskrock does not detect Codex. `evaluate::review::codex` enforces these rules.
 
 **What becomes a GitHub field.** Only the names. Subagent names fill Agent and Review agent, by `can`. Model names fill Model and Review model. All efforts of all models fill Effort and Review effort. Runtimes fill Runtime and Review runtime.
 
@@ -321,7 +321,7 @@ Each fact was tested in tailrocks with projects, an issue field and an issue mad
 
 | # | Fact | Result | What setup does |
 |---|---|---|---|
-| F1 | Views through the API | **Works.** `createProjectV2View` sets name, layout and `visibleFieldIds`. `updateProjectV2View` sets the filter, the columns and the layout. There is no REST endpoint for views. | Creates and fixes views with GraphQL. |
+| F1 | Views through the API | **Works.** `createProjectV2View` sets name and layout, and sets `visibleFieldIds` for Board and Table views; `create()` in `crates/taskrock/src/setup/views.rs` omits `configuration` for Roadmap views. `updateProjectV2View` sets the filter, the columns and the layout; `rename()` and `fix()` can still send configuration for Roadmap views. There is no REST endpoint for views. | Creates and fixes views with GraphQL. |
 | F2 | Board grouping | **Works by default.** A board made through the API groups its columns by Status. The API cannot set any group-by or sort. | Checks it. |
 | F3 | Workflows of a new project | **All six are on.** A new project also has one table view "View 1", is private, and has Status Todo, In Progress and Done. | Renames "View 1". Checks the workflows. |
 | F4 | README marker | **Works.** An HTML comment in the README comes back through the API exactly as written. | Finds projects by the marker. |

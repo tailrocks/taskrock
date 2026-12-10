@@ -1,10 +1,31 @@
 //! Tests of the lookup of the existing issues.
 
 use crate::apply::create_issues;
+use crate::draft::parse;
+use crate::gh::FakeGh;
 
 use super::super::tests::{
     all_existing, base, created, folder, has_call, not_found, options, post_bodies,
 };
+
+#[test]
+fn existing_scan_reads_a_repository_once_across_ascii_casing() {
+    let mut draft = parse::read(&folder()).expect("draft");
+    draft.issues[1].repo = "TAILROCKS/HOLLA".to_owned();
+    let fake = FakeGh::new()
+        .ok("issues?state=all", "[[]]")
+        .fail("holla/issues/1", "gh: Not Found (HTTP 404)")
+        .fail("holla/issues/2", "gh: Not Found (HTTP 404)")
+        .fail("holla/issues/3", "gh: Not Found (HTTP 404)");
+    let result = super::find_existing(&fake, &draft);
+    assert!(result.is_ok(), "the listing and missing lookups complete");
+    let listings = fake
+        .calls()
+        .iter()
+        .filter(|(call, _)| call.contains("issues?state=all"))
+        .count();
+    assert_eq!(listings, 1, "one listing per repository");
+}
 
 #[test]
 fn existing_markers_send_no_post() {

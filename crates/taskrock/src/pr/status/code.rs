@@ -19,11 +19,13 @@ pub enum Code {
     CheckFailed,
     VerdictFailed,
     VerdictMissing,
+    BotReviewFailed,
     Draft,
     ClosesMissing,
     MergeabilityPending,
     BotReviewPending,
     ChecksPending,
+    RequiredCheckWrongApp,
     Queued,
 }
 
@@ -60,11 +62,13 @@ impl Code {
             Self::CheckFailed => ("check_failed", Blocker, "builder"),
             Self::VerdictFailed => ("verdict_failed", Blocker, "builder"),
             Self::VerdictMissing => ("verdict_missing", Blocker, "reviewer"),
+            Self::BotReviewFailed => ("bot_review_failed", Blocker, "human"),
             Self::Draft => ("draft", Blocker, "builder"),
             Self::ClosesMissing => ("closes_missing", Blocker, "builder"),
             Self::MergeabilityPending => ("mergeability_pending", Wait, "github"),
             Self::BotReviewPending => ("bot_review_pending", Wait, "codex"),
             Self::ChecksPending => ("checks_pending", Wait, "ci"),
+            Self::RequiredCheckWrongApp => ("required_check_wrong_app", Wait, "ci"),
             Self::Queued => ("queued", Wait, "taskrock"),
         }
     }

@@ -1,11 +1,15 @@
 //! Tests of `base`.
 
+mod chain;
+
 use crate::error::Error;
 use crate::gh::FakeGh;
 use crate::github::items::Item;
 use crate::link::IssueLink;
 
 use super::base;
+
+mod issue;
 
 fn link(number: u64) -> IssueLink {
     IssueLink {

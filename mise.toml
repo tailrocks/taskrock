@@ -15,16 +15,16 @@ rust = { version = "1.100.1", profile = "minimal", components = [
 cargo-binstall = "1.29.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.151"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
-"aqua:EmbarkStudios/cargo-deny" = "0.20.2"
-"github:asamarts/alint" = "v0.24.0"
+"aqua:EmbarkStudios/cargo-deny" = { version = "0.22.2", os = ["linux/arm64", "linux/x64", "macos/arm64", "windows/x64"] }
+"github:tailrocks/alint" = "v0.23.0"
 # velnor-gen writes the CI workflows. Linux takes the release asset. The
 # release has no macOS asset, so macOS builds the same commit from source.
 # The version here must equal the version in .velnor/rust-ci.lock. `matching`
 # (not a glob `asset_pattern`) keeps the asset choice arch-aware: a glob locks
 # the x86_64 archive into the linux-arm64 slots of mise.lock.
 # Bump both with `velnor-gen pin-helper <version>`.
-"github:tailrocks/velnor-new" = { version = "tools-v0.1.125", matching = "velnor-gen", os = ["linux"] }
-"cargo:https://github.com/tailrocks/velnor-new" = { version = "rev:a22b919fcaf6dff14918081570c2602120e7ff1c", crate = "velnor-gen", os = ["macos"] }
+"github:tailrocks/velnor-new" = { version = "tools-v0.1.126", matching = "velnor-gen", os = ["linux"] }
+"cargo:https://github.com/tailrocks/velnor-new" = { version = "rev:a9c2264ef598f31626bd4043dd04e09bcbe15a2a", crate = "velnor-gen", os = ["macos"] }
 
 [settings]
 cargo.binstall = true
@@ -65,7 +65,16 @@ run = "cargo test --workspace --doc --all-features --locked"
 
 [tasks.deny]
 description = "Licenses, bans, sources and advisories"
-run = "cargo deny --locked check"
+run = """
+{% set host = os() ~ "/" ~ arch() -%}
+{% set platforms = read_toml(path=config_root ~ "/mise.toml")["tools"]["aqua:EmbarkStudios/cargo-deny"]["os"] -%}
+{% if host in platforms -%}
+cargo deny --locked check
+{% else -%}
+echo "Cargo Deny is unavailable on {{ host }}. Run this check on a supported host listed in README.md."
+exit 1
+{% endif -%}
+"""
 
 [tasks.machete]
 description = "Unused dependencies"

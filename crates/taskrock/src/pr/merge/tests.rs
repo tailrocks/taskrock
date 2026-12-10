@@ -38,7 +38,8 @@ pub(super) struct Scene {
     pub base: &'static str,
     pub passed: bool,
     pub codex_head: Option<&'static str>,
-    pub check_failed: Option<bool>,
+    /// The conclusion of the run of `Required`, or no run.
+    pub check: Option<&'static str>,
 }
 
 impl Scene {
@@ -50,7 +51,7 @@ impl Scene {
             base: "main",
             passed: true,
             codex_head: None,
-            check_failed: Some(false),
+            check: Some("success"),
         }
     }
 
@@ -93,19 +94,16 @@ impl Scene {
     }
 
     fn check_runs(&self) -> String {
-        let runs = match self.check_failed {
-            None => json!([]),
-            Some(false) => {
-                json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "success"}])
-            }
-            Some(true) => {
-                json!([{"id": 1, "name": "Required", "status": "completed", "conclusion": "failure"}])
-            }
-        };
+        let run = |conclusion| json!({"id": 1, "name": "Required", "status": "completed", "conclusion": conclusion});
+        let runs = json!(self.check.map(run).into_iter().collect::<Vec<_>>());
         json!({"total_count": runs.as_array().map_or(0, Vec::len), "check_runs": runs}).to_string()
     }
 
     pub(super) fn gh(&self) -> FakeGh {
+        self.gh_with_rules("[[]]")
+    }
+
+    pub(super) fn gh_with_rules(&self, rules: &str) -> FakeGh {
         let queue = self.queue.then(|| json!({"id": "MQ"}));
         let graph = json!({"data": {"repository": {"mergeQueue": queue, "pullRequest": {
             "mergeQueueEntry": null, "reviewThreads": {
@@ -115,8 +113,9 @@ impl Scene {
             .ok("pulls/5/reviews", &self.reviews())
             .ok("issues/5/comments", &self.comments())
             .ok("check-runs", &self.check_runs())
+            .ok("check-runs", &self.check_runs())
             .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
-            .ok("rules/branches", "[[]]")
+            .ok("rules/branches", rules)
             .ok("pulls/5", &self.pull())
             .ok("graphql", &graph.to_string())
     }

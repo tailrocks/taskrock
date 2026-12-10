@@ -1,20 +1,68 @@
 //! The links a person pastes: GitHub issues and projects.
 
 use std::str::FromStr;
+use std::{
+    cmp::Ordering,
+    hash::{Hash, Hasher},
+};
 
 use crate::error::Error;
 
+#[cfg(test)]
+mod case_tests;
 #[cfg(test)]
 mod pull_tests;
 #[cfg(test)]
 mod tests;
 
 /// One issue on GitHub.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone)]
 pub struct IssueLink {
     pub owner: String,
     pub repo: String,
     pub number: u64,
+}
+
+pub(crate) fn ascii_case_key(value: &str) -> String {
+    value.to_ascii_lowercase()
+}
+
+impl PartialEq for IssueLink {
+    fn eq(&self, other: &Self) -> bool {
+        self.owner.eq_ignore_ascii_case(&other.owner)
+            && self.repo.eq_ignore_ascii_case(&other.repo)
+            && self.number == other.number
+    }
+}
+
+impl Eq for IssueLink {}
+
+impl PartialOrd for IssueLink {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for IssueLink {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.owner
+            .to_ascii_lowercase()
+            .cmp(&other.owner.to_ascii_lowercase())
+            .then_with(|| {
+                self.repo
+                    .to_ascii_lowercase()
+                    .cmp(&other.repo.to_ascii_lowercase())
+            })
+            .then_with(|| self.number.cmp(&other.number))
+    }
+}
+
+impl Hash for IssueLink {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.owner.to_ascii_lowercase().hash(state);
+        self.repo.to_ascii_lowercase().hash(state);
+        self.number.hash(state);
+    }
 }
 
 /// One pull request on GitHub.

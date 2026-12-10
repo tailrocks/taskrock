@@ -14,7 +14,7 @@ mod create;
 mod fix;
 
 /// The answer to any mutation: it holds the ID of a created view.
-const WRITE: &str = r#"{"data":{"createProjectV2View":{"projectV2View":{"id":"V_new"}}}}"#;
+const WRITE: &str = r#"{"data":{"createProjectV2View":{"projectV2View":{"id":"V_new"}},"updateProjectV2View":{"projectV2View":{"id":"V_updated"}}}}"#;
 
 pub(super) fn run_step(
     gh: &FakeGh,
@@ -62,7 +62,7 @@ pub(super) fn view(name: &str, layout: &str, filter: &str, columns: &[&str]) -> 
         .iter()
         .map(|column| json!({"id": column, "name": column}))
         .collect();
-    json!({"id": format!("V_{name}"), "name": name, "layout": layout, "filter": filter, "fields": {"nodes": columns}})
+    json!({"id": format!("V_{name}"), "name": name, "layout": layout, "filter": filter, "fields": {"nodes": columns, "pageInfo": {"hasNextPage": false}}})
 }
 
 /// The answer with these fields (all columns when `None`) and views.
@@ -73,7 +73,7 @@ pub(super) fn answer(fields: Option<&[&str]>, views: &[Value]) -> String {
         .iter()
         .map(|name| json!({"id": name, "name": name}))
         .collect();
-    json!({"data": {"node": {"fields": {"nodes": fields}, "views": {"nodes": views}}}}).to_string()
+    json!({"data": {"node": {"fields": {"nodes": fields, "pageInfo": {"hasNextPage": false}}, "views": {"nodes": views}}}}).to_string()
 }
 
 /// The views of a project that needs no change.
@@ -119,4 +119,20 @@ fn a_project_that_does_not_exist_yet_lists_its_views() {
     result.expect("step");
     assert_eq!(lines, ["create view Initiatives", "create view Roadmap"]);
     assert_eq!(gh.calls().len(), 0);
+}
+
+#[test]
+fn missing_view_page_info_fails_before_mutation() {
+    let mut read: Value =
+        serde_json::from_str(&complete(ProjectKind::Delivery)).expect("complete answer is JSON");
+    read["data"]["node"]["views"]["nodes"][0]["fields"]
+        .as_object_mut()
+        .expect("view fields are an object")
+        .remove("pageInfo");
+    let gh = fake(&read.to_string(), 0);
+
+    let (result, _) = run_step(&gh, &existing(ProjectKind::Delivery), false);
+
+    assert!(matches!(result, Err(Error::Json(_))));
+    assert_eq!(gh.calls().len(), 1);
 }

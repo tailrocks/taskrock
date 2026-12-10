@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::apply::Created;
 use crate::draft::Draft;
+use crate::draft::links::is_link;
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get_all, send};
 use crate::link::IssueLink;
+use crate::link::ascii_case_key;
 
 #[cfg(test)]
 mod tests;
@@ -38,16 +40,22 @@ pub(super) fn link_blockers(
         let known = found
             .get(&issue.key)
             .ok_or_else(|| Error::Json("blocked_by".to_owned()))?;
-        let have = existing_ids(gh, &known.link)?;
+        let mut have = existing_ids(gh, &known.link)?;
         for blocker in &issue.blocked_by {
+            let key = if is_link(blocker) {
+                ascii_case_key(blocker)
+            } else {
+                blocker.clone()
+            };
             let other = found
-                .get(blocker)
+                .get(&key)
                 .ok_or_else(|| Error::Json("blocked_by".to_owned()))?;
             if have.contains(&other.id) {
                 continue;
             }
             let body = serde_json::json!({"issue_id": other.id});
             send(gh, "POST", &blocked_path(&known.link), &body)?;
+            have.insert(other.id);
             lines.push(format!(
                 "blocked #{} by #{}",
                 known.link.number, other.link.number

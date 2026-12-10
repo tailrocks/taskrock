@@ -44,3 +44,16 @@ fn a_draft_folder_is_still_checked_as_a_draft() -> std::io::Result<()> {
     assert_eq!(code, Some(0));
     Ok(())
 }
+
+#[test]
+fn coverage_flag_on_draft_directory_runs_coverage() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_taskrock"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["check", "--coverage", "fixtures/draft-good"])
+        .output()?;
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("COVERAGE "), "{stdout}");
+    assert!(!stdout.contains("OK 4 issues"), "{stdout}");
+    Ok(())
+}

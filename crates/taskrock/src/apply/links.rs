@@ -9,7 +9,7 @@ use crate::draft::{Draft, ParentMilestones, links};
 use crate::error::Error;
 use crate::gh::Gh;
 use crate::github::{get, is_status};
-use crate::link::IssueLink;
+use crate::link::{IssueLink, ascii_case_key};
 
 #[cfg(test)]
 mod flow_tests;
@@ -61,10 +61,12 @@ pub(super) fn resolve(
             .ok_or_else(|| Error::Json("id".to_owned()))?;
         check_room(draft, existing, &link, &value)?;
         if let Some(title) = value["milestone"]["title"].as_str() {
-            resolved.milestones.insert(link.url(), title.to_owned());
+            resolved
+                .milestones
+                .insert(ascii_case_key(&link.url()), title.to_owned());
         }
         resolved.found.insert(
-            link.url(),
+            ascii_case_key(&link.url()),
             Created {
                 link,
                 id,
@@ -103,10 +105,16 @@ fn check_room(
 ) -> Result<(), Error> {
     let total = value["sub_issues_summary"]["total"].as_u64().unwrap_or(0);
     let url = link.url();
+    let url_key = ascii_case_key(&url);
     let new = draft
         .issues
         .iter()
-        .filter(|issue| issue.parent.as_deref() == Some(url.as_str()))
+        .filter(|issue| {
+            issue
+                .parent
+                .as_deref()
+                .is_some_and(|parent| ascii_case_key(parent) == url_key)
+        })
         .filter(|issue| !existing.contains_key(&issue.key))
         .count();
     let new = u64::try_from(new).unwrap_or(u64::MAX);
