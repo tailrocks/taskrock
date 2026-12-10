@@ -50,6 +50,16 @@ fn an_extra_link_is_noted_and_kept() {
 }
 
 #[test]
+fn repository_matching_ignores_ascii_case() {
+    let gh = FakeGh::new().ok("graphql", &linked(&["Taskrock"]));
+    let list = [project(&["taskrock"], Vec::new(), true)];
+    let (result, lines) = step(&gh, false, |run| repos(run, &list));
+    result.expect("step");
+    assert_eq!(lines, ["exists link taskrock acme/taskrock"]);
+    assert_eq!(gh.calls().len(), 1);
+}
+
+#[test]
 fn a_dry_run_reads_and_writes_nothing_more() {
     let gh = FakeGh::new().ok("graphql", &linked(&[]));
     let list = [project(&["taskrock"], Vec::new(), true)];

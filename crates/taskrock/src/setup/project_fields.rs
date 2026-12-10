@@ -29,7 +29,7 @@ const ROUTING: [&str; 8] = [
 /// The columns of a portfolio project.
 const DATES: [&str; 2] = ["Start date", "Target date"];
 
-const FIELDS: &str = "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{... on ProjectV2FieldCommon{id name} ... on ProjectV2SingleSelectField{options{id name color description}}}}}}}";
+const FIELDS: &str = "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:100){nodes{... on ProjectV2FieldCommon{id name} ... on ProjectV2SingleSelectField{options{id name color description}}}}}}}";
 const UPDATE: &str = "mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]!){updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}";
 const ADD: &str = "mutation($p:ID!,$i:ID!){createProjectV2IssueField(input:{projectId:$p,issueFieldId:$i}){clientMutationId}}";
 

@@ -1,0 +1,1 @@
+{"data":{"organization":{"projectsV2":{"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"id":"P1","number":1,"title":"First","readme":"","public":false,"closed":false},{"id":"P2","number":2,"title":"Closed","readme":"","public":false,"closed":true}]}}}}
