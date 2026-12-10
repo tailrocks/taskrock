@@ -148,8 +148,8 @@ pub enum PrCommand {
     Restack {
         /// The link of the pull request.
         link: String,
-        /// The old parent commit, when it cannot be found from the default branch: its full
-        /// lowercase hex id, an ancestor of the pull request head.
+        /// The old parent head: the full lowercase hex id of an ancestor of the pull request head
+        /// whose changes the default branch already has.
         #[arg(long, required = true)]
         onto_from: Option<String>,
     },
