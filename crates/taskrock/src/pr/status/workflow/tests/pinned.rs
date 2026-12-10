@@ -21,7 +21,10 @@ fn rules(pins: &[Option<u64>]) -> Value {
         .iter()
         .map(|pin| json!({"context":"Required","integration_id":pin}))
         .collect();
-    json!([[{"type":"required_status_checks","parameters":{"required_status_checks":required}}]])
+    json!([[
+        {"type":"required_status_checks","parameters":{"required_status_checks":required}},
+        {"type":"pull_request","parameters":{"required_review_thread_resolution":true}}
+    ]])
 }
 
 fn status_of(state: &str) -> String {

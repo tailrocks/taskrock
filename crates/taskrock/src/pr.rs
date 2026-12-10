@@ -7,6 +7,7 @@ use crate::link::PullLink;
 
 pub mod classify;
 pub mod merge;
+pub mod request;
 pub mod severity;
 pub mod snapshot;
 pub mod status;
@@ -50,5 +51,8 @@ pub fn run(gh: &dyn Gh, command: &PrCommand) -> Result<u8, Error> {
             threads::run(gh, &link.parse::<PullLink>()?, &action, *json)
         }
         PrCommand::Merge { link, json } => merge::run(gh, &link.parse::<PullLink>()?, *json),
+        PrCommand::RequestReview { link, again } => {
+            request::run(gh, &link.parse::<PullLink>()?, *again)
+        }
     }
 }

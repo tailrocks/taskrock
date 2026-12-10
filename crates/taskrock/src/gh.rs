@@ -2,7 +2,7 @@
 
 mod fake;
 
-pub use fake::FakeGh;
+pub use fake::{FAKE_DATE, FakeGh, included};
 
 use std::io::Write as _;
 use std::process::Stdio;

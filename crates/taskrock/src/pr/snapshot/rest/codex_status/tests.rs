@@ -1,8 +1,24 @@
 use crate::pr::snapshot::case_tests::Case;
-use crate::pr::snapshot::read;
+use crate::pr::snapshot::{BotState, BotStatus, PullSnapshot, read};
 
-fn snapshot(case: &Case) -> crate::pr::snapshot::PullSnapshot {
-    read(&case.gh(), &case.link()).expect("the pull is read")
+fn snapshot(case: &Case) -> PullSnapshot {
+    read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read")
+}
+
+fn codex(snapshot: &PullSnapshot) -> &BotState {
+    snapshot
+        .bot_states
+        .last()
+        .unwrap_or_else(|| panic!("no Codex state: {:?}", snapshot.unreadable_states))
+}
+
+fn assert_refused(snapshot: &PullSnapshot) {
+    assert!(
+        snapshot.bot_states.is_empty() && !snapshot.unreadable_states.is_empty(),
+        "states: {:?}, unreadable: {:?}",
+        snapshot.bot_states,
+        snapshot.unreadable_states
+    );
 }
 
 #[test]
@@ -12,8 +28,9 @@ fn snapshot_a_null_codex_review_status_is_pending() {
         .comments
         .replacen(r#"\"status\":\"completed\""#, r#"\"status\":null"#, 1);
     let snapshot = snapshot(&case);
-    let codex = snapshot.codex.expect("the Codex state parses");
-    assert!(codex.code_status == "pending" && codex.security_status == "completed");
+    let codex = codex(&snapshot);
+    assert_eq!(codex.code.status, BotStatus::Running);
+    assert_eq!(codex.security.status, BotStatus::Completed);
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
 }
 
@@ -23,17 +40,7 @@ fn snapshot_a_missing_codex_review_status_is_a_problem() {
     case.comments = case
         .comments
         .replacen(r#",\"status\":\"completed\""#, "", 1);
-    let snapshot = snapshot(&case);
-    assert!(
-        snapshot.codex.is_none()
-            && snapshot
-                .problems
-                .iter()
-                .any(|problem| problem.contains("Codex")),
-        "codex: {:?}, problems: {:?}",
-        snapshot.codex,
-        snapshot.problems
-    );
+    assert_refused(&snapshot(&case));
 }
 
 #[test]
@@ -42,11 +49,9 @@ fn snapshot_null_security_review_fields_are_pending() {
     case.comments =
         include_str!("../../../../../fixtures/pr/comments-codex-security-unrun.json").to_owned();
     let snapshot = snapshot(&case);
-    let codex = snapshot
-        .codex
-        .unwrap_or_else(|| panic!("Codex state failed to parse: {:?}", snapshot.problems));
-    assert_eq!(codex.code_status, "completed");
-    assert_eq!(codex.security_status, "pending");
+    let codex = codex(&snapshot);
+    assert_eq!(codex.code.status, BotStatus::Completed);
+    assert_eq!(codex.security.status, BotStatus::Running);
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
 }
 
@@ -57,17 +62,7 @@ fn snapshot_a_missing_codex_commit_sha_is_a_problem() {
         r#"\"commit_sha\":\"75c6f1aca47e653f7c77fee6c016bde2ff679a32\","#,
         "",
     );
-    let snapshot = snapshot(&case);
-    assert!(
-        snapshot.codex.is_none()
-            && snapshot
-                .problems
-                .iter()
-                .any(|problem| problem.contains("Codex")),
-        "codex: {:?}, problems: {:?}",
-        snapshot.codex,
-        snapshot.problems
-    );
+    assert_refused(&snapshot(&case));
 }
 
 #[test]
@@ -79,9 +74,9 @@ fn snapshot_a_null_codex_commit_sha_is_pending() {
         1,
     );
     let snapshot = snapshot(&case);
-    let codex = snapshot.codex.expect("the Codex state parses");
-    assert_eq!(codex.code_status, "pending");
-    assert_eq!(codex.security_status, "completed");
+    let codex = codex(&snapshot);
+    assert_eq!(codex.code.status, BotStatus::Running);
+    assert_eq!(codex.security.status, BotStatus::Completed);
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
 }
 
@@ -93,16 +88,6 @@ fn snapshot_a_codex_commit_sha_of_the_wrong_type_is_a_problem() {
             r#"\"commit_sha\":\"75c6f1aca47e653f7c77fee6c016bde2ff679a32\""#,
             &format!(r#"\"commit_sha\":{value}"#),
         );
-        let snapshot = snapshot(&case);
-        assert!(
-            snapshot.codex.is_none()
-                && snapshot
-                    .problems
-                    .iter()
-                    .any(|problem| problem.contains("Codex")),
-            "value {value}: codex: {:?}, problems: {:?}",
-            snapshot.codex,
-            snapshot.problems
-        );
+        assert_refused(&snapshot(&case));
     }
 }

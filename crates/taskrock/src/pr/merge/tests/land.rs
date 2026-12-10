@@ -82,3 +82,47 @@ fn merge_json_report_has_the_documented_keys() {
 fn merge_encodes_the_branch_name_in_the_query() {
     assert_eq!(encode("feat/a#b&c+d e"), "feat/a%23b%26c%2Bd%20e");
 }
+
+#[test]
+fn merge_stops_when_the_required_bot_has_not_reviewed_the_head() {
+    let gh = Scene {
+        codex_head: Some(super::OLD),
+        config: Some(super::required()),
+        ..Scene::ready()
+    }
+    .gh();
+    let done = run(&gh).expect("not ready");
+    assert!(
+        done.lines[0].contains("bot_review_missing"),
+        "{:?}",
+        done.lines
+    );
+    assert_eq!(writes(&gh), Vec::<String>::new());
+}
+
+#[test]
+fn merge_lands_by_default_when_the_bot_reviewed_only_an_older_head() {
+    let gh = Scene {
+        codex_head: Some(super::OLD),
+        ..Scene::ready()
+    }
+    .gh()
+    .ok("pulls?base=", "[[]]")
+    .ok("pulls/5/merge", r#"{"sha":"abc1234","merged":true}"#);
+    assert_eq!(run(&gh).expect("merged").lines, ["merged as abc1234"]);
+}
+
+#[test]
+fn merge_lands_when_the_advisory_bot_review_is_stale() {
+    let gh = Scene {
+        codex_head: Some(super::OLD),
+        config: Some(super::advisory()),
+        ..Scene::ready()
+    }
+    .gh()
+    .ok("pulls?base=", "[[]]")
+    .ok("pulls/5/merge", r#"{"sha":"abc1234","merged":true}"#);
+    let done = run(&gh).expect("merged");
+    assert_eq!(done.lines, ["merged as abc1234"]);
+    assert_eq!(writes(&gh).len(), 1);
+}

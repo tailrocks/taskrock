@@ -82,3 +82,26 @@ fn status_render_json_severity_is_null_when_unreadable() {
     let first = value["threads"].as_array().expect("threads")[0].clone();
     assert_eq!(first["severity"], Value::Null);
 }
+
+#[test]
+fn status_render_a_note_is_a_finding_of_kind_note_on_a_ready_pull_request() {
+    let (link, mut snapshot, _) = recorded(2932);
+    snapshot.state = crate::pr::snapshot::PullState::Open;
+    snapshot.thread_resolution = Some(false);
+    let verdict =
+        crate::pr::status::evaluate::evaluate(&snapshot, &crate::config::default(), &link);
+    let value: Value = serde_json::from_str(&json(&link, &snapshot, &verdict)).expect("JSON");
+    let notes: Vec<&Value> = value["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| finding["kind"] == "note")
+        .collect();
+    assert_eq!(notes.len(), 1, "{value}");
+    assert_eq!(notes[0]["code"], "thread_resolution_off");
+    let text = crate::pr::status::render::text(&link, &snapshot, &verdict);
+    assert!(
+        text.contains("[note] thread_resolution_off (owner)"),
+        "{text}"
+    );
+}

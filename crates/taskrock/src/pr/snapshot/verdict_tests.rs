@@ -16,7 +16,7 @@ fn found(reviews: &str, comments: &str) -> usize {
     let mut case = Case::recorded(2963);
     case.reviews = reviews.to_owned();
     case.comments = comments.to_owned();
-    let snapshot = read(&case.gh(), &case.link()).expect("the pull is read");
+    let snapshot = read(&case.gh(), &case.link(), &case.reviewers).expect("the pull is read");
     snapshot.verdicts.len()
 }
 

@@ -224,3 +224,21 @@ pub(super) fn queue(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
         ));
     }
 }
+
+/// Only a rule of GitHub makes a thread that is posted after the read stop the merge, so a
+/// base without it gets a note. `None` (the rules could not be read) says nothing.
+pub(super) fn thread_resolution(snapshot: &PullSnapshot, out: &mut Vec<Finding>) {
+    if snapshot.thread_resolution == Some(false) {
+        out.push(Finding::new(
+            Code::ThreadResolutionOff,
+            format!(
+                "The rulesets of {} do not require resolved review threads, so a thread that is posted after taskrock read the pull request does not stop GitHub from merging it.",
+                snapshot.base_ref
+            ),
+            format!(
+                "owner: turn on required_review_thread_resolution in the ruleset of {}",
+                snapshot.base_ref
+            ),
+        ));
+    }
+}

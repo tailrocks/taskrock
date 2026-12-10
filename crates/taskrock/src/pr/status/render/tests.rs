@@ -10,10 +10,15 @@ use crate::pr::status::evaluate::{State, Verdict, evaluate};
 mod json;
 
 fn recorded(number: u64) -> (PullLink, PullSnapshot, Verdict) {
-    let case = Case::recorded(number);
+    let mut case = Case::recorded(number);
+    if number == 3084 {
+        case.date = "Sat, 28 Nov 2026 02:30:00 GMT".to_owned();
+    }
     let link = case.link();
-    let snapshot = read(&case.gh(), &link).expect("the pull is read");
-    let verdict = evaluate(&snapshot, &config::default(), &link);
+    let snapshot = read(&case.gh(), &link, &case.reviewers).expect("the pull is read");
+    let mut config = config::default();
+    config.review.independent.required = Some(1);
+    let verdict = evaluate(&snapshot, &config, &link);
     (link, snapshot, verdict)
 }
 

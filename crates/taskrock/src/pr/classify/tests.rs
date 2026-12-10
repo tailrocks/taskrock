@@ -12,6 +12,7 @@ fn thread(author: &str, is_bot: bool, body: &str) -> ThreadFact {
         first_author: author.into(),
         first_is_bot: is_bot,
         first_body: body.into(),
+        first_commit: None,
         bodies: vec![body.into()],
     }
 }

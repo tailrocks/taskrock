@@ -9,6 +9,8 @@ pub mod items;
 mod rate_limit;
 
 #[cfg(test)]
+mod dated_tests;
+#[cfg(test)]
 mod tests;
 
 /// `gh api --include <path>`. Returns the parsed JSON.
@@ -31,6 +33,20 @@ pub fn get_raw(gh: &dyn Gh, args: &[&str]) -> Result<String, Error> {
     let mut args = args.to_vec();
     args.push("--include");
     rest_text(gh, &args, None, "core")
+}
+
+/// `gh api --include <path>`. Returns the parsed JSON and the `Date` header of the answer: the
+/// time of GitHub when it answered, which is not the time of this machine. The header is `None`
+/// when the output has no headers or no `Date`.
+///
+/// # Errors
+///
+/// Returns [`Error::Gh`] when `gh` fails, [`Error::RateLimit`] when GitHub's budget is exhausted
+/// and [`Error::Json`] when the body is not JSON.
+pub fn get_dated(gh: &dyn Gh, path: &str) -> Result<(serde_json::Value, Option<String>), Error> {
+    let stdout = rest_checked(gh, &["api", "--include", path], None, "core")?;
+    let answer = response(&stdout, "");
+    Ok((parse(answer.body)?, answer.headers.get("date").cloned()))
 }
 
 /// `gh api --paginate --slurp <path>`. GitHub returns one array per page.
@@ -123,13 +139,24 @@ fn rest_text(
     input: Option<&str>,
     resource: &str,
 ) -> Result<String, Error> {
+    let stdout = rest_checked(gh, args, input, resource)?;
+    Ok(response(&stdout, "").body.to_owned())
+}
+
+/// The whole output of one REST call, headers included, unless GitHub says the budget is out.
+fn rest_checked(
+    gh: &dyn Gh,
+    args: &[&str],
+    input: Option<&str>,
+    resource: &str,
+) -> Result<String, Error> {
     match gh.run(args, input) {
         Ok(stdout) => {
             let response = response(&stdout, "");
             if rest_limited(&response) {
                 return Err(limit_error(gh, resource, &response));
             }
-            Ok(response.body.to_owned())
+            Ok(stdout)
         }
         Err(error) => {
             let (stderr, stdout) = gh_error_text(&error);

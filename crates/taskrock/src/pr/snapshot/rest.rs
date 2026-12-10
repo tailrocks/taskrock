@@ -1,18 +1,17 @@
-//! The six REST reads of a snapshot.
+//! The REST reads of a snapshot.
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{
-    CheckFact, CodexFact, PullSnapshot, PullState, QueueFact, RequiredCheckFact, VerdictFact,
-};
+use super::time::Timestamp;
+use super::{CheckFact, PullSnapshot, PullState, QueueFact, RequiredCheckFact, VerdictFact};
 use crate::error::Error;
 use crate::gh::Gh;
-use crate::github::{get, get_all, is_status};
+use crate::github::{get, get_all, get_dated, is_status};
 use crate::link::PullLink;
 
 mod check_runs;
-mod codex_status;
+pub(super) mod codex_status;
 
 pub(super) use check_runs::check_runs;
 
@@ -27,6 +26,9 @@ pub(super) struct Rules {
     pub required_checks: Vec<String>,
     pub required_check_apps: Vec<RequiredCheckFact>,
     pub merge_queue: bool,
+    /// Whether a rule makes a pull request wait for its review threads to be resolved. `None`
+    /// when the rules could not be read.
+    pub thread_resolution: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +70,24 @@ struct Repo {
 }
 
 #[derive(Deserialize)]
+struct Suites {
+    total_count: u64,
+    check_suites: Vec<Suite>,
+}
+
+#[derive(Deserialize)]
+struct Suite {
+    created_at: String,
+}
+
+/// One entry of the events of an issue.
+#[derive(Deserialize)]
+struct IssueEvent {
+    event: String,
+    created_at: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Combined {
     total_count: u64,
     statuses: Vec<Status>,
@@ -90,6 +110,8 @@ struct Rule {
 struct Parameters {
     #[serde(default)]
     required_status_checks: Vec<Required>,
+    #[serde(default)]
+    required_review_thread_resolution: bool,
 }
 
 #[derive(Deserialize)]
@@ -98,17 +120,11 @@ struct Required {
     integration_id: Option<u64>,
 }
 
-/// A review or an issue comment.
+/// A review.
 #[derive(Deserialize)]
 struct Note {
     body: Option<String>,
     submitted_at: Option<String>,
-    user: Option<User>,
-}
-
-#[derive(Deserialize)]
-struct User {
-    login: String,
 }
 
 fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, Error> {
@@ -121,7 +137,14 @@ fn decode_all<T: DeserializeOwned>(values: Vec<serde_json::Value>) -> Result<Vec
 
 /// Read 1: `pulls/<n>`. The lists of the snapshot are empty.
 pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> {
-    let pull: Pull = decode(get(gh, &link.api_path())?)?;
+    let (value, date) = get_dated(gh, &link.api_path())?;
+    let pull: Pull = decode(value)?;
+    let read_at = date.as_deref().and_then(Timestamp::parse_http_date);
+    let problems = if read_at.is_none() {
+        vec!["GitHub sent no readable Date header with the pull request, so no wait can be measured.".to_owned()]
+    } else {
+        Vec::new()
+    };
     let base = pull
         .base
         .repo
@@ -161,10 +184,67 @@ pub(super) fn pull(gh: &dyn Gh, link: &PullLink) -> Result<PullSnapshot, Error> 
             has_queue: false,
             entry: None,
         },
-        codex: None,
-        problems: Vec::new(),
+        bot_states: Vec::new(),
+        unreadable_states: Vec::new(),
+        review_ledger: super::ReviewLedger::default(),
+        requests: Vec::new(),
+        head_since: None,
+        read_at: read_at.unwrap_or_default(),
+        thread_resolution: None,
+        problems,
         threads_unread: Vec::new(),
     })
+}
+
+/// The first time GitHub created a check suite for this commit.
+pub(super) fn check_suites(
+    gh: &dyn Gh,
+    link: &PullLink,
+    head: &str,
+) -> Result<Option<Timestamp>, Error> {
+    let path = format!(
+        "{}/commits/{head}/check-suites?per_page={PAGE}",
+        link.repo_path()
+    );
+    let stdout = gh.run(&["api", "--paginate", "--slurp", &path], None)?;
+    let pages: Vec<Suites> =
+        serde_json::from_str(&stdout).map_err(|error| Error::Json(error.to_string()))?;
+    let Some(count) = pages.first().map(|page| page.total_count) else {
+        return Err(Error::Json("no check suite page was returned".into()));
+    };
+    let suites = pages.into_iter().flat_map(|page| page.check_suites);
+    let mut earliest: Option<Timestamp> = None;
+    let mut seen = 0;
+    for suite in suites {
+        seen += 1;
+        let time = Timestamp::parse(&suite.created_at)
+            .ok_or_else(|| Error::Json("a check suite has no readable creation time".into()))?;
+        earliest = Some(earliest.map_or(time, |old| old.min(time)));
+    }
+    if seen < count {
+        return Err(Error::Json(format!(
+            "only {seen} of {count} check suites were read"
+        )));
+    }
+    Ok(earliest)
+}
+
+/// The last time the pull request was marked ready for review. `None` when it never was a draft.
+pub(super) fn ready_for_review(gh: &dyn Gh, link: &PullLink) -> Result<Option<Timestamp>, Error> {
+    let path = format!(
+        "{}/issues/{}/events?per_page={PAGE}",
+        link.repo_path(),
+        link.number
+    );
+    let mut latest = None;
+    for event in decode_all::<IssueEvent>(get_all(gh, &path)?)? {
+        if event.event == "ready_for_review" {
+            let at = event.created_at.as_deref().and_then(Timestamp::parse);
+            let at = at.ok_or_else(|| Error::Json("an event has no readable time".into()))?;
+            latest = latest.max(Some(at));
+        }
+    }
+    Ok(latest)
 }
 
 /// Read 3: the combined commit status of the head commit.
@@ -216,10 +296,19 @@ pub(super) fn rules(gh: &dyn Gh, link: &PullLink, base: &str) -> Result<Rules, E
         }
         Err(error) => return Err(error),
     };
-    let mut found = Rules::default();
+    let mut found = Rules {
+        thread_resolution: Some(false),
+        ..Rules::default()
+    };
     for rule in decode_all::<Rule>(values)? {
         match rule.kind.as_str() {
             "merge_queue" => found.merge_queue = true,
+            "pull_request" => {
+                let on = rule
+                    .parameters
+                    .is_some_and(|p| p.required_review_thread_resolution);
+                found.thread_resolution = Some(on || found.thread_resolution == Some(true));
+            }
             "required_status_checks" => {
                 let required = rule
                     .parameters
@@ -258,35 +347,6 @@ pub(super) fn reviews(gh: &dyn Gh, link: &PullLink) -> Result<Vec<VerdictFact>, 
         .iter()
         .filter_map(|note| verdict(note.body.as_deref()?, note.submitted_at.as_deref()?))
         .collect())
-}
-
-/// Read 6: the Codex state in the issue comments.
-pub(super) fn comments(
-    gh: &dyn Gh,
-    link: &PullLink,
-    problems: &mut Vec<String>,
-) -> Result<Option<CodexFact>, Error> {
-    let path = format!(
-        "{}/issues/{}/comments?per_page={PAGE}",
-        link.repo_path(),
-        link.number
-    );
-    let notes = decode_all::<Note>(get_all(gh, &path)?)?;
-    let mut codex = None;
-    for note in notes.iter().filter(|note| {
-        note.user
-            .as_ref()
-            .is_some_and(|user| codex_status::is_bot(&user.login))
-    }) {
-        match note.body.as_deref().and_then(codex_status::codex_state) {
-            Some(Ok(fact)) => codex = Some(fact),
-            Some(Err(error)) => {
-                problems.push(format!("The Codex review state does not parse: {error}."));
-            }
-            None => {}
-        }
-    }
-    Ok(codex)
 }
 
 /// The verdict of a review body that has a line starting with `Reviewer:` and whose last

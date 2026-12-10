@@ -5,11 +5,14 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::{
-    Ability, Config, Format, IssueType, Model, Project, ProjectKind, ReviewConfig, RoutingConfig,
-    SharedMilestone, Subagent, Visibility, Workflows,
+    Ability, Config, Format, IndependentReview, IssueType, Model, Project, ProjectKind,
+    ReviewConfig, Reviewer, ReviewerKind, RoutingConfig, SharedMilestone, Subagent, Visibility,
+    Workflows,
 };
 use crate::error::Error;
 
+#[cfg(test)]
+mod independent_tests;
 #[cfg(test)]
 mod tests;
 
@@ -82,17 +85,60 @@ struct RawModel {
 #[serde(deny_unknown_fields, default)]
 struct RawReview {
     max_rounds: u32,
-    codex: Vec<String>,
+    /// Removed: any value is refused by [`parse`] with the replacement.
+    codex: Option<toml::Value>,
+    independent: RawIndependent,
 }
 
 impl Default for RawReview {
     fn default() -> Self {
         Self {
             max_rounds: ReviewConfig::default().max_rounds,
-            codex: ReviewConfig::default().codex,
+            codex: None,
+            independent: RawIndependent::default(),
         }
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct RawIndependent {
+    required: Option<u32>,
+    stuck_after_minutes: u32,
+    repos: Vec<String>,
+    /// `None`: the default reviewer, the Codex connector.
+    reviewer: Option<Vec<RawReviewer>>,
+}
+
+impl Default for RawIndependent {
+    fn default() -> Self {
+        let default = IndependentReview::default();
+        Self {
+            required: None,
+            stuck_after_minutes: default.stuck_after_minutes,
+            repos: default.repos,
+            reviewer: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawReviewer {
+    login: String,
+    kind: RawReviewerKind,
+    request: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RawReviewerKind {
+    CodexState,
+}
+
+/// What the removed key `review.codex` becomes.
+const CODEX_REMOVED: &str = "review.codex was removed; delete the key. For a list of repositories use [review.independent] with required = 1 and \
+    repos = [<the repositories>] (the default reviewer is the Codex connector); required = 0 makes the bot review advisory. An empty list needs no replacement";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -162,6 +208,9 @@ struct RawMilestone {
 pub fn parse(text: &str) -> Result<Config, Error> {
     let raw: RawConfig =
         toml::from_str(text).map_err(|error| Error::Config(error.message().to_owned()))?;
+    if raw.review.codex.is_some() {
+        return Err(Error::Config(CODEX_REMOVED.to_owned()));
+    }
     Ok(raw.into())
 }
 
@@ -186,7 +235,7 @@ impl From<RawConfig> for Config {
             routing: raw.routing.into(),
             review: ReviewConfig {
                 max_rounds: raw.review.max_rounds,
-                codex: raw.review.codex,
+                independent: raw.review.independent.into(),
             },
             issue_types: raw.issue_type.into_iter().map(Into::into).collect(),
             owner_task: raw.owner_task.map_or_else(
@@ -198,6 +247,31 @@ impl From<RawConfig> for Config {
                 },
             ),
             projects: raw.project.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<RawIndependent> for IndependentReview {
+    fn from(raw: RawIndependent) -> Self {
+        let reviewers = raw.reviewer.map_or_else(
+            || IndependentReview::default().reviewers,
+            |list| {
+                list.into_iter()
+                    .map(|reviewer| Reviewer {
+                        login: reviewer.login,
+                        kind: match reviewer.kind {
+                            RawReviewerKind::CodexState => ReviewerKind::CodexState,
+                        },
+                        request: reviewer.request,
+                    })
+                    .collect()
+            },
+        );
+        Self {
+            required: raw.required,
+            stuck_after_minutes: raw.stuck_after_minutes,
+            repos: raw.repos,
+            reviewers,
         }
     }
 }

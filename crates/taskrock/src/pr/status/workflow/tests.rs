@@ -1,5 +1,6 @@
-use crate::gh::FakeGh;
+use crate::gh::{FAKE_DATE, FakeGh, included};
 use crate::link::PullLink;
+use crate::pr::snapshot::case_tests::{EMPTY_SUITES, ledger_for};
 use crate::pr::status::{self, evaluate::State};
 use serde_json::{Value, json};
 
@@ -60,8 +61,10 @@ fn fake_pages(
         .fail("taskrock.toml", "gh: Not Found (HTTP 404)")
         .ok("pulls/5/reviews", &reviews.to_string())
         .ok("issues/5/comments", "[[]]")
+        .ok("check-suites", EMPTY_SUITES)
         .ok("/status", status)
-        .ok("pulls/5", &pull.to_string())
+        .ok("pulls/5", &included(FAKE_DATE, &pull.to_string()))
+        .ok("graphql", &ledger_for(&[]))
         .ok("graphql", &graph.to_string());
     let gh = pages.iter().fold(gh, |gh, body| {
         gh.ok(&format!("commits/{HEAD}/check-runs?"), body)

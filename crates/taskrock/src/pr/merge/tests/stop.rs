@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{HEAD, Kind, OLD, Scene, run, writes};
+use super::{HEAD, Kind, OLD, Scene, required, run, writes};
 use crate::error::Error;
 
 /// GitHub's refusal of the enqueue, verbatim from #310.
@@ -25,22 +25,22 @@ fn nothing(gh: &crate::gh::FakeGh) {
 }
 
 #[test]
-fn merge_does_not_wait_for_unconfigured_codex() {
+fn merge_refuses_a_head_that_the_required_bot_has_not_reviewed() {
     let gh = Scene {
         codex_head: Some(OLD),
+        config: Some(required()),
         ..Scene::ready()
     }
-    .gh()
-    .ok("pulls/5/merge", r#"{"sha":"abc1234","merged":true}"#);
+    .gh();
     let done = run(&gh).expect("not ready");
-    assert_eq!(done.code, 0);
-    assert_eq!(done.report.outcome, super::super::Outcome::Merged);
-    assert_eq!(
-        writes(&gh),
-        [
-            "PUT repos/tailrocks/taskrock/pulls/5/merge {\"merge_method\":\"squash\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}"
-        ]
+    assert_eq!(done.code, 20);
+    assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
+    assert!(
+        done.lines[0].contains("bot_review_missing"),
+        "{:?}",
+        done.lines
     );
+    nothing(&gh);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use super::evaluate::Kind;
 #[cfg(test)]
 mod tests;
 
-/// One reason, in rank order: the blockers first, then the waits.
+/// One reason, in rank order: the blockers first, then the waits, then the notes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Code {
     PrNotOpen,
@@ -20,6 +20,10 @@ pub enum Code {
     VerdictFailed,
     VerdictMissing,
     BotReviewFailed,
+    BotReviewTampered,
+    BotReviewFindings,
+    BotReviewStuck,
+    BotReviewMissing,
     Draft,
     ClosesMissing,
     MergeabilityPending,
@@ -27,6 +31,8 @@ pub enum Code {
     ChecksPending,
     RequiredCheckWrongApp,
     Queued,
+    BotReviewStale,
+    ThreadResolutionOff,
 }
 
 impl Code {
@@ -36,7 +42,7 @@ impl Code {
         self.row().0
     }
 
-    /// Whether the code stops the merge or only waits.
+    /// Whether the code stops the merge, waits, or only informs.
     #[must_use]
     pub const fn kind(self) -> Kind {
         self.row().1
@@ -49,7 +55,7 @@ impl Code {
     }
 
     const fn row(self) -> (&'static str, Kind, &'static str) {
-        use Kind::{Blocker, Wait};
+        use Kind::{Blocker, Note, Wait};
         match self {
             Self::PrNotOpen => ("pr_not_open", Blocker, "human"),
             Self::UnknownState => ("unknown_state", Blocker, "taskrock"),
@@ -63,13 +69,19 @@ impl Code {
             Self::VerdictFailed => ("verdict_failed", Blocker, "builder"),
             Self::VerdictMissing => ("verdict_missing", Blocker, "reviewer"),
             Self::BotReviewFailed => ("bot_review_failed", Blocker, "human"),
+            Self::BotReviewTampered => ("bot_review_tampered", Blocker, "human"),
+            Self::BotReviewFindings => ("bot_review_findings", Blocker, "builder"),
+            Self::BotReviewStuck => ("bot_review_stuck", Blocker, "human"),
+            Self::BotReviewMissing => ("bot_review_missing", Blocker, "reviewer"),
             Self::Draft => ("draft", Blocker, "builder"),
             Self::ClosesMissing => ("closes_missing", Blocker, "builder"),
             Self::MergeabilityPending => ("mergeability_pending", Wait, "github"),
-            Self::BotReviewPending => ("bot_review_pending", Wait, "codex"),
+            Self::BotReviewPending => ("bot_review_pending", Wait, "bot"),
             Self::ChecksPending => ("checks_pending", Wait, "ci"),
             Self::RequiredCheckWrongApp => ("required_check_wrong_app", Wait, "ci"),
             Self::Queued => ("queued", Wait, "taskrock"),
+            Self::BotReviewStale => ("bot_review_stale", Note, "bot"),
+            Self::ThreadResolutionOff => ("thread_resolution_off", Note, "owner"),
         }
     }
 }

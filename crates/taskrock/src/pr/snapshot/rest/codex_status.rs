@@ -2,11 +2,12 @@ use serde::de::Visitor;
 use serde::{Deserialize, Deserializer};
 use std::fmt;
 
-use super::super::CodexFact;
 use crate::error::Error;
+use crate::pr::snapshot::{BotReview, BotState, BotStatus, Timestamp};
 
-/// The bot that posts the state of its review as a hidden comment.
-const CODEX_BOT: &str = "chatgpt-codex-connector[bot]";
+/// The first line of the one comment in which the connector keeps its summary.
+const SUMMARY_MARKER: &str = "<!-- codex-pull-request-review-summary -->";
+/// The start of the hidden line of that comment that holds the state of its review.
 const CODEX_MARKER: &str = "<!-- codex-review-state:v1 ";
 
 #[derive(Deserialize)]
@@ -21,6 +22,8 @@ struct Review {
     commit_sha: Field<String>,
     #[serde(default)]
     status: Field<String>,
+    has_unresolved_findings: Option<bool>,
+    has_any_findings: Option<bool>,
 }
 
 #[derive(Default)]
@@ -67,14 +70,17 @@ where
     }
 }
 
-pub(super) fn is_bot(login: &str) -> bool {
-    login == CODEX_BOT
-}
-
-/// The Codex state in a comment body: `None` when it has no state.
-pub(super) fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
-    let (_, after) = body.split_once(CODEX_MARKER)?;
-    let json = after.split_once(" -->").map_or(after, |(json, _)| json);
+/// The Codex state in a comment body of `login`: `None` when the body is not a summary comment
+/// or has no state, so that a comment that only quotes the state line says nothing. An unreadable
+/// time keeps the state from being trusted.
+pub(in crate::pr::snapshot) fn codex_state(
+    body: &str,
+    login: &str,
+    seen: Option<Timestamp>,
+) -> Option<Result<BotState, Error>> {
+    let summary = body.strip_prefix(SUMMARY_MARKER)?;
+    let (_, after) = summary.split_once(CODEX_MARKER)?;
+    let (json, _) = after.split_once(" -->")?;
     let state: Result<State, Error> =
         serde_json::from_str(json).map_err(|error| Error::Json(error.to_string()));
     Some(state.and_then(|state| {
@@ -88,32 +94,42 @@ pub(super) fn codex_state(body: &str) -> Option<Result<CodexFact, Error>> {
         {
             return Err(Error::Json("Codex review status is missing".to_owned()));
         }
-        Ok(CodexFact {
-            code_sha: field_string(&state.code_review.commit_sha),
-            code_status: review_status(&state.code_review.commit_sha, state.code_review.status),
-            security_sha: field_string(&state.security_review.commit_sha),
-            security_status: review_status(
-                &state.security_review.commit_sha,
-                state.security_review.status,
-            ),
+        let seen_at = seen.ok_or_else(|| Error::Json("the comment has no readable time".into()))?;
+        Ok(BotState {
+            login: login.to_owned(),
+            code: review(state.code_review),
+            security: review(state.security_review),
+            seen_at,
         })
     }))
 }
 
-fn field_string(field: &Field<String>) -> String {
-    match field {
-        Field::Value(value) => value.clone(),
-        Field::Missing | Field::Null => String::new(),
+fn review(raw: Review) -> BotReview {
+    let status = review_status(&raw.commit_sha, &raw.status);
+    BotReview {
+        sha: match raw.commit_sha {
+            Field::Value(sha) => sha,
+            Field::Missing | Field::Null => String::new(),
+        },
+        status,
+        findings: raw.has_unresolved_findings,
+        has_any_findings: raw.has_any_findings,
     }
 }
 
-fn review_status(commit_sha: &Field<String>, status: Field<String>) -> String {
+/// Only `completed` satisfies a review; failed or unrecognized terminal statuses are blockers.
+/// A review with a null commit or status has not ended.
+fn review_status(commit_sha: &Field<String>, status: &Field<String>) -> BotStatus {
     if matches!(commit_sha, Field::Null) {
-        return "pending".to_owned();
+        return BotStatus::Running;
     }
     match status {
-        Field::Null | Field::Missing => "pending".to_owned(),
-        Field::Value(status) => status,
+        Field::Null | Field::Missing => BotStatus::Running,
+        Field::Value(status) => match status.as_str() {
+            "completed" => BotStatus::Completed,
+            "running" | "pending" => BotStatus::Running,
+            _ => BotStatus::Failed,
+        },
     }
 }
 

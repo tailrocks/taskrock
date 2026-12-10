@@ -25,7 +25,7 @@ const QUERY: &str =
           id isResolved
           comments(first: 100) {
             totalCount
-            nodes { databaseId url body author { login __typename } }
+            nodes { databaseId url body originalCommit { oid } author { login __typename } }
           }
         }
       }
@@ -113,7 +113,13 @@ struct Comment {
     database_id: u64,
     url: String,
     body: String,
+    original_commit: Option<Commit>,
     author: Option<Author>,
+}
+
+#[derive(Deserialize)]
+struct Commit {
+    oid: String,
 }
 
 #[derive(Deserialize)]
@@ -191,6 +197,7 @@ fn fact(thread: Thread, problems: &mut Vec<String>) -> Option<ThreadFact> {
         first_author,
         first_is_bot,
         first_body: first.body.clone(),
+        first_commit: first.original_commit.as_ref().map(|c| c.oid.clone()),
         bodies: thread
             .comments
             .nodes

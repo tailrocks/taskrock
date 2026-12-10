@@ -1,9 +1,9 @@
 //! The table of codes: name, kind and owner, in rank order.
 
 use super::Code::{self, *};
-use crate::pr::status::evaluate::Kind::{self, Blocker, Wait};
+use crate::pr::status::evaluate::Kind::{self, Blocker, Note, Wait};
 
-const TABLE: [(Code, &str, Kind, &str); 19] = [
+const TABLE: [(Code, &str, Kind, &str); 25] = [
     (PrNotOpen, "pr_not_open", Blocker, "human"),
     (UnknownState, "unknown_state", Blocker, "taskrock"),
     (BaseNotDefault, "base_not_default", Blocker, "taskrock"),
@@ -16,10 +16,14 @@ const TABLE: [(Code, &str, Kind, &str); 19] = [
     (VerdictFailed, "verdict_failed", Blocker, "builder"),
     (VerdictMissing, "verdict_missing", Blocker, "reviewer"),
     (BotReviewFailed, "bot_review_failed", Blocker, "human"),
+    (BotReviewTampered, "bot_review_tampered", Blocker, "human"),
+    (BotReviewFindings, "bot_review_findings", Blocker, "builder"),
+    (BotReviewStuck, "bot_review_stuck", Blocker, "human"),
+    (BotReviewMissing, "bot_review_missing", Blocker, "reviewer"),
     (Draft, "draft", Blocker, "builder"),
     (ClosesMissing, "closes_missing", Blocker, "builder"),
     (MergeabilityPending, "mergeability_pending", Wait, "github"),
-    (BotReviewPending, "bot_review_pending", Wait, "codex"),
+    (BotReviewPending, "bot_review_pending", Wait, "bot"),
     (ChecksPending, "checks_pending", Wait, "ci"),
     (
         RequiredCheckWrongApp,
@@ -28,6 +32,8 @@ const TABLE: [(Code, &str, Kind, &str); 19] = [
         "ci",
     ),
     (Queued, "queued", Wait, "taskrock"),
+    (BotReviewStale, "bot_review_stale", Note, "bot"),
+    (ThreadResolutionOff, "thread_resolution_off", Note, "owner"),
 ];
 
 #[test]

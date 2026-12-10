@@ -94,3 +94,15 @@ impl Gh for FakeGh {
         }
     }
 }
+
+/// The `Date` header that the replies of the tests carry: the time of GitHub at every read.
+pub const FAKE_DATE: &str = "Wed, 02 Dec 2026 12:00:00 GMT";
+
+/// What `gh api --include` prints for `body`: the status line, the headers with `date` as the
+/// `Date`, an empty line and the body.
+#[must_use]
+pub fn included(date: &str, body: &str) -> String {
+    format!(
+        "HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nDate: {date}\r\nX-Github-Request-Id: A1B2:C3D4\r\n\r\n{body}"
+    )
+}

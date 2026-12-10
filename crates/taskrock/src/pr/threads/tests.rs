@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::{Action, Report, render};
 use crate::gh::FakeGh;
 use crate::link::PullLink;
+use crate::pr::snapshot::case_tests::{EMPTY_SUITES, ledger_for};
 
 mod defer;
 mod resolve;
@@ -77,9 +78,11 @@ pub(super) fn base() -> FakeGh {
         .ok("issues/5/comments", "[[]]")
         .ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
         .ok("check-runs", r#"{"total_count":0,"check_runs":[]}"#)
+        .ok("check-suites", EMPTY_SUITES)
         .ok("/status", r#"{"total_count":0,"statuses":[]}"#)
         .ok("rules/branches", "[[]]")
         .ok("pulls/5", &pull("open", HEAD))
+        .ok("graphql", &ledger_for(&[]))
 }
 
 /// The reads of one snapshot, with `threads` as its review threads.

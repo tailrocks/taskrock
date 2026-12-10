@@ -1,0 +1,401 @@
+{
+  "source": "GraphQL read of tailrocks/taskrock pull requests on 2026-12-11. The comment bodies keep only their hidden marker lines. The ids and edit histories were read later the same day; a history keeps one entry for each distinct editor.",
+  "cases": [
+    {
+      "pr": 315,
+      "head": "0060842193df949915826bb11f9ea695a69ee65d",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABwIfS8g",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"0060842193df949915826bb11f9ea695a69ee65d\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"0060842193df949915826bb11f9ea695a69ee65d\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"completed\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"0060842193df949915826bb11f9ea695a69ee65d\",\"mergeGateEnabled\":false,\"pullRequestNumber\":315,\"repository\":\"tailrocks/taskrock\",\"status\":\"completed\"} -->",
+        "createdAt": "2026-12-08T17:23:58Z",
+        "updatedAt": "2026-12-08T17:27:08Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-08T17:27:08Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAYmevxE="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": []
+    },
+    {
+      "pr": 313,
+      "head": "c90f5a0a4d4e86515f19def0f4ec532d3da78a9d",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABv0Fq8w",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"c90f5a0a4d4e86515f19def0f4ec532d3da78a9d\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"c90f5a0a4d4e86515f19def0f4ec532d3da78a9d\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"completed\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"c90f5a0a4d4e86515f19def0f4ec532d3da78a9d\",\"mergeGateEnabled\":false,\"pullRequestNumber\":313,\"repository\":\"tailrocks/taskrock\",\"status\":\"completed\"} -->",
+        "createdAt": "2026-12-08T02:36:57Z",
+        "updatedAt": "2026-12-10T19:50:42Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-10T19:50:42Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAYhDL0s="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": [
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "41d140f92dbb2d59858868ac55874216335145b3"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "41d140f92dbb2d59858868ac55874216335145b3"
+        }
+      ]
+    },
+    {
+      "pr": 314,
+      "head": "a6d5723bb82e44b307ea68b978080f22d906af5c",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABwIf1hg",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"a6d5723bb82e44b307ea68b978080f22d906af5c\",\"has_any_findings\":true,\"has_unresolved_findings\":true,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"a6d5723bb82e44b307ea68b978080f22d906af5c\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"completed\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"a6d5723bb82e44b307ea68b978080f22d906af5c\",\"mergeGateEnabled\":false,\"pullRequestNumber\":314,\"repository\":\"tailrocks/taskrock\",\"status\":\"completed\"} -->",
+        "createdAt": "2026-12-08T17:24:14Z",
+        "updatedAt": "2026-12-08T17:29:06Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-08T17:29:06Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAYme3xs="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": [
+        {
+          "isResolved": false,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "a6d5723bb82e44b307ea68b978080f22d906af5c"
+        },
+        {
+          "isResolved": false,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "a6d5723bb82e44b307ea68b978080f22d906af5c"
+        },
+        {
+          "isResolved": false,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "a6d5723bb82e44b307ea68b978080f22d906af5c"
+        },
+        {
+          "isResolved": false,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "a6d5723bb82e44b307ea68b978080f22d906af5c"
+        }
+      ]
+    },
+    {
+      "pr": 210,
+      "head": "0217e8b504f53282024a9e386de9f99dc4e39a9e",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABr1IQsA",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"0217e8b504f53282024a9e386de9f99dc4e39a9e\",\"has_any_findings\":true,\"has_unresolved_findings\":true,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"0217e8b504f53282024a9e386de9f99dc4e39a9e\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"completed\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"0217e8b504f53282024a9e386de9f99dc4e39a9e\",\"mergeGateEnabled\":false,\"pullRequestNumber\":210,\"repository\":\"tailrocks/taskrock\",\"status\":\"completed\"} -->",
+        "createdAt": "2026-11-28T08:05:39Z",
+        "updatedAt": "2026-11-28T08:42:54Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-11-28T08:42:54Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAXb3tq4="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": [
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "f65f110db07c45c0e747c583570af6f3327d5da6"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "f65f110db07c45c0e747c583570af6f3327d5da6"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "298a43de84670da5b403fb12093a217bd33ba10b"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "298a43de84670da5b403fb12093a217bd33ba10b"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "0217e8b504f53282024a9e386de9f99dc4e39a9e"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "0217e8b504f53282024a9e386de9f99dc4e39a9e"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "0217e8b504f53282024a9e386de9f99dc4e39a9e"
+        }
+      ]
+    },
+    {
+      "pr": 266,
+      "head": "52d900d428bc953b3e8559716effc1d3e47c0bd0",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABvjWKqg",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"52d900d428bc953b3e8559716effc1d3e47c0bd0\",\"has_any_findings\":true,\"has_unresolved_findings\":null,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"52d900d428bc953b3e8559716effc1d3e47c0bd0\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"completed\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"52d900d428bc953b3e8559716effc1d3e47c0bd0\",\"mergeGateEnabled\":false,\"pullRequestNumber\":266,\"repository\":\"tailrocks/taskrock\",\"status\":\"completed\"} -->",
+        "createdAt": "2026-12-07T15:02:47Z",
+        "updatedAt": "2026-12-07T15:39:14Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-07T15:39:13Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAYcEXqw="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": [
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "ade5aa33fb32482fce58839989ba65f2b82841b9"
+        },
+        {
+          "isResolved": true,
+          "author": {
+            "login": "chatgpt-codex-connector",
+            "__typename": "Bot"
+          },
+          "originalCommit": "ade5aa33fb32482fce58839989ba65f2b82841b9"
+        }
+      ]
+    },
+    {
+      "pr": 316,
+      "head": "5c5bee5aed9e671310f50f5ac6481d3a41924043",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABwIoa2g",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"5c5bee5aed9e671310f50f5ac6481d3a41924043\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":null,\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":null}} -->",
+        "createdAt": "2026-12-08T17:28:17Z",
+        "updatedAt": "2026-12-08T17:28:59Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-08T17:28:59Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAYmhVmE="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": []
+    },
+    {
+      "pr": 307,
+      "head": "6097f2b0c9b6326df5a75c7805a58ddde7ed4dca",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABvwqdRA",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"6097f2b0c9b6326df5a75c7805a58ddde7ed4dca\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"6097f2b0c9b6326df5a75c7805a58ddde7ed4dca\",\"has_any_findings\":true,\"has_unresolved_findings\":true,\"status\":\"failed\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"c263e59c72f785e6b829ca831e97025581f9cb63\",\"mergeGateEnabled\":false,\"pullRequestNumber\":307,\"repository\":\"tailrocks/taskrock\",\"status\":\"completed\"} -->",
+        "createdAt": "2026-12-07T23:59:10Z",
+        "updatedAt": "2026-12-10T18:20:12Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-10T18:20:12Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAYgKy48="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": []
+    },
+    {
+      "pr": 323,
+      "head": "2ae74bf0ce80704c5c3d4983ae80878277f2a04b",
+      "comment": {
+        "id": "IC_kwDOV3nzgM8AAAABxQCrHw",
+        "body": "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {\"code_review\":{\"commit_sha\":\"2ae74bf0ce80704c5c3d4983ae80878277f2a04b\",\"has_any_findings\":false,\"has_unresolved_findings\":false,\"status\":\"completed\"},\"security_review\":{\"commit_sha\":\"2ae74bf0ce80704c5c3d4983ae80878277f2a04b\",\"has_any_findings\":null,\"has_unresolved_findings\":null,\"status\":\"running\"}} -->\n<!-- codex-security-review:v1 {\"blockingSeverityThreshold\":\"P0\",\"headSha\":\"2ae74bf0ce80704c5c3d4983ae80878277f2a04b\",\"mergeGateEnabled\":false,\"pullRequestNumber\":323,\"repository\":\"tailrocks/taskrock\",\"status\":\"running\"} -->",
+        "createdAt": "2026-12-10T20:53:46Z",
+        "updatedAt": "2026-12-10T20:54:38Z",
+        "author": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "lastEditedAt": "2026-12-10T20:54:38Z",
+        "editor": {
+          "login": "chatgpt-codex-connector",
+          "__typename": "Bot"
+        },
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpHPAAAAAY7L9_I="
+          },
+          "nodes": [
+            {
+              "editor": {
+                "login": "chatgpt-codex-connector",
+                "__typename": "Bot"
+              }
+            }
+          ]
+        }
+      },
+      "threads": []
+    }
+  ]
+}
