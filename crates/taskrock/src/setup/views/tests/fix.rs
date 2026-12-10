@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::{answer, complete_views, existing, fake, input, run_step, view};
 use crate::config::ProjectKind::Portfolio;
+use crate::error::Error;
 
 const TABLE: &str = "TABLE_LAYOUT";
 const FILTER: &str = "type:Initiative";
@@ -57,6 +58,89 @@ fn a_missing_column_is_added_after_the_visible_ones() {
         input(&gh, 1),
         json!({"viewId": "V_Initiatives", "configuration": {"visibleFieldIds": wanted}})
     );
+}
+
+#[test]
+fn a_required_column_after_the_thirtieth_visible_field_is_recognised() {
+    let extras: Vec<String> = (0..36).map(|index| format!("Extra {index}")).collect();
+    let mut shown = vec!["Title", "Status", "Sub-issues progress"];
+    shown.extend(extras[..31].iter().map(String::as_str));
+    shown.push("Start date");
+    shown.push("Target date");
+    shown.extend(extras[31..35].iter().map(String::as_str));
+    let views = [
+        view("Initiatives", TABLE, FILTER, &shown),
+        view("Roadmap", "ROADMAP_LAYOUT", FILTER, &ROADMAP),
+    ];
+    let gh = fake(&answer(None, &views), 0);
+    let (result, lines) = run_step(&gh, &existing(Portfolio), false);
+    result.expect("step");
+    assert_eq!(lines[0], "exists view Initiatives");
+    assert_eq!(gh.calls().len(), 1);
+    let query = gh.calls()[0].1.clone().expect("query input");
+    assert!(
+        !query.contains("first:30"),
+        "view fields must not be capped at 30"
+    );
+    assert!(query.contains("pageInfo{hasNextPage}"));
+}
+
+#[test]
+fn adding_a_column_preserves_all_forty_visible_fields() {
+    let extras: Vec<String> = (0..36).map(|index| format!("Extra {index}")).collect();
+    let mut shown = vec!["Title", "Status", "Sub-issues progress", "Start date"];
+    shown.extend(extras.iter().map(String::as_str));
+    let views = [
+        view("Initiatives", TABLE, FILTER, &shown),
+        view("Roadmap", "ROADMAP_LAYOUT", FILTER, &ROADMAP),
+    ];
+    let gh = fake(&answer(None, &views), 1);
+    let (result, _) = run_step(&gh, &existing(Portfolio), false);
+    result.expect("step");
+    let mut expected: Vec<&str> = shown.clone();
+    expected.push("Target date");
+    assert_eq!(
+        input(&gh, 1)["configuration"]["visibleFieldIds"],
+        json!(expected)
+    );
+    let query = gh.calls()[0].1.clone().expect("query input");
+    assert!(
+        !query.contains("first:30"),
+        "view fields must not be capped at 30"
+    );
+    assert!(query.contains("pageInfo{hasNextPage}"));
+}
+
+#[test]
+fn a_truncated_visible_field_list_is_refused_without_a_mutation() {
+    let mut views = complete_views(Portfolio);
+    views[0]["fields"]["pageInfo"]["hasNextPage"] = json!(true);
+    let gh = fake(&answer(None, &views), 0);
+    let error = run_step(&gh, &existing(Portfolio), false)
+        .0
+        .expect_err("truncated");
+    assert_eq!(
+        error.to_string(),
+        "view Initiatives: visible fields are truncated"
+    );
+    assert_eq!(gh.calls().len(), 1);
+    assert!(
+        gh.calls()[0]
+            .1
+            .as_deref()
+            .expect("query input")
+            .contains("pageInfo{hasNextPage}")
+    );
+}
+
+#[test]
+fn a_malformed_page_info_is_refused_without_a_mutation() {
+    let mut views = complete_views(Portfolio);
+    views[0]["fields"]["pageInfo"]["hasNextPage"] = json!("yes");
+    let gh = fake(&answer(None, &views), 0);
+    let (result, _) = run_step(&gh, &existing(Portfolio), false);
+    assert!(matches!(result, Err(Error::Json(_))));
+    assert_eq!(gh.calls().len(), 1);
 }
 
 #[test]
