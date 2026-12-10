@@ -85,7 +85,8 @@ pub fn scope<'a>(items: &'a [Item], link: &Link) -> Vec<&'a Item> {
 ///
 /// A project link, or an issue link whose issue has no milestone, finds none.
 /// A loose item is a `Task`, `Bug`, `Feature` or `Epic` and is not the link
-/// itself.
+/// itself. Loose items are only those of the goal's repository: an issue of
+/// the same milestone in another repository is left out.
 #[must_use]
 pub fn loose<'a>(items: &'a [Item], link: &Link) -> Vec<&'a Item> {
     let Link::Issue(target) = link else {
