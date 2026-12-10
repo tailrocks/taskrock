@@ -98,7 +98,7 @@ fn scene(runs: Vec<Value>) -> FakeGh {
         false,
     )
 }
-fn state(gh: &FakeGh) -> State {
+fn state(gh: &dyn crate::gh::Gh) -> State {
     status::verdict(gh, &link()).expect("verdict").1.state
 }
 fn codes(gh: &FakeGh) -> Vec<String> {
@@ -115,3 +115,4 @@ mod boundary;
 mod cases;
 mod pages;
 mod pinned;
+mod responses;

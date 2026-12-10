@@ -21,14 +21,23 @@ pub trait Gh {
     ///
     /// Returns [`Error::Gh`] when `gh` fails.
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<String, Error>;
+
+    /// Runs one call without a retry loop. Cleanup uses this after a failed claim.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from `gh`.
+    fn run_once(&self, args: &[&str], input: Option<&str>) -> Result<String, Error> {
+        self.run(args, input)
+    }
 }
 
 /// Runs the real `gh` program.
 #[derive(Debug, Clone)]
 pub struct RealGh {
-    /// How many times a call is repeated after a rate limit.
+    /// How many times a call is repeated after an unknown owner type error.
     pub retries: u32,
-    /// How long to wait before a repeat.
+    /// How long to wait before a repeat after an unknown owner type error.
     pub wait: std::time::Duration,
 }
 
@@ -49,10 +58,23 @@ impl Gh for RealGh {
             match output {
                 Ok(stdout) => return Ok(stdout),
                 Err((stderr, stdout)) => {
-                    let slow = stderr.to_lowercase();
-                    let limited =
-                        slow.contains("rate limit") || slow.contains("unknown owner type");
-                    if limited && left > 0 {
+                    if crate::github::is_rate_limit_text(&stderr) {
+                        let error = Error::Gh {
+                            args: args.join(" "),
+                            stderr,
+                            stdout,
+                        };
+                        return Err(crate::github::rate_limit_error(
+                            self,
+                            &error,
+                            if args.contains(&"graphql") {
+                                "graphql"
+                            } else {
+                                "core"
+                            },
+                        ));
+                    }
+                    if should_retry(&stderr) && left > 0 {
                         left -= 1;
                         std::thread::sleep(self.wait);
                     } else {
@@ -66,6 +88,21 @@ impl Gh for RealGh {
             }
         }
     }
+
+    fn run_once(&self, args: &[&str], input: Option<&str>) -> Result<String, Error> {
+        match run_once(args, input) {
+            Ok(stdout) => Ok(stdout),
+            Err((stderr, stdout)) => Err(Error::Gh {
+                args: args.join(" "),
+                stderr: stderr.trim().to_owned(),
+                stdout,
+            }),
+        }
+    }
+}
+
+fn should_retry(stderr: &str) -> bool {
+    stderr.to_ascii_lowercase().contains("unknown owner type")
 }
 
 /// One call. A failure is the standard error and the standard output.

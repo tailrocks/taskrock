@@ -171,7 +171,7 @@ fn delete_branch(gh: &dyn Gh, issue: &IssueLink) {
         issue.repo,
         issue.branch()
     );
-    match gh.run(&["api", "-X", "DELETE", &path], None) {
+    match gh.run_once(&["api", "-X", "DELETE", &path], None) {
         Ok(_) | Err(_) => {}
     }
 }

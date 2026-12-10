@@ -43,3 +43,13 @@ fn get_dated_refuses_a_body_that_is_not_json() {
     let gh = FakeGh::new().ok("path-a", "HTTP/2.0 200 OK\r\nDate: x\r\n\r\nnot json");
     assert!(matches!(get_dated(&gh, "path-a"), Err(Error::Json(_))));
 }
+
+#[test]
+fn dated_read_of_an_exhausted_budget_is_a_rate_limit() {
+    let reply = "HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 1796936235\r\n\r\n{}";
+    let gh = FakeGh::new().ok("pulls/1", reply);
+    assert!(matches!(
+        get_dated(&gh, "repos/o/r/pulls/1"),
+        Err(crate::error::Error::RateLimit { .. })
+    ));
+}

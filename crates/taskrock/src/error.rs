@@ -16,6 +16,9 @@ pub enum Error {
     /// GitHub answered a GraphQL call with an `errors` array. Nothing failed on the way.
     #[error("GitHub GraphQL error: {message}")]
     GraphQl { message: String },
+    /// GitHub's request budget is exhausted until `reset`.
+    #[error("GitHub {resource} rate limit exceeded; {reset}")]
+    RateLimit { resource: String, reset: Reset },
     /// GitHub sent output that is not JSON.
     #[error("GitHub sent JSON that taskrock cannot read: {0}")]
     Json(String),
@@ -48,12 +51,34 @@ pub enum Error {
     NotBuilt(&'static str),
 }
 
+/// When a rate-limited request may be repeated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reset {
+    /// The budget window ends at this absolute UTC time.
+    At(String),
+    /// GitHub's `retry-after` header: this many seconds after the answer.
+    RetryAfter(u64),
+    /// GitHub did not say.
+    Unknown,
+}
+
+impl std::fmt::Display for Reset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::At(time) => write!(f, "resets at {time}"),
+            Self::RetryAfter(seconds) => write!(f, "retry after {seconds} seconds"),
+            Self::Unknown => f.write_str("reset time unknown"),
+        }
+    }
+}
+
 impl Error {
     /// The exit code of the error.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Refused(_) => 3,
+            Self::RateLimit { .. } => 4,
             _ => 1,
         }
     }

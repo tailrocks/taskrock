@@ -1,5 +1,7 @@
 //! Tests of the GitHub helpers.
 
+mod rate_limit;
+
 use serde_json::json;
 
 use crate::error::Error;
@@ -23,11 +25,15 @@ fn get_rejects_text_that_is_not_json() {
 }
 
 #[test]
-fn get_all_joins_pages() {
+fn get_all_joins_pages_without_including_headers() {
     let gh = FakeGh::new().ok("api", "[[1,2],[3]]");
     assert_eq!(
         get_all(&gh, "path").expect("pages"),
         [json!(1), json!(2), json!(3)]
+    );
+    assert_eq!(
+        gh.calls(),
+        [("api --paginate --slurp path".to_owned(), None)]
     );
 }
 
@@ -40,7 +46,7 @@ fn send_passes_body_as_input() {
     assert_eq!(
         gh.calls(),
         [(
-            "api -X POST path --input -".to_owned(),
+            "api -X POST path --input - --include".to_owned(),
             Some(body.to_string())
         )]
     );

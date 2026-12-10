@@ -45,6 +45,23 @@ fn loose_holds_open_parentless_items_of_the_milestone() {
 }
 
 #[test]
+fn loose_excludes_same_milestone_from_a_different_repository() {
+    let mut other_repo = in_milestone(2, "Task", Some("M1"));
+    other_repo.link.repo = "other-repo".to_owned();
+    let items = [in_milestone(1, "Epic", Some("M1")), other_repo];
+    assert_eq!(numbers(&loose(&items, &link_of(1))), Vec::<u64>::new());
+}
+
+#[test]
+fn loose_matches_repository_with_ascii_different_casing() {
+    let mut differently_cased = in_milestone(2, "Task", Some("M1"));
+    differently_cased.link.owner = "TAILROCKS".to_owned();
+    differently_cased.link.repo = "TASKROCK".to_owned();
+    let items = [in_milestone(1, "Epic", Some("M1")), differently_cased];
+    assert_eq!(numbers(&loose(&items, &link_of(1))), vec![2]);
+}
+
+#[test]
 fn loose_leaves_out_what_does_not_match() {
     let mut closed = in_milestone(2, "Task", Some("M1"));
     closed.open = false;

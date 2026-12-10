@@ -1,5 +1,7 @@
 //! Tests of `claim_stacked`.
 
+mod rate_limit;
+
 use crate::error::Error;
 use crate::gh::FakeGh;
 

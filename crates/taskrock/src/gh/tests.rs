@@ -43,3 +43,10 @@ fn included_puts_the_date_header_before_the_body() {
     assert!(head.starts_with("HTTP/2.0 200 OK\r\n") && head.contains("\r\nDate: Wed, 02 Dec"));
     assert_eq!(body, "{\"a\":1}");
 }
+
+#[test]
+fn only_unknown_owner_type_triggers_retry() {
+    assert!(super::should_retry("gh: unknown owner type"));
+    assert!(!super::should_retry("gh: API rate limit exceeded"));
+    assert!(!super::should_retry("gh: secondary rate limit"));
+}
