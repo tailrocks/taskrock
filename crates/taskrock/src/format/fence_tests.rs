@@ -79,3 +79,30 @@ fn a_fence_in_a_list_item_hides_its_content_and_ends_with_the_item() {
         ["#12 is a bare issue number. Name the key instead"]
     );
 }
+
+#[test]
+fn a_fence_on_a_continuation_line_ends_with_its_list_item() {
+    for body in [
+        "## A\n- item\n  ```\n  code\n## B\n#12\n",
+        "## A\n- item\n\n  more\n\n  ```\n  code\n## B\n#12\n",
+        "## A\n- item\nlazy\n  ```\n  code\n## B\n#12\n",
+        "## A\n- one\n  - two\n    ```\n    code\n## B\n#12\n",
+    ] {
+        assert_eq!(section(body, "B").as_deref(), Some("#12"), "{body}");
+        assert_eq!(
+            bare_numbers(body),
+            ["#12 is a bare issue number. Name the key instead"],
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_fence_after_the_end_of_a_list_is_in_no_item() {
+    for body in [
+        "## A\n- item\n\ntext\n  ```\n## B\n",
+        "## A\n- item\n# title\n  ```\n## B\n",
+    ] {
+        assert_eq!(section(body, "B"), None, "{body}");
+    }
+}

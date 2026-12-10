@@ -13,11 +13,11 @@ mod tests;
 #[must_use]
 pub fn section(body: &str, name: &str) -> Option<String> {
     let heading = format!("## {name}");
-    let mut fence = None;
+    let mut blocks = Blocks::default();
     let mut found = false;
     let mut lines: Vec<&str> = Vec::new();
     for line in body.lines() {
-        let in_fence = advance(line, &mut fence);
+        let in_fence = advance(line, &mut blocks);
         if found {
             if !in_fence && line.starts_with("## ") {
                 break;
@@ -111,16 +111,33 @@ struct Fence {
     column: usize,
 }
 
-/// Move `fence` past `line`. True when the line is inside a block that an
+/// What carries from one line to the next.
+#[derive(Default)]
+struct Blocks {
+    fence: Option<Fence>,
+    /// The content columns of the open list items, outermost first.
+    items: Vec<usize>,
+    /// The last line was text, so a plain line may continue it lazily.
+    text: bool,
+}
+
+/// Move `blocks` past `line`. True when the line is inside a block that an
 /// earlier line opened, its closing line included.
-fn advance(line: &str, fence: &mut Option<Fence>) -> bool {
-    // A line left of the list item of a fence ends the item, and the fence with it.
-    let open = fence.filter(|open| line.trim().is_empty() || indent(line) >= open.column);
-    *fence = match open {
-        Some(open) => (!closes(line, open)).then_some(open),
-        None => opening(line),
-    };
-    open.is_some()
+fn advance(line: &str, blocks: &mut Blocks) -> bool {
+    let blank = line.trim().is_empty();
+    if let Some(open) = blocks.fence {
+        // A line left of the list item of a fence ends the item, and the fence with it.
+        if blank || indent(line) >= open.column {
+            blocks.fence = (!closes(line, open)).then_some(open);
+            return true;
+        }
+        blocks.fence = None;
+    }
+    if !blank {
+        blocks.fence = opening(line, blocks);
+    }
+    blocks.text = !blank && blocks.fence.is_none();
+    false
 }
 
 fn indent(line: &str) -> usize {
@@ -144,23 +161,28 @@ fn closes(line: &str, open: Fence) -> bool {
         })
 }
 
-/// The fence that `line` opens, also after the markers of list items.
-fn opening(line: &str) -> Option<Fence> {
+/// The fence that `line`, outside any block, opens. Updates the list items,
+/// as a fence also follows their markers or sits on their continuation lines.
+fn opening(line: &str, blocks: &mut Blocks) -> Option<Fence> {
     let indent = indent(line);
-    if indent > 3 {
+    let mut text = &line[indent..];
+    let starts_block =
+        text.starts_with(['#', '>']) || fence_run(text).is_some() || list_content(text).is_some();
+    if starts_block || !blocks.text {
+        blocks.items.retain(|column| *column <= indent);
+    }
+    if indent > blocks.items.last().map_or(3, |column| column + 3) {
         return None;
     }
-    let mut text = &line[indent..];
-    let mut column = 0;
     while let Some(content) = list_content(text) {
-        column = line.len() - content.len();
+        blocks.items.push(line.len() - content.len());
         text = content;
     }
     let (marker, length, info) = fence_run(text)?;
-    (marker != b'`' || !info.contains('`')).then_some(Fence {
+    (marker != b'`' || !info.contains('`')).then(|| Fence {
         marker,
         length,
-        column,
+        column: blocks.items.last().copied().unwrap_or(0),
     })
 }
 
@@ -183,9 +205,9 @@ fn list_content(text: &str) -> Option<&str> {
 #[must_use]
 pub fn bare_numbers(body: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut fence = None;
+    let mut blocks = Blocks::default();
     for line in body.lines() {
-        if advance(line, &mut fence) || fence.is_some() {
+        if advance(line, &mut blocks) || blocks.fence.is_some() {
             continue;
         }
         out.extend(line_numbers(line));
