@@ -39,20 +39,33 @@ fn fake_rules(
     workflow: Result<Value, &str>,
     draft: bool,
 ) -> FakeGh {
+    let body = json!({"total_count":checks.len(),"check_runs":checks}).to_string();
+    drop(checks);
+    fake_pages(&[body.clone(), body], rule, status, workflow, draft)
+}
+/// As `fake_rules`, with the bodies that the check-run requests get in turn: the pages of the
+/// first read, then the pages of the second.
+fn fake_pages(
+    pages: &[String],
+    rule: Result<Value, &str>,
+    status: &str,
+    workflow: Result<Value, &str>,
+    draft: bool,
+) -> FakeGh {
     let repo = json!({"full_name":"tailrocks/taskrock","default_branch":"main"});
     let pull = json!({"number":5,"node_id":"PR_5","state":"open","merged":false,"draft":draft,"body":"Closes #5","mergeable":true,"mergeable_state":"clean","base":{"ref":"main","repo":repo},"head":{"ref":"feature","sha":HEAD,"repo":repo}});
     let reviews = json!([[{"body":format!("Reviewer: reviewer\nVERDICT: PASS head={HEAD}"),"submitted_at":"2026-11-28T10:00:00Z","user":{"login":"reviewer"}}]]);
     let graph = json!({"data":{"repository":{"mergeQueue":null,"pullRequest":{"mergeQueueEntry":null,"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}});
-    let checks_json = json!({"total_count":checks.len(),"check_runs":checks}).to_string();
-    drop(checks);
     let gh = FakeGh::new()
         .fail("contents/taskrock.toml", "gh: Not Found (HTTP 404)")
         .ok("pulls/5/reviews", &reviews.to_string())
         .ok("issues/5/comments", "[[]]")
-        .ok(&format!("commits/{HEAD}/check-runs?"), &checks_json)
         .ok("/status", status)
         .ok("pulls/5", &pull.to_string())
         .ok("graphql", &graph.to_string());
+    let gh = pages.iter().fold(gh, |gh, body| {
+        gh.ok(&format!("commits/{HEAD}/check-runs?"), body)
+    });
     let gh = match rule {
         Ok(rule) => gh.ok("rules/branches", &rule.to_string()),
         Err(error) => gh.fail("rules/branches", error),

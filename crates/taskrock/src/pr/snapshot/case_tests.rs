@@ -50,14 +50,20 @@ impl Case {
         }
     }
 
-    /// A `FakeGh` with these replies. A longer path comes before a shorter one.
+    /// A `FakeGh` with these replies. A longer path comes before a shorter one. The check runs
+    /// are read twice, so `checks` answers both reads.
     pub(crate) fn gh(&self) -> FakeGh {
+        self.gh_reading(&[self.checks.clone(), self.checks.clone()])
+    }
+
+    /// A `FakeGh` as `gh`, whose check-run requests are answered by `checks` in turn.
+    pub(crate) fn gh_reading(&self, checks: &[String]) -> FakeGh {
         let n = self.number;
         let gh = FakeGh::new()
             .ok(&format!("pulls/{n}/reviews"), &self.reviews)
             .ok(&format!("issues/{n}/comments"), &self.comments)
-            .ok("check-runs", &self.checks)
             .ok("/status", &self.status);
+        let gh = checks.iter().fold(gh, |gh, page| gh.ok("check-runs", page));
         let gh = match &self.rules {
             Ok(rules) => gh.ok("rules/branches", rules),
             Err(stderr) => gh.fail("rules/branches", stderr),
