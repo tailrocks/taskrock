@@ -106,3 +106,27 @@ fn a_fence_after_the_end_of_a_list_is_in_no_item() {
         assert_eq!(section(body, "B"), None, "{body}");
     }
 }
+
+#[test]
+fn a_hash_without_a_space_continues_the_list_paragraph() {
+    for line in ["#12", "####### seven"] {
+        let body = format!("## A\n- item\n{line}\n  ```\n  code\n## B\nb\n");
+        assert_eq!(section(&body, "B").as_deref(), Some("b"), "{body}");
+    }
+}
+
+#[test]
+fn a_tab_indents_to_the_next_multiple_of_four() {
+    for body in [
+        "## A\n- ```\n\tcode\n  ```\n## B\n#12\n",
+        "## A\n- item\n\n\t```\n\tcode\n\t```\n## B\n#12\n",
+        "## A\n- item\n \t- ```\n\t  code\n\t  ```\n## B\n#12\n",
+    ] {
+        assert_eq!(section(body, "B").as_deref(), Some("#12"), "{body}");
+        assert_eq!(
+            bare_numbers(body),
+            ["#12 is a bare issue number. Name the key instead"],
+            "{body}"
+        );
+    }
+}

@@ -127,7 +127,7 @@ fn advance(line: &str, blocks: &mut Blocks) -> bool {
     let blank = line.trim().is_empty();
     if let Some(open) = blocks.fence {
         // A line left of the list item of a fence ends the item, and the fence with it.
-        if blank || indent(line) >= open.column {
+        if blank || indent(line).0 >= open.column {
             blocks.fence = (!closes(line, open)).then_some(open);
             return true;
         }
@@ -140,8 +140,24 @@ fn advance(line: &str, blocks: &mut Blocks) -> bool {
     false
 }
 
-fn indent(line: &str) -> usize {
-    line.bytes().take_while(|byte| *byte == b' ').count()
+/// The columns of the leading spaces and tabs of `line`, and the text after
+/// them. A tab runs to the next multiple of 4.
+fn indent(line: &str) -> (usize, &str) {
+    let text = line.trim_start_matches([' ', '\t']);
+    let columns = line[..line.len() - text.len()]
+        .bytes()
+        .fold(0, |column, byte| match byte {
+            b'\t' => column + 4 - column % 4,
+            _ => column + 1,
+        });
+    (columns, text)
+}
+
+/// True when `text` is a heading: one to six `#`, then a space, a tab or the end.
+fn is_heading(text: &str) -> bool {
+    let rest = text.trim_start_matches('#');
+    (1..=6).contains(&(text.len() - rest.len()))
+        && (rest.is_empty() || rest.starts_with([' ', '\t']))
 }
 
 /// The marker and length of the fence run that starts `text`, and what follows.
@@ -152,9 +168,9 @@ fn fence_run(text: &str) -> Option<(u8, usize, &str)> {
 }
 
 fn closes(line: &str, open: Fence) -> bool {
-    let indent = indent(line);
+    let (indent, text) = indent(line);
     indent <= open.column + 3
-        && fence_run(&line[indent..]).is_some_and(|(marker, length, rest)| {
+        && fence_run(text).is_some_and(|(marker, length, rest)| {
             marker == open.marker
                 && length >= open.length
                 && rest.bytes().all(|byte| matches!(byte, b' ' | b'\t'))
@@ -164,10 +180,12 @@ fn closes(line: &str, open: Fence) -> bool {
 /// The fence that `line`, outside any block, opens. Updates the list items,
 /// as a fence also follows their markers or sits on their continuation lines.
 fn opening(line: &str, blocks: &mut Blocks) -> Option<Fence> {
-    let indent = indent(line);
-    let mut text = &line[indent..];
-    let starts_block =
-        text.starts_with(['#', '>']) || fence_run(text).is_some() || list_content(text).is_some();
+    let (indent, mut text) = indent(line);
+    let after_indent = text.len();
+    let starts_block = is_heading(text)
+        || text.starts_with('>')
+        || fence_run(text).is_some()
+        || list_content(text).is_some();
     if starts_block || !blocks.text {
         blocks.items.retain(|column| *column <= indent);
     }
@@ -175,7 +193,7 @@ fn opening(line: &str, blocks: &mut Blocks) -> Option<Fence> {
         return None;
     }
     while let Some(content) = list_content(text) {
-        blocks.items.push(line.len() - content.len());
+        blocks.items.push(indent + after_indent - content.len());
         text = content;
     }
     let (marker, length, info) = fence_run(text)?;
