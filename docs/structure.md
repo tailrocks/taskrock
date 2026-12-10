@@ -103,6 +103,7 @@ There are three kinds of tests.
   - `src/pr/status/evaluate/tests/waits.rs`
   - `src/pr/status/render/tests/json.rs`
   - `src/pr/status/workflow/tests/cases.rs`
+  - `src/pr/status/workflow/tests/pages.rs`
   - `src/pr/status/workflow/tests/boundary.rs`
   - `src/pr/restack/tests/guards.rs`
   - `src/pr/restack/tests/push_flags.rs`
