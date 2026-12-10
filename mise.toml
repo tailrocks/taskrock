@@ -15,7 +15,7 @@ rust = { version = "1.100.1", profile = "minimal", components = [
 cargo-binstall = "1.29.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.151"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
-"aqua:EmbarkStudios/cargo-deny" = { version = "0.22.2", os = ["linux/arm64", "linux/x64", "macos/arm64", "windows/x64"] }
+"aqua:EmbarkStudios/cargo-deny" = { version = "0.22.3", os = ["linux/arm64", "linux/x64", "macos/arm64", "windows/x64"] }
 "github:tailrocks/alint" = "v0.23.0"
 # velnor-gen writes the CI workflows. Linux takes the release asset. The
 # release has no macOS asset, so macOS builds the same commit from source.
