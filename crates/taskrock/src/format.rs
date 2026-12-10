@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod fence_tests;
+mod html;
 #[cfg(test)]
 mod html_tests;
 #[cfg(test)]
@@ -9,7 +10,7 @@ mod tests;
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, OffsetIter, Options, Parser, Tag};
 
 /// The text of section `name`, trimmed, or None when the heading is missing.
 ///
@@ -119,11 +120,8 @@ struct Hidden(Vec<Range<usize>>);
 
 impl Hidden {
     fn read(body: &str) -> Self {
-        // GitHub reads tables and footnotes, and both change where code is.
-        let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES;
         let spaced = space_fence_tails(body);
-        let events = Parser::new_ext(&spaced, options).into_offset_iter();
-        let ranges = events.filter_map(|(event, range)| {
+        let ranges = parse(&spaced).filter_map(|(event, range)| {
             matches!(
                 event,
                 Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock)
@@ -139,6 +137,12 @@ impl Hidden {
         let next = self.0.partition_point(|range| range.end <= at);
         self.0.get(next).is_some_and(|range| range.start <= at)
     }
+}
+
+fn parse(body: &str) -> OffsetIter<'_> {
+    // GitHub reads tables and footnotes, and both change where code is.
+    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES;
+    Parser::new_ext(body, options).into_offset_iter()
 }
 
 /// `body` with each tab after the last backtick or tilde of a line made a space,
@@ -159,12 +163,13 @@ fn space_fence_tails(body: &str) -> String {
     out
 }
 
-/// One message per bare issue number outside code and raw HTML.
+/// One message per bare issue number that GitHub would link: one outside code,
+/// comments, tags and the content of `<pre>` and `<code>`.
 #[must_use]
 pub fn bare_numbers(body: &str) -> Vec<String> {
-    let hidden = Hidden::read(body);
+    let unlinked = html::Unlinked::read(body);
     body.match_indices('#')
-        .filter(|(at, _)| !hidden.contains(*at))
+        .filter(|(at, _)| !unlinked.contains(*at))
         .filter_map(|(at, _)| number_at(body, at))
         .map(|digits| format!("#{digits} is a bare issue number. Name the key instead"))
         .collect()

@@ -29,11 +29,9 @@ fn an_unclosed_comment_hides_the_rest_of_the_body() {
 }
 
 #[test]
-fn an_html_block_hides_headings_and_issue_numbers() {
+fn an_html_block_hides_headings() {
     for body in [
-        "<div>\n## Z\n#99\n</div>\n\n## B\n#12\n",
         "<pre>\n\n## Z\n#99\n</pre>\n## B\n#12\n",
-        "> <div>\n> #99\n\n## B\n#12\n",
         "## A\r\n<!--\r\n## Z\r\n#99\r\n-->\r\n## B\r\n#12\r\n",
     ] {
         assert_eq!(section(body, "Z"), None, "{body}");
@@ -43,10 +41,64 @@ fn an_html_block_hides_headings_and_issue_numbers() {
 }
 
 #[test]
+fn the_visible_text_of_an_html_block_is_linked() {
+    let body = "<div>\n## Z\n#99\n</div>\n\n## B\nb\n";
+    assert_eq!(section(body, "Z"), None);
+    assert_eq!(numbers(body), ["#99"]);
+    for body in [
+        "<div>#12</div>",
+        "<!-- x --> Fixes #12",
+        "<!--\na\n--> #12",
+        "<!--> #12 -->",
+        "<!---> #12",
+        "<!-- a --!> #12",
+        "<?x ?> #12",
+        "<![CDATA[a>#12]]>",
+        "> <!--\n> #99\n> --> #12",
+        "<div>\n`#12`\n</div>",
+        "<div>a < #12 > b</div>",
+        "<div a=b\"c>#12</div>",
+        "<details><summary>#12</summary>\n</details>",
+        "<pre></pre> #12",
+        "<code>a</code > #12",
+        "<div>\n</code>\n#12\n</div>",
+    ] {
+        assert_eq!(numbers(body), ["#12"], "{body}");
+    }
+}
+
+#[test]
+fn comments_tags_and_preformatted_content_are_not_linked() {
+    for body in [
+        "<div><!-- #1 --></div>",
+        "<div><!-- x\n\n#1",
+        "<div title=\"#1\">x</div>",
+        "<div a = \"x>#1\">y</div>",
+        "> <div\n> title=\"#1\">x</div>",
+        "<div>a</ #1>b</div>",
+        "<?x #1 ?>",
+        "<![CDATA[#1]]>",
+        "<PRE>#1</PRE>",
+        "<div><code class=a>#1</code></div>",
+        "<pre><code>a</code> #1</pre>",
+        "<code><code>a</code> #1</code>",
+        "<pre></code> #1",
+        "a <code>#1</code> b",
+        "<code/>#1",
+        "a <code>\n\n#1\n\n</code>",
+        "<div><code></div>\n\n#1",
+    ] {
+        assert_eq!(numbers(body), Vec::<String>::new(), "{body}");
+    }
+    assert_eq!(numbers("a <code>\n\n#1\n\n</code> #2"), ["#2"]);
+}
+
+#[test]
 fn a_comment_in_a_list_item_ends_with_the_item() {
     let body = "- item\n\n  <!--\n## B\n#12\n";
     assert_eq!(section(body, "B").as_deref(), Some("#12"));
-    assert_eq!(numbers(body), ["#12"]);
+    // GitHub renders nothing after the unclosed comment, so it links nothing.
+    assert_eq!(numbers(body), Vec::<String>::new());
 }
 
 #[test]
@@ -63,7 +115,13 @@ fn inline_html_is_not_text_but_what_it_wraps_is() {
         Vec::<String>::new()
     );
     assert_eq!(numbers("<a title=\"#3\">x</a>"), Vec::<String>::new());
+    // The parser takes the quote markers out of a tag, so it is longer in the body.
+    assert_eq!(
+        numbers("> a <b\n> c\n> d\n> t=\"#5\">"),
+        Vec::<String>::new()
+    );
     assert_eq!(numbers("see <kbd>#4</kbd>"), ["#4"]);
+    assert_eq!(section("a <!--\n    ## B\n-->", "B"), None);
 }
 
 #[test]
@@ -79,6 +137,7 @@ fn a_code_span_is_read_as_commonmark_reads_it() {
     assert_eq!(numbers("``a ` #2``"), Vec::<String>::new());
     // Escaped backticks open no span.
     assert_eq!(numbers("\\`#3\\`"), ["#3"]);
+    assert_eq!(section("a `x\n    ## B\n`", "B"), None);
 }
 
 #[test]
