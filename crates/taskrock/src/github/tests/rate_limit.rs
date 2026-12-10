@@ -30,13 +30,13 @@ fn escape_laden_reset_is_not_printed() {
     let response = "HTTP/2 429 Too Many Requests\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 2030-\x1b[31m01-02T03:04:05Z\r\n\r\n{}";
     let gh = FakeGh::new().ok("repos/o/r", response);
     let error = get(&gh, "repos/o/r").expect_err("limited");
-    assert!(error.to_string().contains("unknown reset"), "{error}");
+    assert!(error.to_string().contains("reset time unknown"), "{error}");
     assert!(!error.to_string().contains('\x1b'), "{error}");
 }
 
 #[test]
 fn rest_json_message_rate_limit_is_detected_without_headers() {
-    let body = r#"{"message":"You have exceeded a secondary rate limit"}"#;
+    let body = r#"{"message":"API rate limit exceeded for user ID 1."}"#;
     let gh = FakeGh::new()
         .fail_with_output("api", "gh: Forbidden (HTTP 403)", body)
         .ok(
@@ -71,6 +71,7 @@ fn stderr_only_rate_limit_uses_one_reset_lookup() {
 fn rate_limit_stderr_phrases_are_detected_without_matching_urls() {
     for message in [
         "gh: API rate limit exceeded",
+        "gh: API rate limit already exceeded for user ID 1.",
         "gh: secondary rate limit",
         "gh: was submitted too quickly",
     ] {
@@ -116,6 +117,71 @@ fn failed_reset_lookup_keeps_rate_limit_exit_code() {
     );
     let error = graphql(&gh, "query", &json!({})).expect_err("limited");
     assert_eq!(error.exit_code(), 4);
-    assert!(error.to_string().contains("unavailable"), "{error}");
+    assert!(error.to_string().contains("reset time unknown"), "{error}");
     assert_eq!(gh.calls().len(), 2);
+}
+
+#[test]
+fn failed_gh_with_an_exhausted_graphql_budget_exits_four_after_one_lookup() {
+    let body = r#"{"errors":[{"type":"RATE_LIMIT","code":"graphql_rate_limit","message":"API rate limit already exceeded for user ID 1."}]}"#;
+    let gh = FakeGh::new()
+        .fail_with_output(
+            "graphql",
+            "gh: API rate limit already exceeded for user ID 1.",
+            body,
+        )
+        .ok(
+            "rate_limit",
+            r#"{"resources":{"graphql":{"reset":1893553445}}}"#,
+        );
+    let error = graphql(&gh, "query", &json!({})).expect_err("limited");
+    assert_eq!(error.exit_code(), 4);
+    assert!(error.to_string().contains(RESET), "{error}");
+    let calls: Vec<String> = gh.calls().into_iter().map(|(call, _)| call).collect();
+    assert_eq!(calls, ["api graphql --input -", "api rate_limit"]);
+}
+
+#[test]
+fn graphql_rate_limit_is_known_by_its_type_or_its_code() {
+    for error in [r#""type":"RATE_LIMIT""#, r#""code":"graphql_rate_limit""#] {
+        let body = format!(r#"{{"errors":[{{{error},"message":"limit"}}]}}"#);
+        for gh in [
+            FakeGh::new().ok("graphql", &body),
+            FakeGh::new().fail_with_output("graphql", "gh: limit", &body),
+        ] {
+            let found = graphql(&gh, "query", &json!({})).expect_err("limited");
+            assert_eq!(found.exit_code(), 4, "{error}: {found}");
+        }
+    }
+}
+
+/// The error of a `get` whose `gh` failed, after checking that it made no reset lookup.
+fn limited_without_lookup(stderr: &str, stdout: &str) -> String {
+    let gh = FakeGh::new().fail_with_output("api", stderr, stdout).ok(
+        "rate_limit",
+        r#"{"resources":{"core":{"reset":1893553445}}}"#,
+    );
+    let error = get(&gh, "repos/o/r").expect_err("limited");
+    assert_eq!(error.exit_code(), 4);
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
+    error.to_string()
+}
+
+#[test]
+fn retry_after_wins_over_the_primary_window() {
+    let response = "HTTP/2 403 Forbidden\r\nretry-after: 60\r\nx-ratelimit-remaining: 4000\r\nx-ratelimit-reset: 1893553445\r\n\r\n{\"message\":\"You have exceeded a secondary rate limit\"}";
+    let error = limited_without_lookup("gh: Forbidden (HTTP 403)", response);
+    assert!(error.ends_with("; retry after 60 seconds"), "{error}");
+}
+
+#[test]
+fn secondary_limit_without_retry_after_has_an_unknown_reset() {
+    let in_body = "HTTP/2 403 Forbidden\r\nx-ratelimit-remaining: 4000\r\nx-ratelimit-reset: 1893553445\r\n\r\n{\"message\":\"You have exceeded a secondary rate limit\"}";
+    for (stderr, stdout) in [
+        ("gh: Forbidden (HTTP 403)", in_body),
+        ("gh: was submitted too quickly", ""),
+    ] {
+        let error = limited_without_lookup(stderr, stdout);
+        assert!(error.ends_with("; reset time unknown"), "{error}");
+    }
 }

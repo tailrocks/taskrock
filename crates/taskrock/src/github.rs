@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::error::Error;
+use crate::error::{Error, Reset};
 use crate::gh::Gh;
 
 pub mod items;
@@ -79,8 +79,8 @@ pub fn send(
 ///
 /// # Errors
 ///
-/// Returns [`Error::RateLimit`] when GitHub reports `RATE_LIMITED`, [`Error::GraphQl`] when GitHub
-/// answers with other errors, [`Error::Gh`] for other `gh` failures, and [`Error::Json`] when the
+/// Returns [`Error::RateLimit`] when GitHub reports an exhausted budget, [`Error::GraphQl`] when
+/// GitHub answers with other errors, [`Error::Gh`] for other `gh` failures, and [`Error::Json`] when the
 /// output is not JSON.
 pub fn graphql(
     gh: &dyn Gh,
@@ -93,8 +93,7 @@ pub fn graphql(
         .map_err(|error| answered(gh, error))?;
     let mut answer = parse(&stdout)?;
     if is_graphql_rate_limit(&answer) {
-        let reset = rate_limit::graphql_reset(&answer);
-        return Err(resolve_rate_limit(gh, "graphql", reset));
+        return Err(limit_error(gh, "graphql", &response(&stdout, "")));
     }
     if let Some(message) = error_messages(&answer) {
         return Err(Error::GraphQl { message });
@@ -128,15 +127,15 @@ fn rest_text(
         Ok(stdout) => {
             let response = response(&stdout, "");
             if rest_limited(&response) {
-                return Err(resolve_rate_limit(gh, resource, response.reset));
+                return Err(limit_error(gh, resource, &response));
             }
             Ok(response.body.to_owned())
         }
         Err(error) => {
             let (stderr, stdout) = gh_error_text(&error);
             let response = response(stdout, stderr);
-            if rest_limited(&response) || is_rate_limit_text(stderr) {
-                return Err(rate_limit_error(gh, &error, resource));
+            if rest_limited(&response) {
+                return Err(limit_error(gh, resource, &response));
             }
             Err(error)
         }
@@ -154,12 +153,7 @@ struct Response<'a> {
     status: Option<u16>,
     headers: BTreeMap<String, String>,
     body: &'a str,
-    reset: Option<String>,
     stderr: &'a str,
-}
-
-pub(crate) fn response_body(stdout: &str) -> &str {
-    response(stdout, "").body
 }
 
 fn response<'a>(stdout: &'a str, stderr: &'a str) -> Response<'a> {
@@ -181,15 +175,11 @@ fn response<'a>(stdout: &'a str, stderr: &'a str) -> Response<'a> {
             headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_owned());
         }
     }
-    let reset = headers
-        .get("x-ratelimit-reset")
-        .map(|value| rate_limit::format_reset(value).unwrap_or_else(|| "unknown reset".to_owned()));
     let status = status.or_else(|| status_from_stderr(stderr));
     Response {
         status,
         headers,
         body,
-        reset,
         stderr,
     }
 }
@@ -238,6 +228,7 @@ pub(crate) fn is_rate_limit_text(text: &str) -> bool {
 fn rate_limit_prefix(message: &str) -> bool {
     [
         "API rate limit exceeded",
+        "API rate limit already exceeded",
         "You have exceeded a secondary rate limit",
         "secondary rate limit",
         "was submitted too quickly",
@@ -252,28 +243,46 @@ fn is_graphql_rate_limit(answer: &serde_json::Value) -> bool {
         .and_then(serde_json::Value::as_array)
         .is_some_and(|errors| {
             errors.iter().any(|error| {
-                error.get("type").and_then(serde_json::Value::as_str) == Some("RATE_LIMITED")
+                let field = |name| error.get(name).and_then(serde_json::Value::as_str);
+                matches!(field("type"), Some("RATE_LIMITED" | "RATE_LIMIT"))
+                    || field("code") == Some("graphql_rate_limit")
             })
         })
 }
 
-/// Converts a recognized rate-limit error and makes one raw reset lookup when it has no reset.
+/// Converts a recognized rate-limit failure of `gh` into [`Error::RateLimit`].
 pub(crate) fn rate_limit_error(gh: &dyn Gh, error: &Error, resource: &str) -> Error {
     let (stderr, stdout) = gh_error_text(error);
-    let response = response(stdout, stderr);
-    let reset = response
-        .reset
-        .or_else(|| rate_limit::reset_from_body(response.body))
-        .or_else(|| rate_limit::reset_from_text(stderr));
-    resolve_rate_limit(gh, resource, reset)
+    limit_error(gh, resource, &response(stdout, stderr))
 }
 
-fn resolve_rate_limit(gh: &dyn Gh, resource: &str, reset: Option<String>) -> Error {
-    let reset = reset.or_else(|| lookup_reset(gh, resource));
+/// `retry-after` wins. A secondary limit without it has an unknown reset: the reset times of the
+/// primary window say nothing about it. A primary limit takes the reset of the response, else
+/// makes one `gh api rate_limit` lookup.
+fn limit_error(gh: &dyn Gh, resource: &str, response: &Response<'_>) -> Error {
+    let retry_after = response.headers.get("retry-after");
+    let reset = match retry_after.and_then(|seconds| seconds.parse().ok()) {
+        Some(seconds) => Reset::RetryAfter(seconds),
+        None if is_secondary(response) => Reset::Unknown,
+        None => response
+            .headers
+            .get("x-ratelimit-reset")
+            .and_then(|value| rate_limit::format_reset(value))
+            .or_else(|| rate_limit::reset_from_body(response.body))
+            .or_else(|| rate_limit::reset_from_text(response.stderr))
+            .or_else(|| lookup_reset(gh, resource))
+            .map_or(Reset::Unknown, Reset::At),
+    };
     Error::RateLimit {
         resource: resource.to_owned(),
-        reset: reset.unwrap_or_else(|| "unavailable".to_owned()),
+        reset,
     }
+}
+
+fn is_secondary(response: &Response<'_>) -> bool {
+    [response.body, response.stderr].iter().any(|text| {
+        text.contains("secondary rate limit") || text.contains("was submitted too quickly")
+    })
 }
 
 fn lookup_reset(gh: &dyn Gh, resource: &str) -> Option<String> {
@@ -290,31 +299,20 @@ fn lookup_reset(gh: &dyn Gh, resource: &str) -> Option<String> {
 /// The real `gh` exits 1 when a 200 GraphQL answer has `errors`; other failed answers stay errors.
 fn answered(gh: &dyn Gh, error: Error) -> Error {
     if let Error::Gh { stderr, stdout, .. } = &error {
-        if is_rate_limit_text(stderr) {
-            return rate_limit_error(
-                gh,
-                &error,
-                if error.to_string().contains("graphql") {
-                    "graphql"
-                } else {
-                    "core"
-                },
-            );
+        let answer: Option<serde_json::Value> = serde_json::from_str(stdout).ok();
+        if is_rate_limit_text(stderr) || answer.as_ref().is_some_and(is_graphql_rate_limit) {
+            return rate_limit_error(gh, &error, "graphql");
         }
-        let parsed = serde_json::from_str(stdout).ok();
-        if let Some(answer) = parsed.as_ref() {
-            if is_graphql_rate_limit(answer) {
-                let reset = rate_limit::graphql_reset(answer);
-                return resolve_rate_limit(gh, "graphql", reset);
-            }
-            if let Some(message) = error_messages(answer).filter(|_| {
-                !stderr
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.contains("(HTTP "))
-            }) {
-                return Error::GraphQl { message };
-            }
+        let first_line_has_status = stderr
+            .lines()
+            .next()
+            .is_some_and(|line| line.contains("(HTTP "));
+        if let Some(message) = answer
+            .as_ref()
+            .and_then(error_messages)
+            .filter(|_| !first_line_has_status)
+        {
+            return Error::GraphQl { message };
         }
     }
     error

@@ -1,18 +1,5 @@
 //! Reset-time parsing for GitHub rate-limit responses.
 
-/// Reset time from GraphQL error extensions.
-pub(super) fn graphql_reset(answer: &serde_json::Value) -> Option<String> {
-    answer.get("errors")?.as_array()?.iter().find_map(|error| {
-        [
-            "/extensions/resetAt",
-            "/extensions/reset",
-            "/extensions/resetTime",
-        ]
-        .iter()
-        .find_map(|pointer| error.pointer(pointer).and_then(reset_value))
-    })
-}
-
 /// Converts a JSON number or string reset value to absolute UTC.
 pub(super) fn reset_value(value: &serde_json::Value) -> Option<String> {
     match value {
