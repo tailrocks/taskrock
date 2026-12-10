@@ -45,6 +45,11 @@ impl Script {
             ("private: merge-base --is-ancestor", outcome(false)),
             ("private: rev-list --merges", ok("")),
             (
+                "private: rev-parse --verify refs/remotes/origin/main^{tree}",
+                ok("tree\n"),
+            ),
+            ("private: merge-tree --write-tree", ok("tree\n")),
+            (
                 "private: checkout -q --detach 2222222222222222222222222222222222222222",
                 ok(""),
             ),

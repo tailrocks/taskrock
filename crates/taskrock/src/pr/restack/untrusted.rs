@@ -229,6 +229,14 @@ fn holds_dot_git(dir: &Path) -> bool {
     fs::symlink_metadata(dir.join(".git")).is_ok()
 }
 
+/// Whether `dir` may be a work tree of the repository whose common directory is `common`: its
+/// `.git` entry leads there, or cannot be followed.
+pub(super) fn may_be_tree_of(dir: &Path, common: &Path) -> bool {
+    repository_at(dir).map_or(true, |found| {
+        found.is_some_and(|repo| canonical(&repo.common) == canonical(common))
+    })
+}
+
 /// The repository of the nearest ancestor of `cwd` (inclusive) that holds a `.git` entry.
 fn repository(cwd: &Path) -> Result<Repo, String> {
     for dir in cwd.ancestors() {

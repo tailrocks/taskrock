@@ -123,23 +123,19 @@ fn head_already_on_the_default_branch_is_a_no_op() {
 /// may paste names it in single quotes, and a quote inside it is closed, escaped and reopened.
 #[test]
 fn the_update_hint_quotes_the_head_ref() {
-    let hint = |branch| super::super::update_hint(branch);
-    assert!(
-        hint("feat/x$(id)").ends_with("git reset --keep 'origin/feat/x$(id)'"),
-        "{}",
-        hint("feat/x$(id)")
-    );
-    assert!(
-        hint("a`id`").ends_with("git reset --keep 'origin/a`id`'"),
-        "{}",
-        hint("a`id`")
-    );
-    assert!(
-        hint("a'b").ends_with("git reset --keep 'origin/a'\\''b'"),
-        "{}",
-        hint("a'b")
-    );
-    assert!(hint("feat/child").ends_with("git reset --keep 'origin/feat/child'"));
+    let hint = |branch| super::super::update_hint(branch, "0ld", "n3w");
+    for (branch, quoted) in [
+        ("feat/x$(id)", "feat/x$(id)"),
+        ("a`id`", "a`id`"),
+        ("a'b", "a'\\''b"),
+        ("feat/child", "feat/child"),
+    ] {
+        let wanted = format!(
+            "run: git fetch origin && test \"$(git rev-parse --verify 'refs/heads/{quoted}')\" = 0ld \
+             && git switch '{quoted}' && git reset --keep n3w"
+        );
+        assert!(hint(branch).ends_with(&wanted), "{}", hint(branch));
+    }
 }
 
 /// Round 10, item 3: the metadata request names `github.com`, as the token request, the fetch

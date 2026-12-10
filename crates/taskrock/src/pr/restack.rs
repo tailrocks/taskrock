@@ -28,7 +28,7 @@ use crate::{
     error::Error,
     gh::Gh,
     link::PullLink,
-    pr::snapshot::{self, PullState},
+    pr::snapshot::{self, PullSnapshot, PullState},
 };
 
 mod alternates;
@@ -39,6 +39,7 @@ mod landing;
 mod launch;
 mod layout;
 mod program_path;
+mod range;
 mod rebase;
 mod sealed;
 mod untrusted;
@@ -68,21 +69,7 @@ pub fn run(
     let parent = onto_from.ok_or_else(|| Error::Refused("pass --onto-from <sha>".to_owned()))?;
     check_object_id(parent)?;
     let pull = snapshot::pull(gh, link)?;
-    if pull.state != PullState::Open {
-        return Err(Error::Refused(
-            "the pull request must be open; it is closed or merged".to_owned(),
-        ));
-    }
-    if pull.cross_repository {
-        return Err(Error::Refused(
-            "fork pull requests are not supported; restack from the head repository".to_owned(),
-        ));
-    }
-    if pull.base_ref != pull.default_branch {
-        return Err(Error::Refused(
-            "the pull request must target the default branch".to_owned(),
-        ));
-    }
+    check_pull(&pull)?;
     refuse_old_git(git)?;
     let token = gh.run(&["auth", "token", "--hostname", "github.com"], None)?;
     let remote = Remote::new(
@@ -94,6 +81,37 @@ pub fn run(
     let fetch = rebase::fetch_args(&remote.url, &pull.default_branch, branch);
     let network = Place::Network(&remote);
     network_outcome(run_owned(git, network, &fetch), "fetch failed")?;
+    let old = fetched_head(git, branch, &pull.head_sha)?;
+    // Before `--onto-from` is judged: a rerun after the push still names the old parent.
+    if range::is_ancestor(git, &default, &old) {
+        println!("{old}");
+        return Ok(0);
+    }
+    range::check(git, &default, parent, &old)?;
+    let new = replay(git, &default, parent, &old)?;
+    let push = rebase::push_args(&remote.url, branch, &old, &new);
+    network_outcome(run_owned(git, network, &push), "push failed")?;
+    println!("{new}");
+    eprintln!("{}", update_hint(branch, &old, &new));
+    Ok(0)
+}
+
+/// Restack takes only an open pull request of this repository that targets its default branch.
+fn check_pull(pull: &PullSnapshot) -> Result<(), Error> {
+    let why = if pull.state != PullState::Open {
+        "the pull request must be open; it is closed or merged"
+    } else if pull.cross_repository {
+        "fork pull requests are not supported; restack from the head repository"
+    } else if pull.base_ref != pull.default_branch {
+        "the pull request must target the default branch"
+    } else {
+        return Ok(());
+    };
+    Err(Error::Refused(why.to_owned()))
+}
+
+/// The head the fetch brought, which must be a full object id and the head GitHub reported.
+fn fetched_head(git: &dyn Git, branch: &str, reported: &str) -> Result<String, Error> {
     let head = format!("refs/remotes/origin/{branch}^{{commit}}");
     let old = required(git, &["rev-parse", "--verify", "--quiet", EOO, &head])?;
     if check_object_id(&old).is_err() {
@@ -101,54 +119,25 @@ pub fn run(
             "Git resolved the pull request head to {old:?}, which is not a full object id"
         )));
     }
-    if old != pull.head_sha {
+    if old != reported {
         return Err(Error::Refused(format!(
-            "the pull request head moved from {} to {old}; rerun",
-            pull.head_sha
+            "the pull request head moved from {reported} to {old}; rerun"
         )));
     }
-    check_commit(git, parent)?;
-    let descends = git.run(
-        Place::Private,
-        &["merge-base", "--is-ancestor", EOO, parent, &old],
-    );
-    if !matches!(descends, Ok(Output { success: true, .. })) {
-        return Err(Error::Refused(format!(
-            "--onto-from {parent} is not an ancestor of the pull request head {old}"
-        )));
-    }
-    let based = git.run(
-        Place::Private,
-        &["merge-base", "--is-ancestor", EOO, &default, &old],
-    );
-    if matches!(based, Ok(Output { success: true, .. })) {
-        println!("{old}");
-        return Ok(0);
-    }
-    let merges = git.run(
-        Place::Private,
-        &["rev-list", "--merges", EOO, &format!("{parent}..{old}")],
-    );
-    if !matches!(merges, Ok(Output { success: true, ref text }) if text.is_empty()) {
-        return Err(Error::Refused(
-            "the range holds a merge commit, or --onto-from is not an ancestor; restack it by hand"
-                .to_owned(),
-        ));
-    }
-    let new = replay(git, &default, parent, &old)?;
-    let push = rebase::push_args(&remote.url, branch, &old, &new);
-    network_outcome(run_owned(git, network, &push), "push failed")?;
-    println!("{new}");
-    eprintln!("{}", update_hint(branch));
-    Ok(0)
+    Ok(old)
 }
 
-/// What restack prints once the pushed branch differs from the operator's local one. The branch
-/// name comes from the pull request, so the ref is single-quoted for a shell.
-fn update_hint(branch: &str) -> String {
-    let quoted = format!("origin/{branch}").replace('\'', "'\\''");
+/// What restack prints once the pushed branch differs from the operator's local one. The command
+/// moves only `branch`, and only while it still equals `old`, so unpushed commits and whatever
+/// else is checked out stay. The branch name comes from the pull request, so it is single-quoted
+/// for a shell.
+fn update_hint(branch: &str, old: &str, new: &str) -> String {
+    let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+    let (name, full) = (quote(branch), quote(&format!("refs/heads/{branch}")));
     format!(
-        "local branch unchanged; to update it run: git fetch origin && git reset --keep '{quoted}'"
+        "local branch unchanged; to update it, which does nothing unless it still equals {old}, \
+         run: git fetch origin && test \"$(git rev-parse --verify {full})\" = {old} && \
+         git switch {name} && git reset --keep {new}"
     )
 }
 
@@ -175,17 +164,30 @@ fn replay(git: &dyn Git, default: &str, parent: &str, old: &str) -> Result<Strin
             &format!("{default}..{new}"),
         ],
     );
-    if !range.is_ok_and(|out| equal_pairs(&out)) {
-        return Err(Error::Refused(
-            "range-diff found changed commits; nothing was pushed".to_owned(),
-        ));
+    let range = range.ok();
+    let refused = |why: &str| {
+        let pairs = range.as_ref().map_or_else(String::new, pair_lines);
+        Error::Refused(format!("{why}; nothing was pushed{pairs}"))
+    };
+    if !range.as_ref().is_some_and(equal_pairs) {
+        return Err(refused("range-diff found changed commits"));
     }
     if !same_commit_patches(git, parent, old, default, &new) {
-        return Err(Error::Refused(
-            "commit patches changed; nothing was pushed".to_owned(),
-        ));
+        return Err(refused("commit patches changed"));
     }
     Ok(new)
+}
+
+/// The pair lines of a `range-diff`, without the indented patch of a changed pair, each on a new
+/// line. A subject comes from the pull request, so control characters are replaced.
+fn pair_lines(range: &Output) -> String {
+    range
+        .text
+        .lines()
+        .filter(|line| !line.starts_with("    "))
+        .fold(String::new(), |all, line| {
+            all + "\n" + &line.replace(char::is_control, "?")
+        })
 }
 
 /// Refuse a Git older than [`MIN_GIT`], or one whose version cannot be read.
@@ -201,22 +203,6 @@ fn refuse_old_git(git: &dyn Git) -> Result<(), Error> {
             MIN_GIT.1,
             out.text.trim()
         ))),
-    }
-}
-
-/// `--onto-from` must name a commit, never a tag, tree or blob that a later command would peel
-/// or misread. An object Git cannot find is left to the ancestor check.
-fn check_commit(git: &dyn Git, parent: &str) -> Result<(), Error> {
-    let kind = git.run(Place::Private, &["cat-file", "-t", EOO, parent]);
-    match kind.map_err(Error::Refused)? {
-        Output {
-            success: true,
-            text,
-        } if text.trim() != "commit" => Err(Error::Refused(format!(
-            "--onto-from {parent} names a {}, not a commit",
-            text.trim()
-        ))),
-        _ => Ok(()),
     }
 }
 

@@ -8,34 +8,46 @@
 //! - A common directory that is not named `.git` does not say where the main work tree is, and
 //!   `git worktree list` prints the Git directory in its place. Run from a linked work tree of
 //!   such a repository, restack cannot tell what the main tree holds, so it refuses
-//!   ([`check_main_tree`]); a bare repository is the one case where there is no main tree.
+//!   ([`check_main_tree`]); a bare repository is the one case where there is no main tree. A
+//!   `git` that sits in a work tree of that repository is never asked: it is refused unrun.
 //! - A repository around the operator's directory is unrelated only when none of its remote
 //!   URLs, normalised ([`key`]), names a remote of the pull request's repository, and none is a
 //!   local path into its roots ([`unrelated`]). When a remote cannot be read it is not proven.
 
 use std::path::{Path, PathBuf};
 
-use super::{program_path::inside_any, sealed::Sealed, untrusted::Repo};
+use super::{
+    program_path::inside_any,
+    sealed::Sealed,
+    untrusted::{Repo, may_be_tree_of},
+};
 
 /// Refuse a linked work tree whose main work tree no Git command names.
 ///
 /// # Errors
 ///
 /// Returns the refusal text when `repo` is a linked work tree of a common directory that is not
-/// named `.git`, and `git worktree list` does not show it as bare (or cannot be run).
+/// named `.git`, and the pinned `git` is in a work tree of it, or `git worktree list` does not
+/// show it as bare (or cannot be run).
 pub(super) fn check_main_tree(sealed: &Sealed, repo: &Repo) -> Result<(), String> {
     let linked = repo.git_dir != repo.common;
     if !linked || repo.common.file_name().is_some_and(|name| name == ".git") {
         return Ok(());
     }
-    let listed = sealed.probe(&repo.git_dir, &["worktree", "list", "--porcelain", "-z"]);
-    let bare = listed.is_ok_and(|(code, out)| {
-        code == Some(0)
-            && out
-                .split(|&byte| byte == 0)
-                .take_while(|field| !field.is_empty())
-                .any(|field| field == b"bare")
-    });
+    let planted = sealed
+        .git_file()
+        .ancestors()
+        .any(|dir| may_be_tree_of(dir, &repo.common));
+    let bare = !planted
+        && sealed
+            .probe(&repo.git_dir, &["worktree", "list", "--porcelain", "-z"])
+            .is_ok_and(|(code, out)| {
+                code == Some(0)
+                    && out
+                        .split(|&byte| byte == 0)
+                        .take_while(|field| !field.is_empty())
+                        .any(|field| field == b"bare")
+            });
     if bare {
         return Ok(());
     }

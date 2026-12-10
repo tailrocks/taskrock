@@ -3,6 +3,7 @@ use super::Output;
 mod alternates;
 mod bare_roots;
 mod discovery;
+mod dropped;
 mod env_allowlist;
 mod env_network;
 mod forward_keys;
@@ -57,6 +58,21 @@ fn differing_pair_pushes_nothing() {
     let error = super::run(&gh(), &link(), Some(PARENT), &git).expect_err("changed pair");
     assert!(error.to_string().contains("nothing was pushed"), "{error}");
     assert!(!git.ran("push"));
+}
+
+/// The refusal names the pairs, without the patch below them and without the control characters
+/// a subject may carry.
+#[test]
+fn a_refusal_prints_the_range_diff_pairs() {
+    let range = "1: a = 1: b same\n2: c ! 2: d \x1b[2Jred\n    @@ patch of the pair\n";
+    let git = Script::new(range, true);
+    let error = super::run(&gh(), &link(), Some(PARENT), &git).expect_err("changed pair");
+    assert!(
+        error
+            .to_string()
+            .ends_with("nothing was pushed\n1: a = 1: b same\n2: c ! 2: d ?[2Jred"),
+        "{error:?}"
+    );
 }
 
 #[test]
