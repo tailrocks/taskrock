@@ -8,146 +8,17 @@ use crate::config::{self, ProjectKind};
 use crate::error::Error;
 use crate::github;
 use crate::projects::OrgProject;
+use specs::{DELIVERY, Layout, PORTFOLIO, ViewSpec};
+
+mod specs;
 
 #[cfg(test)]
 pub(super) mod tests;
 
-/// The layout of a view: GraphQL `BOARD_LAYOUT`, `TABLE_LAYOUT`, `ROADMAP_LAYOUT`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Layout {
-    Board,
-    Table,
-    Roadmap,
-}
-
-impl Layout {
-    fn graphql(self) -> &'static str {
-        match self {
-            Self::Board => "BOARD_LAYOUT",
-            Self::Table => "TABLE_LAYOUT",
-            Self::Roadmap => "ROADMAP_LAYOUT",
-        }
-    }
-}
-
-/// One view a project of a kind must have.
-struct ViewSpec {
-    name: &'static str,
-    layout: Layout,
-    filter: &'static str,
-    columns: &'static [&'static str],
-}
-
-const fn spec(
-    name: &'static str,
-    layout: Layout,
-    filter: &'static str,
-    columns: &'static [&'static str],
-) -> ViewSpec {
-    ViewSpec {
-        name,
-        layout,
-        filter,
-        columns,
-    }
-}
-
-const DELIVERY: &[ViewSpec] = &[
-    spec(
-        "Board",
-        Layout::Board,
-        "-type:Initiative,Epic",
-        &["Title", "Agent", "Model"],
-    ),
-    spec(
-        "Ready",
-        Layout::Table,
-        "is:open -is:blocked status:Todo -agent:Owner no:sub-issues-progress",
-        &[
-            "Title",
-            "Status",
-            "Milestone",
-            "Agent",
-            "Runtime",
-            "Model",
-            "Effort",
-        ],
-    ),
-    spec(
-        "Triage",
-        Layout::Table,
-        "status:Triage",
-        &["Title", "Status", "Repository", "Milestone"],
-    ),
-    spec(
-        "Needs you",
-        Layout::Table,
-        "is:open agent:Owner",
-        &["Title", "Status", "Milestone", "Parent issue"],
-    ),
-    spec(
-        "Requests",
-        Layout::Table,
-        "type:Feature",
-        &["Title", "Status", "Repository", "Milestone"],
-    ),
-    spec(
-        "All tasks",
-        Layout::Table,
-        "-type:Initiative,Epic",
-        &[
-            "Title",
-            "Status",
-            "Milestone",
-            "Agent",
-            "Runtime",
-            "Model",
-            "Effort",
-            "Review agent",
-            "Review runtime",
-            "Review model",
-            "Review effort",
-        ],
-    ),
-    spec(
-        "Tree",
-        Layout::Table,
-        "",
-        &[
-            "Title",
-            "Status",
-            "Milestone",
-            "Sub-issues progress",
-            "Agent",
-        ],
-    ),
-];
-
-const PORTFOLIO: &[ViewSpec] = &[
-    spec(
-        "Initiatives",
-        Layout::Table,
-        "type:Initiative",
-        &[
-            "Title",
-            "Status",
-            "Sub-issues progress",
-            "Start date",
-            "Target date",
-        ],
-    ),
-    spec(
-        "Roadmap",
-        Layout::Roadmap,
-        "type:Initiative",
-        &["Title", "Status", "Sub-issues progress"],
-    ),
-];
-
 /// The name of the view GitHub puts in a new project.
 const DEFAULT_VIEW: &str = "View 1";
 
-const READ: &str = "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{... on ProjectV2FieldCommon{id name}}} views(first:50){nodes{id name layout filter fields(first:30){nodes{... on ProjectV2FieldCommon{id name}}}}}}}}";
+const READ: &str = "query($p:ID!){node(id:$p){... on ProjectV2{fields(first:50){nodes{... on ProjectV2FieldCommon{id name}}} views(first:50){nodes{id name layout filter fields(first:50){nodes{... on ProjectV2FieldCommon{id name}} pageInfo{hasNextPage}}}}}}}";
 const CREATE: &str =
     "mutation($i:CreateProjectV2ViewInput!){createProjectV2View(input:$i){projectV2View{id}}}";
 const UPDATE: &str =
@@ -156,6 +27,18 @@ const UPDATE: &str =
 #[derive(Debug, Deserialize)]
 struct Nodes<T> {
     nodes: Vec<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PageInfo {
+    #[serde(rename = "hasNextPage")]
+    has_next_page: bool,
+}
+#[derive(Debug, Deserialize)]
+struct ViewFields {
+    nodes: Vec<Field>,
+    #[serde(rename = "pageInfo")]
+    page_info: PageInfo,
 }
 
 #[derive(Debug, Deserialize)]
@@ -171,7 +54,7 @@ struct View {
     name: String,
     layout: String,
     filter: Option<String>,
-    fields: Nodes<Field>,
+    fields: ViewFields,
 }
 
 impl View {
@@ -217,6 +100,15 @@ fn project_views(run: &mut Run<'_>, project: &OrgProject, specs: &[ViewSpec]) ->
     let present: Present =
         serde_json::from_value(node).map_err(|error| Error::Json(error.to_string()))?;
     let views = &present.views.nodes;
+    if let Some(view) = views
+        .iter()
+        .find(|view| view.fields.page_info.has_next_page)
+    {
+        return Err(Error::Project(format!(
+            "view {}: visible fields are truncated",
+            view.name
+        )));
+    }
     let mut default = views.iter().find(|view| view.name == DEFAULT_VIEW);
     let mut renamed = None;
     for spec in specs {
