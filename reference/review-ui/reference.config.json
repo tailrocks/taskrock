@@ -1,0 +1,11 @@
+{
+  "datasets": [
+    {
+      "id": "taskrock",
+      "name": "taskrock roadmap tooling",
+      "review": "data/taskrock-review.json",
+      "proposal": "proposal-taskrock.json",
+      "reviews": "data/reviews-taskrock.json"
+    }
+  ]
+}
