@@ -107,6 +107,9 @@ There are three kinds of tests.
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`
   - `src/pr/threads/tests/write.rs`
+  - `src/ready/body/tests/listing.rs`
+  - `src/ready/body/tests/problems.rs`
+  - `src/ready/body/tests/report.rs`
   - `src/setup/fields/tests/create.rs`
   - `src/setup/fields/tests/update.rs`
   - `src/setup/fields/tests/wanted.rs`
