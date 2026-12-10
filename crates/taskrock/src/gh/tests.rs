@@ -35,3 +35,10 @@ fn calls_returns_arguments_and_input() {
         [("api path".to_owned(), Some("body".to_owned()))]
     );
 }
+
+#[test]
+fn only_unknown_owner_type_triggers_retry() {
+    assert!(super::should_retry("gh: unknown owner type"));
+    assert!(!super::should_retry("gh: API rate limit exceeded"));
+    assert!(!super::should_retry("gh: secondary rate limit"));
+}

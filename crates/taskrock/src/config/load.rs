@@ -38,7 +38,7 @@ pub fn load_required(gh: &dyn Gh, owner: &str) -> Result<Config, Error> {
 fn fetch(gh: &dyn Gh, owner: &str) -> Result<Option<String>, Error> {
     let path = format!("repos/{owner}/.github/contents/taskrock.toml");
     let args = ["api", "-H", "Accept: application/vnd.github.raw", &path];
-    match gh.run(&args, None) {
+    match github::get_raw(gh, &args) {
         Ok(text) => Ok(Some(text)),
         Err(error) if github::is_status(&error, 404) => Ok(None),
         Err(error) => Err(error),

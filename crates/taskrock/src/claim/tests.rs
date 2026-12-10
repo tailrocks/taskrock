@@ -1,5 +1,8 @@
 //! Tests of `claim`.
 
+mod rate_limit;
+mod rate_limit_cleanup;
+
 use crate::error::Error;
 use crate::gh::FakeGh;
 

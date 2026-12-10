@@ -45,6 +45,13 @@ extends:
   - alint://bundled/hygiene/no-tracked-artifacts@v1
 
 rules:
+  # reference/review-ui is a standalone Bun package, not a member of a root
+  # workspace, so its lockfile belongs next to its package.json.
+  - id: lockfiles-no-nested-bun
+    paths:
+      include: ["**/bun.lock", "**/bun.lockb"]
+      exclude: ["bun.lock", "bun.lockb", "reference/review-ui/bun.lock"]
+
   # Each AGENTS.md has a sibling CLAUDE.md regular file with the pointer
   # body. alint has no native rule for it.
   - id: claude-is-agents-pointer

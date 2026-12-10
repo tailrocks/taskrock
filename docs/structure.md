@@ -46,9 +46,9 @@ The workspace has one member, `crates/taskrock`. The file `src/main.rs` only par
 | `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run` or `merge::run`. `snapshot` reads a pull request with six REST reads and one GraphQL query. `status` judges the snapshot into a verdict, and `render` prints it. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request. |
 | `link` | `src/link.rs` | Parses the links that a person pastes into `IssueLink`, `ProjectLink` and `Link`. It builds the URLs and API paths of each. |
 | `fields` | `src/fields.rs` | The eight routing fields in the constant `ROUTING`, and `Routing`, the field values of one issue. |
-| `github` | `src/github.rs`, `src/github/items.rs` | The REST helpers `get`, `get_all`, `send` and `is_status`. `graphql` posts a GraphQL query and returns its `data`. An `errors` array becomes `Error::GraphQl`, and any other failure of `gh` stays `Error::Gh`. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
-| `gh` | `src/gh.rs`, `src/gh/fake.rs` | The `Gh` trait, `RealGh` that runs the `gh` program, and `FakeGh` for tests. |
-| `error` | `src/error.rs` | The `Error` type. A refusal exits with status 3. Every other error exits with status 1. |
+| `github` | `src/github.rs`, `src/github/rate_limit.rs`, `src/github/items.rs` | The REST helpers `get`, `get_raw`, `get_all`, `send` and `is_status`. A rate-limit phrase is `API rate limit exceeded`, `API rate limit already exceeded`, `You have exceeded a secondary rate limit`, `secondary rate limit` or `was submitted too quickly` at the start of a message (`rate_limit_prefix`). `rest_limited` detects a REST answer whose JSON `message` starts with a phrase, whose status is `403` or `429` with `x-ratelimit-remaining: 0`, or whose standard error has a line that starts with a phrase, after an optional `gh: `. `graphql` detects an error of type `RATE_LIMITED` or `RATE_LIMIT` or of code `graphql_rate_limit`, and, when `gh` fails, such a line on standard error. `limit_error` says when to retry: the seconds of a `retry-after` header; else, when the body or standard error contains `secondary rate limit` or `was submitted too quickly`, an unknown reset; else the reset time of the response (`x-ratelimit-reset`, the GraphQL error extensions, or a timestamp in the message or on standard error), else one `gh api rate_limit` lookup, else unknown. `rate_limit` formats reset times as absolute UTC. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
+| `gh` | `src/gh.rs`, `src/gh/fake.rs` | The `Gh` trait, `RealGh` that runs the `gh` program, and `FakeGh` for tests. `RealGh::run` returns rate-limit stderr immediately; it retries only `unknown owner type`. Cleanup uses `Gh::run_once`, which makes one call without retrying. |
+| `error` | `src/error.rs` | The `Error` type. A refusal exits with status 3, a rate limit exits with status 4, and every other error exits with status 1. |
 
 ## How a command reaches GitHub
 
@@ -58,7 +58,7 @@ Take `taskrock ready <link>` as an example.
 2. `lib.rs` matches `Command::Ready` and calls `ready::run`. That function turns the text into a `Link`.
 3. `ready::run` reads the project items through `github::items::project_items`. That function reads the REST API through `github::get_all`.
 4. `ready::run` then reads the branches whose names start with `feat/issue-` in each repository, so a task that is already claimed is left out.
-5. Each read ends in `Gh::run`. `RealGh` starts the `gh` program. When GitHub reports a rate limit, it waits 60 seconds and tries again up to five times.
+5. Each read ends in `Gh::run`. `RealGh` starts the `gh` program. A rate limit returns immediately with exit status 4 and says when to retry, as `github::limit_error` finds it (see the `github` row above).
 6. The command returns its text, and `lib.rs` prints it.
 
 The `Gh` trait exists for the tests. `FakeGh` answers each call from a script and keeps a record of the calls, so a test runs without a network. `FakeGh` is compiled into the library and not only for tests, so the files in `crates/taskrock/tests/` can use it.
@@ -93,7 +93,12 @@ There are three kinds of tests.
   - `src/scratch/write_tests.rs`
 - Unit tests can also sit in a `tests/` folder next to the `tests.rs` of their module. Both layouts are allowed. The `tests.rs` file declares each file of that folder with `mod <name>;`. The parent module declares that `tests.rs` file with `#[cfg(test)] mod tests;`, or with `#[cfg(test)] pub(super) mod tests;` when the tests of sibling modules import from it. These files use the `tests/` folder layout:
   - `src/apply/status/tests/rerun.rs`
+  - `src/claim/tests/rate_limit.rs`
+  - `src/claim/tests/rate_limit_cleanup.rs`
+  - `src/claim/stacked/tests/rate_limit.rs`
+  - `src/edit/tests/rate_limit.rs`
   - `src/edit/tests/support.rs`
+  - `src/github/tests/rate_limit.rs`
   - `src/pr/merge/tests/land.rs`
   - `src/pr/merge/tests/retarget.rs`
   - `src/pr/merge/tests/stop.rs`
@@ -106,6 +111,8 @@ There are three kinds of tests.
   - `src/pr/status/workflow/tests/boundary.rs`
   - `src/pr/status/workflow/tests/pages.rs`
   - `src/pr/status/workflow/tests/pinned.rs`
+  - `src/pr/status/workflow/tests/responses.rs`
+  - `src/ready/tests/rate_limit.rs`
   - `src/pr/threads/tests/defer.rs`
   - `src/pr/threads/tests/resolve.rs`
   - `src/pr/threads/tests/unread.rs`
