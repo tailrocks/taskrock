@@ -40,7 +40,7 @@ pub(super) fn link_blockers(
         let known = found
             .get(&issue.key)
             .ok_or_else(|| Error::Json("blocked_by".to_owned()))?;
-        let have = existing_ids(gh, &known.link)?;
+        let mut have = existing_ids(gh, &known.link)?;
         for blocker in &issue.blocked_by {
             let key = if is_link(blocker) {
                 ascii_case_key(blocker)
@@ -55,6 +55,7 @@ pub(super) fn link_blockers(
             }
             let body = serde_json::json!({"issue_id": other.id});
             send(gh, "POST", &blocked_path(&known.link), &body)?;
+            have.insert(other.id);
             lines.push(format!(
                 "blocked #{} by #{}",
                 known.link.number, other.link.number
