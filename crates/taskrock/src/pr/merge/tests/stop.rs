@@ -2,8 +2,23 @@
 
 use serde_json::json;
 
-use super::{Kind, OLD, Scene, run, writes};
+use super::{HEAD, Kind, OLD, Scene, run, writes};
 use crate::error::Error;
+
+/// GitHub's refusal of the enqueue, verbatim from #310.
+const EXPECTED: &str = r#"Pull request Required status check "Required" is expected."#;
+const RULES: &str = r#"[[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Required"}]}}]]"#;
+
+/// A queued scene whose enqueue GitHub refuses with `message`.
+fn refused(scene: &Scene, rules: &str, message: &str) -> crate::gh::FakeGh {
+    let error = json!({"errors": [{"message": message}]}).to_string();
+    Scene {
+        queue: true,
+        ..scene.clone()
+    }
+    .gh_with_rules(rules)
+    .ok("graphql", &error)
+}
 
 fn nothing(gh: &crate::gh::FakeGh) {
     assert_eq!(writes(gh), Vec::<String>::new());
@@ -90,6 +105,92 @@ fn merge_exits_20_when_the_enqueue_has_a_graphql_error() {
     assert_eq!(writes(&gh).len(), 1);
 }
 
+#[test]
+fn enqueue_missing_required_check_reports_a_passing_local_snapshot() {
+    let gh = refused(&Scene::ready(), RULES, EXPECTED);
+    let done = run(&gh).expect("provider refusal");
+    assert_eq!(done.code, 20);
+    assert_eq!(done.report.outcome, super::super::Outcome::Refused);
+    let line = &done.lines[0];
+    assert!(
+        line.starts_with(&format!("GitHub refused the merge: {EXPECTED}\n")),
+        "{line}"
+    );
+    for part in [
+        &format!("snapshot for head {HEAD}"),
+        "required check \"Required\" as completed with success",
+        "Possible causes: the check suite went stale",
+        "or the check is required in the merge group",
+        "merge origin/main into the branch and push",
+        "push an empty commit when the branch already holds it",
+        "get a new verdict for that head and run taskrock pr merge again",
+    ] {
+        assert!(line.contains(part), "{part}: {line}");
+    }
+    assert_eq!(writes(&gh).len(), 1);
+}
+
+#[test]
+fn enqueue_missing_required_check_keeps_the_normal_refusal_unchanged() {
+    let skipped = Scene {
+        check: Some("skipped"),
+        ..Scene::ready()
+    };
+    for (scene, rules) in [(Scene::ready(), "[[]]"), (skipped, RULES)] {
+        let done = run(&refused(&scene, rules, EXPECTED)).expect("provider refusal");
+        assert_eq!(
+            done.lines,
+            [format!("GitHub refused the merge: {EXPECTED}")]
+        );
+    }
+}
+
+#[test]
+fn enqueue_only_adds_context_for_the_exact_locally_passing_required_check() {
+    let refusals = [
+        "Required status check \"Required\" is expected.".to_owned(),
+        format!("prefix {EXPECTED}"),
+        format!("{EXPECTED} extra"),
+        format!("{EXPECTED} {EXPECTED}"),
+        EXPECTED.replace("\"Required\"", "\"Other\""),
+        EXPECTED.replace("\"Required\"", "\"Bad\\\"Name\""),
+        EXPECTED.replace("\"Required\"", "\"Bad\\\\Name\""),
+    ];
+    for refusal in refusals {
+        let done = run(&refused(&Scene::ready(), RULES, &refusal)).expect("provider refusal");
+        let line = format!("GitHub refused the merge: {refusal}");
+        assert_eq!(done.lines, std::slice::from_ref(&line));
+        assert_eq!(done.refusal, Some(line));
+    }
+}
+
+#[test]
+fn enqueue_refusal_with_trailing_newline_adds_context_and_keeps_the_line() {
+    let refusal = format!("{EXPECTED}\n");
+    let done = run(&refused(&Scene::ready(), RULES, &refusal)).expect("provider refusal");
+    assert_eq!(done.code, 20);
+    assert!(done.lines[0].starts_with(&format!("GitHub refused the merge: {refusal}")));
+    assert!(
+        done.lines[0].contains("local snapshot"),
+        "{}",
+        done.lines[0]
+    );
+}
+
+#[test]
+fn merge_does_not_enqueue_when_a_required_check_is_absent() {
+    let gh = Scene {
+        queue: true,
+        check: None,
+        ..Scene::ready()
+    }
+    .gh();
+    let done = run(&gh).expect("wait for check");
+    assert_eq!(done.report.outcome, super::super::Outcome::NotReady);
+    assert_eq!(done.code, 10);
+    nothing(&gh);
+}
+
 fn queued() -> crate::gh::FakeGh {
     Scene {
         queue: true,
@@ -151,7 +252,7 @@ fn merge_does_not_call_a_server_error_a_refusal() {
 #[test]
 fn merge_waits_while_no_check_has_started_and_writes_nothing() {
     let gh = Scene {
-        check_failed: None,
+        check: None,
         ..Scene::ready()
     }
     .gh();
@@ -166,7 +267,7 @@ fn merge_waits_while_no_check_has_started_and_writes_nothing() {
 fn merge_of_a_draft_with_a_failed_check_writes_nothing() {
     let gh = Scene {
         draft: true,
-        check_failed: Some(true),
+        check: Some("failure"),
         ..Scene::ready()
     }
     .gh();
