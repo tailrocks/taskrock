@@ -17,50 +17,10 @@ fn marker(thread: &ThreadFact) -> String {
     format!("<!-- taskrock:{} -->", thread.id)
 }
 
+/// True when the last non-blank line of `body` is `marker`, where `settle` writes it. A marker
+/// anywhere else is a quote, and no text before it, such as an unclosed fence, can hide it.
 fn has_marker(body: &str, marker: &str) -> bool {
-    let mut fence: Option<(char, usize)> = None;
-    for line in body.lines() {
-        if let Some((character, length)) = fence {
-            if let Some((closing, count, rest)) = fence_run(line)
-                && closing == character
-                && count >= length
-                && rest.trim().is_empty()
-            {
-                fence = None;
-            }
-            continue;
-        }
-        if line.starts_with('>') {
-            continue;
-        }
-        if let Some((character, length, rest)) = fence_run(line) {
-            let valid_info = character == '~' || !rest.contains('`');
-            if valid_info {
-                fence = Some((character, length));
-            } else if line == marker {
-                return true;
-            }
-        } else if line == marker {
-            return true;
-        }
-    }
-    false
-}
-
-fn fence_run(line: &str) -> Option<(char, usize, &str)> {
-    let trimmed = line.trim_start_matches(' ');
-    if line.len() - trimmed.len() > 3 {
-        return None;
-    }
-    let character = trimmed.chars().next()?;
-    if character != '`' && character != '~' {
-        return None;
-    }
-    let count = trimmed
-        .chars()
-        .take_while(|value| *value == character)
-        .count();
-    (count >= 3).then_some((character, count, &trimmed[character.len_utf8() * count..]))
+    body.lines().rev().find(|line| !line.trim().is_empty()) == Some(marker)
 }
 
 /// Reply to `thread` with `text`, unless a reply of taskrock is already there,
