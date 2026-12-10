@@ -172,3 +172,20 @@ fn a_marker_alone_on_its_line_starts_an_item() {
     // An item that starts with a blank line is empty, so the fence is outside it.
     assert_eq!(section("## A\n-\n\n  ```\n## B\n", "B"), None);
 }
+
+#[test]
+fn an_invalid_fence_opener_stays_in_the_list_paragraph() {
+    let body = "## A\n- item\n``` foo`\n  ```\n  code\n## B\n#12\n";
+    assert_eq!(section(body, "B").as_deref(), Some("#12"));
+    assert_eq!(bare_numbers(body).len(), 1);
+}
+
+#[test]
+fn a_marker_before_indented_code_still_starts_an_item() {
+    let body = "## A\n-     code\n  ```\n  #7\n## B\n#12\n";
+    assert_eq!(section(body, "B").as_deref(), Some("#12"));
+    assert_eq!(
+        bare_numbers(body),
+        ["#12 is a bare issue number. Name the key instead"]
+    );
+}
