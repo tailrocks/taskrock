@@ -13,7 +13,7 @@ mod rest;
 mod time;
 
 pub use comments::request_marker;
-pub use ledger::{ReviewActor, ReviewChange, ReviewChangeKind, ReviewLedger, ReviewReceipt};
+pub use ledger::{ReviewActor, ReviewChange, ReviewChangeKind, ReviewLedger};
 pub use time::Timestamp;
 
 #[cfg(test)]
@@ -84,6 +84,8 @@ pub struct ThreadFact {
     pub first_author: String,
     pub first_is_bot: bool,
     pub first_body: String,
+    /// The head that the first comment was written on. `None` when GitHub has no such commit.
+    pub first_commit: Option<String>,
     pub bodies: Vec<String>,
 }
 

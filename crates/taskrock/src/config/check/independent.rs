@@ -1,7 +1,7 @@
 //! The rules of `[review.independent]`.
 
 use super::Names;
-use crate::config::{Config, Required};
+use crate::config::Config;
 
 /// Every broken rule of the independent review, as messages.
 pub(super) fn check(config: &Config, out: &mut Vec<String>) {
@@ -11,23 +11,13 @@ pub(super) fn check(config: &Config, out: &mut Vec<String>) {
     }
     let reviewers = independent.reviewers.len();
     match independent.required {
-        Required::Count(n) if n as usize > reviewers => out.push(format!(
+        Some(n) if n as usize > reviewers => out.push(format!(
             "review.independent.required is {n} but only {reviewers} reviewer(s) are configured"
         )),
-        Required::Seen if !independent.repos.is_empty() => out.push(
+        None if !independent.repos.is_empty() => out.push(
             "review.independent.repos has no effect without review.independent.required".to_owned(),
         ),
-        Required::Seen | Required::Count(_) => {}
-    }
-    if !independent.trusted_actors.is_empty() {
-        out.push("review.independent.trusted_actors must be empty until the shared agent identity can be verified".to_owned());
-    }
-    for login in &independent.trusted_actors {
-        if login.to_ascii_lowercase().ends_with("[bot]") {
-            out.push(format!(
-                "review.independent.trusted_actors cannot include the bot login {login:?}"
-            ));
-        }
+        None | Some(_) => {}
     }
     let keys: Vec<String> = (independent.repos.iter())
         .map(|repo| repo.to_ascii_lowercase())

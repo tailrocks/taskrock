@@ -22,12 +22,15 @@ fn fence_a_thread_that_appears_after_the_gate_stops_the_merge() {
 
 #[test]
 fn fence_a_bot_finding_that_appears_after_the_gate_stops_the_merge() {
-    let later = Scene {
-        codex_head: Some(HEAD),
-        codex_findings: Some(true),
-        ..Scene::ready()
+    let gate = Scene {
+        config: Some(super::required()),
+        ..reviewed()
     };
-    stopped(&Scene::ready().then(&later), 20, "bot_review_findings");
+    let later = Scene {
+        codex_findings: Some(true),
+        ..gate.clone()
+    };
+    stopped(&gate.then(&later), 20, "bot_review_findings");
 }
 
 #[test]
@@ -77,11 +80,15 @@ fn reviewed() -> Scene {
 
 #[test]
 fn fence_a_review_state_that_a_user_rewrites_after_the_gate_stops_the_merge() {
-    let later = Scene {
-        codex_editor: Some("the-shared-agent"),
+    let gate = Scene {
+        config: Some(super::required()),
         ..reviewed()
     };
-    stopped(&reviewed().then(&later), 20, "bot_review_tampered");
+    let later = Scene {
+        codex_editor: Some("the-shared-agent"),
+        ..gate.clone()
+    };
+    stopped(&gate.then(&later), 20, "bot_review_tampered");
 }
 
 #[test]
@@ -111,20 +118,6 @@ fn fence_identical_review_facts_allow_the_merge() {
 }
 
 #[test]
-fn fence_a_receipt_for_another_head_does_not_replace_the_gated_receipt() {
-    let gate = Scene {
-        config: Some(super::required()),
-        ..reviewed()
-    };
-    let later = Scene {
-        receipt_id: "R2",
-        codex_head: Some(OLD),
-        ..gate.clone()
-    };
-    stopped(&gate.then(&later), 20, "bot_review_missing");
-}
-
-#[test]
 fn fence_a_review_state_that_is_deleted_after_the_gate_stops_the_merge() {
     let later = Scene {
         codex_head: None,
@@ -135,21 +128,25 @@ fn fence_a_review_state_that_is_deleted_after_the_gate_stops_the_merge() {
 
 #[test]
 fn fence_a_deletion_event_after_the_gate_stops_the_merge() {
+    let gate = Scene {
+        config: Some(super::required()),
+        ..reviewed()
+    };
     let later = Scene {
         codex_head: None,
         codex_deleted_by: Some("editor"),
-        ..reviewed()
+        ..gate.clone()
     };
-    stopped(&reviewed().then(&later), 20, "bot_review_tampered");
+    stopped(&gate.then(&later), 20, "bot_review_tampered");
 }
 
 #[test]
 fn gate_a_review_state_that_a_user_edited_to_completed_keeps_the_merge_closed() {
     // The comment is still authored by the connector, and its text says completed, no findings.
-    for config in [None, Some(super::required()), Some(super::advisory())] {
+    for config in [super::required(), super::advisory()] {
         let scene = Scene {
             codex_editor: Some("the-shared-agent"),
-            config,
+            config: Some(config),
             ..reviewed()
         };
         stopped(&scene.gh(), 20, "bot_review_tampered");

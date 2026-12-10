@@ -1,8 +1,8 @@
 //! One test per wait code.
 
-use super::independent::{CODEX, old, state, with};
+use super::independent::{CODEX, needing, old, state, with};
 use super::{State, Verdict, check, codes, judge, ready};
-use crate::config::{self, Required};
+use crate::config;
 use crate::pr::snapshot::case_tests::Case;
 use crate::pr::snapshot::{BotStatus, QueueEntry, read};
 
@@ -49,7 +49,7 @@ fn judged_3033(edit: impl FnOnce(&mut Case)) -> Verdict {
     let mut snapshot = read(&case.gh(), &case.link()).expect("snapshot reads");
     assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
     snapshot.threads.clear();
-    super::evaluate(&snapshot, &config::default(), &case.link())
+    super::evaluate(&snapshot, &needing(1), &case.link())
 }
 
 #[test]
@@ -140,8 +140,7 @@ fn evaluate_a_failed_exact_head_independent_review_blocks_when_required() {
         None,
         super::NOW,
     ));
-    let mut config = config::default();
-    config.review.independent.required = Required::Count(1);
+    let config = needing(1);
     let verdict = super::evaluate(&snapshot, &config, &super::link());
     assert_eq!(codes(&verdict), ["bot_review_failed"]);
     assert_eq!(verdict.state, State::Blocked);
@@ -161,6 +160,7 @@ fn evaluate_a_failed_exact_head_review_does_not_gate_when_unconfigured() {
         super::NOW,
     ));
     let mut config = config::default();
+    config.review.independent.required = Some(0);
     config.review.independent.reviewers.clear();
     let verdict = super::evaluate(&snapshot, &config, &super::link());
     assert_eq!(verdict.findings, []);
@@ -171,8 +171,7 @@ fn evaluate_a_failed_exact_head_review_does_not_gate_when_unconfigured() {
 fn evaluate_a_failed_review_of_an_older_head_is_not_a_terminal_blocker() {
     let old_head = old();
     let snapshot = with(state(CODEX, &old_head, BotStatus::Failed, None, super::NOW));
-    let mut config = config::default();
-    config.review.independent.required = Required::Count(1);
+    let config = needing(1);
     let verdict = super::evaluate(&snapshot, &config, &super::link());
     assert_eq!(codes(&verdict), ["bot_review_missing"]);
 }

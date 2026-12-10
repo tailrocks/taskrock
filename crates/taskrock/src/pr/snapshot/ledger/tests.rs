@@ -87,26 +87,39 @@ fn ledger_an_unidentifiable_deletion_is_not_a_complete_ledger() {
 }
 
 fn review(author: &Value) -> Value {
-    json!({"id": "R", "body": "<!-- codex-review-receipt:v1 -->\nReviewed commit",
-        "state": "COMMENTED", "commit": {"oid": "a".repeat(40)}, "author": author,
-        "isMinimized": false, "lastEditedAt": null, "editor": null,
-        "comments": {"totalCount": 2}})
+    json!({"id": "R", "state": "COMMENTED", "author": author, "isMinimized": false,
+        "lastEditedAt": null, "editor": null})
 }
 
 #[test]
-fn ledger_only_a_submitted_bot_review_records_a_receipt_for_its_commit() {
+fn ledger_only_a_submitted_bot_review_is_activity_of_a_bot() {
     let bot = review(&actor("review-app", "Bot"));
     let user = review(&actor("review-app", "User"));
     let mut pending = bot.clone();
     pending["state"] = json!("PENDING");
     let page = ledger_page(&[], &[user, pending, bot], &[]);
     let snapshot = read_pages(vec![Ok(page.to_string())]);
-    let receipts = &snapshot.review_ledger.receipts;
-    assert_eq!(receipts.len(), 1);
-    assert_eq!(receipts[0].login, "review-app[bot]");
-    assert!(receipts[0].is_receipt);
-    assert_eq!(receipts[0].head.as_deref(), Some("a".repeat(40).as_str()));
-    assert_eq!(receipts[0].inline_comments, 2);
+    assert_eq!(snapshot.review_ledger.bot_activity, ["review-app[bot]"]);
+}
+
+#[test]
+fn ledger_reports_a_review_that_someone_else_edited() {
+    for (editor, changed) in [
+        (actor("review-app", "Bot"), 0),
+        (actor("reviewer", "User"), 1),
+    ] {
+        let mut review = review(&actor("review-app", "Bot"));
+        review["lastEditedAt"] = json!("2026-11-28T09:00:00Z");
+        review["editor"] = editor;
+        let page = ledger_page(&[], &[review], &[]);
+        let changes = read_pages(vec![Ok(page.to_string())]).review_ledger.changes;
+        assert_eq!(changes.len(), changed);
+        assert!(
+            changes
+                .iter()
+                .all(|c| c.kind == ReviewChangeKind::ReviewEdited)
+        );
+    }
 }
 
 #[test]

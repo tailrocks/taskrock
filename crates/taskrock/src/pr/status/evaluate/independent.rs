@@ -1,13 +1,14 @@
 //! The independent review of the head: which reviewer attested it, and what is still owed.
 //!
 //! Only an author that GitHub sets, and that the config names, attests a head. A time that a
-//! wait starts from is a time that GitHub wrote: the last edit of the state comment, or the
-//! creation of the request comment. A timer never turns a missing review into a pass.
+//! wait starts from is a time that GitHub wrote: the first check suite of the head, the last
+//! edit of the state comment, or the creation of the request comment. A timer never turns a
+//! missing review into a pass.
 
 use super::Finding;
-use crate::config::{Config, Required, Reviewer};
+use crate::config::{Config, Reviewer};
 use crate::link::PullLink;
-use crate::pr::snapshot::{BotState, BotStatus, PullSnapshot, Timestamp};
+use crate::pr::snapshot::{BotReview, BotState, BotStatus, PullSnapshot, ThreadFact, Timestamp};
 use crate::pr::status::code::Code;
 
 mod tampered;
@@ -16,7 +17,8 @@ use tampered::tampered;
 /// Where the review of one reviewer is for the head of a pull request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeadReview {
-    /// Every review of the head is completed and has no unresolved findings.
+    /// Both reviews of the head are completed, neither reports a finding, and no thread of the
+    /// reviewer is unresolved.
     Satisfied,
     /// The reviewer has not started on this head. `requested` is the newest request for it,
     /// `stale` says the pull request has earlier review activity.
@@ -56,45 +58,29 @@ pub(crate) fn head_review(
     let head = &snapshot.head_sha;
     let same = |login: &str| login.eq_ignore_ascii_case(&reviewer.login);
     let stuck = |since| is_stuck(snapshot, since, stuck_after_minutes);
-    let latest = snapshot.bot_states.iter().rfind(|state| same(&state.login));
-    let current = state_for_head(snapshot, reviewer);
     let requested = snapshot
         .requests
         .iter()
         .filter(|request| same(&request.login) && request.head.eq_ignore_ascii_case(head))
         .map(|request| request.at)
         .max();
-    let receipts = snapshot.review_ledger.receipts.iter().filter(|receipt| {
-        same(&receipt.login)
-            && receipt.is_receipt
-            && receipt
-                .head
-                .as_deref()
-                .is_some_and(|sha| sha.eq_ignore_ascii_case(head))
-    });
-    let has_receipt = receipts.count() > 0;
-    if let Some(state) = current {
+    if let Some(state) = state_for_head(snapshot, reviewer) {
         let since = requested.map_or(state.seen_at, |at| at.max(state.seen_at));
-        let here = [&state.code, &state.security]
-            .into_iter()
-            .filter(|r| r.sha.eq_ignore_ascii_case(head));
-        let here: Vec<_> = here.collect();
-        return if here.iter().any(|review| review.findings == Some(true))
-            || snapshot.threads.iter().any(|thread| {
-                !thread.resolved
-                    && thread.first_is_bot
-                    && (same(&thread.first_author)
-                        || format!("{}[bot]", thread.first_author)
-                            .eq_ignore_ascii_case(&reviewer.login))
-            }) {
+        let both = [&state.code, &state.security];
+        let on_head = |review: &BotReview| review.sha.eq_ignore_ascii_case(head);
+        let threads = || threads_of(snapshot, reviewer);
+        // The connector never clears its flag when a thread is resolved, so a thread on the head
+        // carries the findings of the head, and the flag counts only without one.
+        let flagged = both.iter().any(|r| on_head(r) && reports_findings(r))
+            && !threads().any(|thread| {
+                let commit = thread.first_commit.as_deref();
+                commit.is_some_and(|sha| sha.eq_ignore_ascii_case(head))
+            });
+        return if flagged || threads().any(|thread| !thread.resolved) {
             HeadReview::Findings
-        } else if has_receipt
-            && here.len() == 2
-            && here.iter().all(|r| {
-                r.status == BotStatus::Completed
-                    && r.findings.is_some()
-                    && r.has_any_findings.is_some()
-            })
+        } else if both
+            .iter()
+            .all(|r| on_head(r) && r.status == BotStatus::Completed)
         {
             HeadReview::Satisfied
         } else if stuck(since) {
@@ -107,23 +93,10 @@ pub(crate) fn head_review(
         Some(at) if stuck(at) => HeadReview::Stuck { since: at },
         _ => HeadReview::Missing {
             requested,
-            stale: latest.is_some()
+            stale: snapshot.bot_states.iter().any(|state| same(&state.login))
                 || snapshot.requests.iter().any(|request| same(&request.login))
-                || snapshot
-                    .review_ledger
-                    .bot_comments
-                    .iter()
-                    .any(|login| same(login))
-                || snapshot
-                    .review_ledger
-                    .receipts
-                    .iter()
-                    .any(|receipt| same(&receipt.login))
-                || snapshot
-                    .review_ledger
-                    .changes
-                    .iter()
-                    .any(|change| same(&change.login)),
+                || (snapshot.review_ledger.bot_activity.iter()).any(|login| same(login))
+                || (snapshot.review_ledger.changes.iter()).any(|change| same(&change.login)),
         },
     }
 }
@@ -133,31 +106,44 @@ fn is_stuck(snapshot: &PullSnapshot, since: Timestamp, stuck_after_minutes: u32)
     snapshot.read_at.since(since) >= u64::from(stuck_after_minutes) * 60
 }
 
-/// The review that [`Required::Seen`] waits for, or `None` when the reviewer never reviewed or
-/// was asked about this pull request. A reviewer that attested an older head is expected to
-/// review the new one: the wait starts when GitHub first wrote about the head, so it ends in
-/// a blocker and never lasts for ever. Without such a time the review is missing.
-fn seen(
-    review: HeadReview,
-    snapshot: &PullSnapshot,
-    stuck_after_minutes: u32,
-) -> Option<HeadReview> {
-    match review {
+/// Whether `login`, as GraphQL spells an App without `[bot]`, is the reviewer `of`.
+fn is_app(login: &str, of: &str) -> bool {
+    login.eq_ignore_ascii_case(of) || format!("{login}[bot]").eq_ignore_ascii_case(of)
+}
+
+/// The review threads that the reviewer opened.
+fn threads_of<'a>(
+    snapshot: &'a PullSnapshot,
+    reviewer: &'a Reviewer,
+) -> impl Iterator<Item = &'a ThreadFact> {
+    let threads = snapshot.threads.iter();
+    threads.filter(|t| t.first_is_bot && is_app(&t.first_author, &reviewer.login))
+}
+
+/// `has_unresolved_findings` decides. The connector leaves it null on some reviews, and then
+/// `has_any_findings` does.
+fn reports_findings(review: &BotReview) -> bool {
+    let any = review.has_any_findings == Some(true);
+    review.findings.unwrap_or(any)
+}
+
+/// The connector reviews a new head without being asked, so a review that nobody asked for is
+/// expected from the first check suite of the head, and stuck after `stuck_after_minutes`.
+/// Without that time it stays missing.
+fn since_head(review: HeadReview, snapshot: &PullSnapshot, stuck_after_minutes: u32) -> HeadReview {
+    let unasked = matches!(
+        review,
         HeadReview::Missing {
             requested: None,
-            stale: false,
-        } => None,
-        HeadReview::Missing {
-            requested: None,
-            stale: true,
-        } => Some(snapshot.head_since.map_or(review, |since| {
-            if is_stuck(snapshot, since, stuck_after_minutes) {
-                HeadReview::Stuck { since }
-            } else {
-                HeadReview::Running { since }
-            }
-        })),
-        _ => Some(review),
+            ..
+        }
+    );
+    match snapshot.head_since.filter(|_| unasked) {
+        Some(since) if is_stuck(snapshot, since, stuck_after_minutes) => {
+            HeadReview::Stuck { since }
+        }
+        Some(since) => HeadReview::Running { since },
+        None => review,
     }
 }
 
@@ -200,12 +186,12 @@ pub(crate) fn head_reviews<'a>(
         .collect()
 }
 
-/// The findings about the independent review. Findings of a reviewer block in every mode.
-/// Without `required` ([`Required::Seen`], the default) a reviewer that reviewed or was asked on
-/// this pull request must attest the head: a wait, then a blocker. With `required = 0` the rest
-/// is advisory: a wait while a review is in flight, a note when a review is stale or stuck,
-/// nothing when the reviewer never reviewed this pull request. With `required = n`, n reviewers
-/// must attest the head, and the ones nearest to done owe it.
+/// The findings about the independent review, only where `required` applies
+/// (`IndependentReview::required_in`). A changed record, a failed review and findings block
+/// whatever the count is. With `required = n`, n reviewers must attest the head, and the ones
+/// nearest to done owe it. With `required = 0` the rest is advisory: a wait while a review is
+/// expected, a note when it is stale or stuck, nothing when the reviewer never reviewed or was
+/// asked on this pull request.
 pub(super) fn judge(
     snapshot: &PullSnapshot,
     config: &Config,
@@ -213,17 +199,15 @@ pub(super) fn judge(
     out: &mut Vec<Finding>,
 ) {
     let independent = &config.review.independent;
-    let mode = independent.required_in(&link.repo);
-    let required = match mode {
-        Required::Count(count) => count as usize,
-        Required::Seen => 0,
+    let Some(required) = independent.required_in(&link.repo) else {
+        return;
     };
     let mut reviews = head_reviews(snapshot, config);
     let attested = reviews
         .iter()
         .filter(|(_, review)| *review == HeadReview::Satisfied)
         .count();
-    let mut owed = required.saturating_sub(attested);
+    let mut owed = (required as usize).saturating_sub(attested);
     reviews.sort_by_key(|(_, review)| review.rank());
     let words = Words {
         head: snapshot.head_sha.get(..7).unwrap_or(&snapshot.head_sha),
@@ -232,13 +216,10 @@ pub(super) fn judge(
         stuck_after: independent.stuck_after_minutes,
     };
     for (reviewer, review) in reviews {
-        if tampered(snapshot, reviewer, &independent.trusted_actors) {
+        if tampered(snapshot, reviewer) {
             out.push(Finding::new(
                 Code::BotReviewTampered,
-                format!(
-                    "The review records of {} were changed or contradict each other.",
-                    reviewer.login
-                ),
+                format!("The review records of {} were changed.", reviewer.login),
                 "human: investigate the review records before merging",
             ));
             continue;
@@ -254,7 +235,7 @@ pub(super) fn judge(
             ));
             continue;
         }
-        let (review, binding) = match review {
+        let binding = match review {
             HeadReview::Satisfied => continue,
             HeadReview::Findings => {
                 out.push(words.findings(reviewer));
@@ -262,22 +243,18 @@ pub(super) fn judge(
             }
             _ if owed > 0 => {
                 owed -= 1;
-                (review, true)
+                true
             }
-            _ if mode == Required::Seen => {
-                match seen(review, snapshot, independent.stuck_after_minutes) {
-                    Some(review) => (review, true),
-                    None => continue,
-                }
-            }
-            _ if required == 0 => match seen(review, snapshot, independent.stuck_after_minutes) {
-                Some(review) => (review, false),
-                None => continue,
-            },
+            HeadReview::Missing {
+                requested: None,
+                stale: false,
+            } => continue,
+            _ if required == 0 => false,
             _ => continue,
         };
         // A draft is not reviewed by the bots: its blocker is the draft itself.
         if !snapshot.draft {
+            let review = since_head(review, snapshot, independent.stuck_after_minutes);
             out.extend(words.finding(reviewer, review, binding));
         }
     }
@@ -359,7 +336,7 @@ impl Words<'_> {
                     Finding::new(
                         Code::BotReviewStuck,
                         detail,
-                        format!("owner: find out why {login} does not finish{again}"),
+                        format!("owner: find out why {login} has not reviewed {head}{again}"),
                     )
                 } else {
                     Finding::new(

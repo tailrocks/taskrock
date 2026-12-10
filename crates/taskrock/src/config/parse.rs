@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::{
-    Ability, Config, Format, IndependentReview, IssueType, Model, Project, ProjectKind, Required,
+    Ability, Config, Format, IndependentReview, IssueType, Model, Project, ProjectKind,
     ReviewConfig, Reviewer, ReviewerKind, RoutingConfig, SharedMilestone, Subagent, Visibility,
     Workflows,
 };
@@ -106,7 +106,6 @@ struct RawIndependent {
     required: Option<u32>,
     stuck_after_minutes: u32,
     repos: Vec<String>,
-    trusted_actors: Vec<String>,
     /// `None`: the default reviewer, the Codex connector.
     reviewer: Option<Vec<RawReviewer>>,
 }
@@ -118,7 +117,6 @@ impl Default for RawIndependent {
             required: None,
             stuck_after_minutes: default.stuck_after_minutes,
             repos: default.repos,
-            trusted_actors: default.trusted_actors,
             reviewer: None,
         }
     }
@@ -270,10 +268,9 @@ impl From<RawIndependent> for IndependentReview {
             },
         );
         Self {
-            required: raw.required.map_or(Required::Seen, Required::Count),
+            required: raw.required,
             stuck_after_minutes: raw.stuck_after_minutes,
             repos: raw.repos,
-            trusted_actors: raw.trusted_actors,
             reviewers,
         }
     }

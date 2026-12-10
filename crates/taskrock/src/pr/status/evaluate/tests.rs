@@ -9,11 +9,12 @@ use crate::pr::snapshot::{
 };
 
 mod blockers;
+mod connector;
 mod fixtures;
+mod head_wait;
 mod independent;
 mod ledger;
 mod order;
-mod seen;
 mod waits;
 
 pub(super) const HEAD: &str = "1234567890abcdef1234567890abcdef12345678";
@@ -96,6 +97,7 @@ pub(super) fn thread(url: &str, bot: bool, body: &str) -> ThreadFact {
         first_author: if bot { "codex[bot]" } else { "someone" }.into(),
         first_is_bot: bot,
         first_body: body.into(),
+        first_commit: None,
         bodies: vec![body.into()],
     }
 }

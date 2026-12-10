@@ -86,32 +86,6 @@ fn comments_read_null_security_review_as_incomplete() {
 }
 
 #[test]
-fn comments_parse_recorded_public_state_projections() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/fixtures/pr/review-ledger-public.json"
-    );
-    let fixture: Value =
-        serde_json::from_str(&std::fs::read_to_string(path).expect("fixture is readable"))
-            .expect("fixture is JSON");
-    let cases = fixture["fixtures"].as_array().expect("public cases");
-    assert_eq!(cases.len(), 3);
-    for case in cases {
-        let state = &case["state_comment"]["state"];
-        let body = format!("<!-- codex-review-state:v1 {state} -->");
-        let found = read_with(&[comment(CODEX, &body)]);
-        assert_eq!(found.bot_states.len(), 1);
-        assert_eq!(
-            found.bot_states[0].code.sha,
-            case["head"]["oid"].as_str().expect("head")
-        );
-        assert_eq!(found.bot_states[0].code.findings, Some(true));
-        assert_eq!(found.bot_states[0].security.status, BotStatus::Running);
-        assert_eq!(found.problems, [] as [String; 0]);
-    }
-}
-
-#[test]
 fn comments_read_a_request_of_a_head_and_a_login() {
     let head = "c".repeat(40);
     let body = format!("@codex review\n\n{}", request_marker(&head, "x[bot]"));
@@ -135,10 +109,10 @@ fn comments_ignore_user_state_and_report_a_malformed_bot_state() {
         comment("someone", bad),
     ]);
     assert!(user.bot_states.is_empty() && user.problems.is_empty());
-    assert_eq!(user.review_ledger.bot_comments, [] as [String; 0]);
+    assert_eq!(user.review_ledger.bot_activity, [] as [String; 0]);
     let bot = read_with(&[comment("x[bot]", bad)]);
     assert!(bot.bot_states.is_empty() && bot.problems[0].contains("x[bot]"));
-    assert_eq!(bot.review_ledger.bot_comments, ["x[bot]"]);
+    assert_eq!(bot.review_ledger.bot_activity, ["x[bot]"]);
 }
 
 fn edited_state(editor: Value) -> PullSnapshot {

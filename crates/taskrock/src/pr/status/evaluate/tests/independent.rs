@@ -1,7 +1,7 @@
 //! The independent review of the head: one test for each rule of the design.
 
 use super::{HEAD, NOW, State, Verdict, codes, evaluate, link, ready, verdict};
-use crate::config::{self, Config, Required, Reviewer, ReviewerKind};
+use crate::config::{self, Config, Reviewer, ReviewerKind};
 use crate::pr::snapshot::{BotReview, BotState, BotStatus, PullSnapshot, ReviewRequest, Timestamp};
 
 pub(super) const CODEX: &str = "chatgpt-codex-connector[bot]";
@@ -17,9 +17,9 @@ pub(super) fn ago(seconds: i64) -> Timestamp {
 }
 
 /// The default config where `required` reviewers must attest the head.
-fn needing(required: u32) -> Config {
+pub(super) fn needing(required: u32) -> Config {
     let mut config = config::default();
-    config.review.independent.required = Required::Count(required);
+    config.review.independent.required = Some(required);
     config
 }
 
@@ -58,18 +58,6 @@ pub(super) fn done(login: &str, sha: &str) -> BotState {
 
 pub(super) fn with(state: BotState) -> PullSnapshot {
     let mut snapshot = ready();
-    if state.login.ends_with("[bot]") {
-        snapshot
-            .review_ledger
-            .receipts
-            .push(crate::pr::snapshot::ReviewReceipt {
-                id: "R".to_owned(),
-                login: state.login.clone(),
-                head: Some(state.code.sha.clone()),
-                inline_comments: 1,
-                is_receipt: true,
-            });
-    }
     snapshot.bot_states = vec![state];
     snapshot
 }
@@ -157,10 +145,6 @@ fn independent_i2_required_two_needs_two_distinct_logins() {
     assert_eq!(codes(&verdict), ["bot_review_missing"]);
     assert!(verdict.findings[0].detail.contains("second[bot]"));
     snapshot.bot_states.push(done("second[bot]", HEAD));
-    snapshot
-        .review_ledger
-        .receipts
-        .extend(with(done("second[bot]", HEAD)).review_ledger.receipts);
     assert_eq!(judged(&snapshot, &config).findings, []);
 }
 

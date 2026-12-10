@@ -61,7 +61,6 @@ fn status_run_the_json_flag_switches_the_output() {
     );
     let value: Value = serde_json::from_str(&json).expect("JSON");
     assert_eq!(value["state"], "WAITING");
-    assert_eq!(value["findings"][0]["code"], "bot_review_pending");
+    assert_eq!(value["findings"][0]["code"], "queued");
     assert_eq!(value["findings"][0]["kind"], "wait");
-    assert_eq!(value["findings"][1]["code"], "queued");
 }

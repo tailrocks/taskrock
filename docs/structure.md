@@ -43,7 +43,7 @@ The workspace has one member, `crates/taskrock`. The file `src/main.rs` only par
 | `projects` | `src/projects.rs` | The README marker of a project, the list of the projects of an organization and the kind of a project. |
 | `template` | `src/template.rs` | Prints an empty body with the file sections of a type. |
 | `edit` | `src/edit.rs` | Replaces the body of an issue after it checks the body against the type and the frozen sections. |
-| `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run`, `merge::run` or `request::run`. `snapshot::read` gathers REST facts, then reads the review ledger in `snapshot::ledger::read`. The ledger pages bot comments, submitted reviews and deletion or dismissal events through GraphQL. It records the reviewer's head, receipt marker, inline comment count, edits and actor. A failed or incomplete ledger read adds a problem, which `status::evaluate` reports as `unknown_state`. `status::evaluate::independent::head_review` requires both state reviews and a submitted receipt for the current head. `tampered` blocks when a non-bot changes a bot record or when a receipt has no matching state, or the state reports findings without inline comments. `rest::check_suites` gets the head's first suite creation time. The snapshot clock remains the `Date` header of the pull request read. `request` posts each review request once for a head and reviewer. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request after a second read right before the write. |
+| `pr` | `src/pr.rs`, `src/pr/` | The `taskrock pr` commands. `pr::run` matches each subcommand and calls `status::run`, `threads::run`, `merge::run` or `request::run`. `snapshot::read` gathers REST facts, then reads the review ledger in `snapshot::ledger::read`. The ledger pages comments, submitted reviews and deletion or dismissal events through GraphQL. It records which bots were active and who edited, deleted, dismissed or minimised their records. A failed or incomplete ledger read adds a problem, which `status::evaluate` reports as `unknown_state`. `status::evaluate::independent::head_review` requires both state reviews of the current head to be completed, with no finding and no unresolved thread. `tampered` blocks when anyone but the reviewer's App changed one of its records. `rest::check_suites` gets the head's first suite creation time. The snapshot clock remains the `Date` header of the pull request read. `request` posts each review request once for a head and reviewer. `threads` replies to and resolves bot threads, with `classify` for who must act on a thread and `severity` for the severity line of a bot comment. `merge` merges a READY pull request after a second read right before the write. |
 | `link` | `src/link.rs` | Parses the links that a person pastes into `IssueLink`, `ProjectLink` and `Link`. It builds the URLs and API paths of each. |
 | `fields` | `src/fields.rs` | The eight routing fields in the constant `ROUTING`, and `Routing`, the field values of one issue. |
 | `github` | `src/github.rs`, `src/github/items.rs` | The REST helpers `get`, `get_dated` (the body and the `Date` header), `get_all`, `send` and `is_status`. `graphql` posts a GraphQL query and returns its `data`. An `errors` array becomes `Error::GraphQl`, and any other failure of `gh` stays `Error::Gh`. `items` reads the items of a project and sets their status, and `project_of` finds the delivery project of an issue. |
@@ -108,11 +108,12 @@ There are three kinds of tests.
   - `src/pr/merge/tests/stop.rs`
   - `src/pr/request/tests/stuck.rs`
   - `src/pr/status/evaluate/tests/blockers.rs`
+  - `src/pr/status/evaluate/tests/connector.rs`
   - `src/pr/status/evaluate/tests/fixtures.rs`
+  - `src/pr/status/evaluate/tests/head_wait.rs`
   - `src/pr/status/evaluate/tests/independent.rs`
   - `src/pr/status/evaluate/tests/ledger.rs`
   - `src/pr/status/evaluate/tests/order.rs`
-  - `src/pr/status/evaluate/tests/seen.rs`
   - `src/pr/status/evaluate/tests/waits.rs`
   - `src/pr/status/render/tests/json.rs`
   - `src/pr/status/workflow/tests/cases.rs`

@@ -1,43 +1,35 @@
 //! `[review.independent]` and the removed `review.codex` in `parse`.
 
 use super::parse;
-use crate::config::{IndependentReview, Required};
+use crate::config::IndependentReview;
 use crate::error::Error;
 
 #[test]
-fn config_independent_defaults_to_waiting_for_a_reviewer_that_was_seen() {
+fn config_independent_requires_nothing_by_default() {
     let config = parse("version = 1\n[review]\nmax_rounds = 2\n").expect("the file parses");
     assert_eq!(config.review.independent, IndependentReview::default());
-    assert_eq!(config.review.independent.required, Required::Seen);
-    assert_eq!(config.review.independent.trusted_actors, [] as [String; 0]);
+    assert_eq!(config.review.independent.required, None);
     assert_eq!(
         config.review.independent.reviewers[0].login,
         "chatgpt-codex-connector[bot]"
     );
     let table = parse("version = 1\n[review.independent]\nstuck_after_minutes = 10\n")
         .expect("the file parses");
-    assert_eq!(table.review.independent.required, Required::Seen);
-}
-
-#[test]
-fn config_independent_reads_trusted_actors() {
-    let text = "version = 1\n[review.independent]\ntrusted_actors = [\"a-maintainer\"]\n";
-    let config = parse(text).expect("the file parses");
-    assert_eq!(config.review.independent.trusted_actors, ["a-maintainer"]);
+    assert_eq!(table.review.independent.required, None);
 }
 
 #[test]
 fn config_independent_required_zero_is_read_as_the_explicit_opt_in() {
     let config =
         parse("version = 1\n[review.independent]\nrequired = 0\n").expect("the file parses");
-    assert_eq!(config.review.independent.required, Required::Count(0));
+    assert_eq!(config.review.independent.required, Some(0));
 }
 
 #[test]
 fn config_independent_alone_keeps_the_default_max_rounds() {
     let text = "version = 1\n[review.independent]\nrequired = 1\nrepos = [\"a\"]\n";
     let config = parse(text).expect("parses");
-    assert_eq!(config.review.independent.required, Required::Count(1));
+    assert_eq!(config.review.independent.required, Some(1));
     assert_eq!(config.review.independent.repos, ["a"]);
     assert_eq!(
         config.review.independent.reviewers,

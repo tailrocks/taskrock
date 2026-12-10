@@ -1,5 +1,5 @@
 use super::{parse, read};
-use crate::config::{Ability, ProjectKind, Required, Visibility, default};
+use crate::config::{Ability, ProjectKind, Visibility, default};
 use crate::error::Error;
 use std::path::Path;
 
@@ -20,7 +20,7 @@ fn the_good_fixture_parses_into_every_part() {
     let independent = &config.review.independent;
     assert_eq!(
         (independent.required, independent.stuck_after_minutes),
-        (Required::Count(1), 30)
+        (Some(1), 30)
     );
     assert_eq!(independent.repos, ["velnor-new"]);
     assert_eq!(

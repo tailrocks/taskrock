@@ -1,4 +1,4 @@
-//! The GitHub records used to establish and verify independent review.
+//! The GitHub records that show who changed the records of a reviewer.
 
 use std::collections::HashSet;
 
@@ -15,7 +15,6 @@ use crate::link::PullLink;
 mod tests;
 
 const MAX_PAGES: usize = 10;
-const RECEIPT_MARKER: &str = "<!-- codex-review-receipt:v1 -->";
 
 const QUERY: &str = "query ReviewLedger(
   $owner: String!, $name: String!, $n: Int!,
@@ -30,10 +29,7 @@ const QUERY: &str = "query ReviewLedger(
       }
       reviews(first: 100, after: $reviewCursor) @include(if: $readReviews) {
         pageInfo { hasNextPage endCursor }
-        nodes {
-          id body author { ...Identity } commit { oid } state isMinimized
-          lastEditedAt editor { ...Identity } comments(first: 1) { totalCount }
-        }
+        nodes { id author { ...Identity } state isMinimized lastEditedAt editor { ...Identity } }
       }
       timelineItems(first: 100, after: $eventCursor,
         itemTypes: [COMMENT_DELETED_EVENT, REVIEW_DISMISSED_EVENT]) @include(if: $readEvents) {
@@ -79,16 +75,6 @@ impl ReviewActor {
     }
 }
 
-/// A submitted bot review. A receipt marks the review the bot submitted for a specific commit.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewReceipt {
-    pub id: String,
-    pub login: String,
-    pub head: Option<String>,
-    pub inline_comments: u64,
-    pub is_receipt: bool,
-}
-
 /// The type of change GitHub reported for a bot artifact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewChangeKind {
@@ -110,8 +96,8 @@ pub struct ReviewChange {
 /// Evidence of bot activity and changes to it across the entire pull request.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ReviewLedger {
-    pub bot_comments: Vec<String>,
-    pub receipts: Vec<ReviewReceipt>,
+    /// The login of each comment and each submitted review of a bot.
+    pub bot_activity: Vec<String>,
     pub changes: Vec<ReviewChange>,
 }
 
@@ -160,25 +146,11 @@ struct PageInfo {
 #[serde(rename_all = "camelCase")]
 struct Review {
     id: String,
-    body: String,
     author: Option<ReviewActor>,
-    commit: Option<Commit>,
     state: String,
     is_minimized: bool,
     last_edited_at: Option<String>,
     editor: Option<ReviewActor>,
-    comments: ReviewComments,
-}
-
-#[derive(Deserialize)]
-struct Commit {
-    oid: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ReviewComments {
-    total_count: u64,
 }
 
 #[derive(Deserialize)]
@@ -240,7 +212,7 @@ impl Ledger {
             // User-authored state can never attest a review.
             return;
         };
-        self.facts.bot_comments.push(login.clone());
+        self.facts.bot_activity.push(login.clone());
         if comment.last_edited_at.is_some()
             && !comment
                 .editor
@@ -260,16 +232,7 @@ impl Ledger {
         if review.state == "PENDING" {
             return;
         }
-        self.facts.receipts.push(ReviewReceipt {
-            id: review.id.clone(),
-            login: login.clone(),
-            head: review.commit.map(|commit| commit.oid),
-            inline_comments: review.comments.total_count,
-            is_receipt: review
-                .body
-                .lines()
-                .any(|line| line.trim() == RECEIPT_MARKER),
-        });
+        self.facts.bot_activity.push(login.clone());
         if review.state == "DISMISSED" {
             self.dismissed_reviews.push((review.id, login.clone()));
         }

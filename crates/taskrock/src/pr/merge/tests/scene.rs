@@ -50,7 +50,6 @@ pub(super) struct Scene {
     /// `has_unresolved_findings` of the Codex state of `codex_head`.
     pub codex_findings: Option<bool>,
     pub codex_any_findings: Option<bool>,
-    pub receipt_id: &'static str,
     /// The login that last edited the Codex state comment. `None`: the connector itself.
     pub codex_editor: Option<&'static str>,
     pub codex_deleted_by: Option<&'static str>,
@@ -74,7 +73,6 @@ impl Scene {
             codex_head: None,
             codex_findings: None,
             codex_any_findings: None,
-            receipt_id: "R",
             codex_editor: None,
             codex_deleted_by: None,
             threads: 0,
@@ -162,18 +160,6 @@ impl Scene {
             comment["editor"] = json!({"login": editor.trim_end_matches("[bot]"),
                 "__typename": if editor.ends_with("[bot]") { "Bot" } else { "User" }});
         }
-        let reviews: Vec<_> = self
-            .codex_head
-            .map(|head| {
-                json!({
-                    "id": self.receipt_id, "body": "<!-- codex-review-receipt:v1 -->",
-                    "author": {"login": "chatgpt-codex-connector", "__typename": "Bot"},
-                    "commit": {"oid": head}, "state": "COMMENTED", "isMinimized": false,
-                    "lastEditedAt": null, "editor": null, "comments": {"totalCount": 1}
-                })
-            })
-            .into_iter()
-            .collect();
         let events: Vec<_> = self
             .codex_deleted_by
             .map(|login| {
@@ -184,7 +170,7 @@ impl Scene {
             })
             .into_iter()
             .collect();
-        ledger_page(&comments, &reviews, &events).to_string()
+        ledger_page(&comments, &[], &events).to_string()
     }
 
     /// The replies of one read of the pull request, after those of `gh`.

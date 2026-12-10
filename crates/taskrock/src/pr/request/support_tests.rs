@@ -16,7 +16,6 @@ pub(super) struct Scene {
     pub comments: Vec<Value>,
     pub unreadable: bool,
     pub config: Option<String>,
-    pub receipt: bool,
 }
 
 impl Scene {
@@ -27,7 +26,6 @@ impl Scene {
             comments,
             unreadable: false,
             config: None,
-            receipt: true,
         }
     }
 
@@ -60,16 +58,7 @@ impl Scene {
 
     fn ledger(&self) -> String {
         let comments: Vec<_> = self.comments.iter().map(ledger_comment).collect();
-        let reviews: Vec<_> = self.comments.iter().filter_map(|comment| {
-            let body = comment["body"].as_str()?;
-            let state = body.split_once("<!-- codex-review-state:v1 ")?.1.split_once(" -->")?.0;
-            let state: Value = serde_json::from_str(state).ok()?;
-            let head = state["code_review"]["commit_sha"].as_str()?;
-            Some(json!({"id":"R","body":"<!-- codex-review-receipt:v1 -->",
-                "author":{"login":"chatgpt-codex-connector","__typename":"Bot"},"commit":{"oid":head},
-                "state":"COMMENTED","isMinimized":false,"lastEditedAt":null,"editor":null,"comments":{"totalCount":1}}))
-        }).collect();
-        ledger_page(&comments, if self.receipt { &reviews } else { &[] }, &[]).to_string()
+        ledger_page(&comments, &[], &[]).to_string()
     }
 }
 

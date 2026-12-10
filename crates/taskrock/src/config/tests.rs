@@ -1,6 +1,6 @@
 use super::check::check;
 use super::load::{load, load_required};
-use super::{Required, Visibility, default};
+use super::{Visibility, default};
 use crate::error::Error;
 use crate::gh::FakeGh;
 
@@ -16,7 +16,7 @@ fn default_passes_check() {
     assert_eq!(config.routing.visibility, Visibility::Restricted);
     assert!(config.routing.runtimes.is_empty() && config.projects.is_empty());
     assert_eq!(config.review.max_rounds, 3);
-    assert_eq!(config.review.independent.required, Required::Seen);
+    assert_eq!(config.review.independent.required, None);
     assert_eq!(config.review.independent.stuck_after_minutes, 30);
 }
 #[test]

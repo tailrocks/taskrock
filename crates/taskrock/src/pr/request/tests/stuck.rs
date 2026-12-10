@@ -32,40 +32,31 @@ fn request_review_again_does_nothing_while_the_request_is_in_time() {
 
 #[test]
 fn request_review_again_respects_a_recent_request_after_an_old_state() {
-    for status in ["running", "completed"] {
-        let state = json!({"code_review": {"commit_sha": HEAD, "status": status, "has_any_findings": false, "has_unresolved_findings": false},
-            "security_review": {"commit_sha": HEAD, "status": status, "has_any_findings": false, "has_unresolved_findings": false}});
-        let review = json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
-            "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}});
-        let mut scene = Scene::at(
-            HEAD,
-            vec![review, asked(HEAD, CODEX, "2026-12-02T11:59:00Z")],
-        );
-        scene.receipt = false;
-        let (gh, result) = run(&scene, true);
-        assert_eq!(result.expect("waits").code, 0);
-        assert_eq!(posts(&gh), Vec::<String>::new());
-    }
+    let comments = vec![running(), asked(HEAD, CODEX, "2026-12-02T11:59:00Z")];
+    let (gh, result) = run(&Scene::at(HEAD, comments), true);
+    assert_eq!(result.expect("waits").code, 0);
+    assert_eq!(posts(&gh), Vec::<String>::new());
 }
 
 #[test]
 fn request_review_two_consecutive_again_calls_post_only_once() {
-    for status in ["running", "completed"] {
-        let state = json!({"code_review": {"commit_sha": HEAD, "status": status, "has_any_findings": false, "has_unresolved_findings": false},
-            "security_review": {"commit_sha": HEAD, "status": status, "has_any_findings": false, "has_unresolved_findings": false}});
-        let review = json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
-            "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}});
-        let mut scene = Scene::at(HEAD, vec![review]);
-        scene.receipt = false;
-        let (first, result) = run(&scene, true);
-        assert_eq!(result.expect("asked again").code, 0);
-        let bodies = posts(&first);
-        assert_eq!(bodies.len(), 1);
-        scene.comments.push(json!({"body": bodies[0], "created_at": "2026-12-02T11:59:00Z", "user": {"login": "the-shared-agent"}}));
-        let (second, result) = run(&scene, true);
-        assert_eq!(result.expect("waits").code, 0);
-        assert_eq!(posts(&second), Vec::<String>::new());
-    }
+    let mut scene = Scene::at(HEAD, vec![running()]);
+    let (first, result) = run(&scene, true);
+    assert_eq!(result.expect("asked again").code, 0);
+    let bodies = posts(&first);
+    assert_eq!(bodies.len(), 1);
+    scene.comments.push(json!({"body": bodies[0], "created_at": "2026-12-02T11:59:00Z", "user": {"login": "the-shared-agent"}}));
+    let (second, result) = run(&scene, true);
+    assert_eq!(result.expect("waits").code, 0);
+    assert_eq!(posts(&second), Vec::<String>::new());
+}
+
+/// A state of the connector that has been running on the head since long ago.
+fn running() -> serde_json::Value {
+    let state = json!({"code_review": {"commit_sha": HEAD, "status": "running", "has_any_findings": false, "has_unresolved_findings": false},
+        "security_review": {"commit_sha": HEAD, "status": "running", "has_any_findings": false, "has_unresolved_findings": false}});
+    json!({"body": format!("<!-- codex-review-state:v1 {state} -->"),
+        "created_at": LONG_AGO, "updated_at": LONG_AGO, "user": {"login": CODEX}})
 }
 
 #[test]

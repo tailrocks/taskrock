@@ -1,6 +1,6 @@
 use super::check;
 use crate::config::parse::parse;
-use crate::config::{Config, Required, Reviewer, ReviewerKind};
+use crate::config::{Config, Reviewer, ReviewerKind};
 
 const GOOD: &str = include_str!("../../../fixtures/config-good.toml");
 
@@ -54,13 +54,13 @@ fn config_independent_lists_a_repository_once_ignoring_case() {
 
 #[test]
 fn config_independent_required_cannot_exceed_the_reviewers() {
-    let problems = with(|c| c.review.independent.required = Required::Count(2));
+    let problems = with(|c| c.review.independent.required = Some(2));
     assert_eq!(
         problems,
         ["review.independent.required is 2 but only 1 reviewer(s) are configured"]
     );
     assert_eq!(
-        with(|c| c.review.independent.required = Required::Count(1)),
+        with(|c| c.review.independent.required = Some(1)),
         Vec::<String>::new()
     );
 }
@@ -68,7 +68,7 @@ fn config_independent_required_cannot_exceed_the_reviewers() {
 #[test]
 fn config_independent_repos_need_an_explicit_required() {
     let seen = |c: &mut Config| {
-        c.review.independent.required = Required::Seen;
+        c.review.independent.required = None;
         c.review.independent.repos = vec!["velnor-new".to_owned()];
     };
     assert_eq!(
@@ -77,7 +77,7 @@ fn config_independent_repos_need_an_explicit_required() {
     );
     let zero = |c: &mut Config| {
         seen(c);
-        c.review.independent.required = Required::Count(0);
+        c.review.independent.required = Some(0);
     };
     assert_eq!(with(zero), Vec::<String>::new());
 }
@@ -87,32 +87,6 @@ fn config_independent_reviewer_must_be_an_app_login() {
     let problems = with(|c| c.review.independent.reviewers = vec![reviewer("a-user", None)]);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("must be a GitHub App login ending in [bot]"));
-}
-
-#[test]
-fn config_independent_refuses_bot_logins_in_trusted_actors() {
-    let problems = with(|c| {
-        c.review.independent.trusted_actors =
-            vec!["a-maintainer".to_owned(), "an-app[BOT]".to_owned()];
-    });
-    assert_eq!(
-        problems,
-        [
-            "review.independent.trusted_actors must be empty until the shared agent identity can be verified",
-            "review.independent.trusted_actors cannot include the bot login \"an-app[BOT]\""
-        ]
-    );
-}
-
-#[test]
-fn config_independent_refuses_unverified_cleanup_exceptions() {
-    let problems = with(|c| c.review.independent.trusted_actors = vec!["maintainer".into()]);
-    assert_eq!(
-        problems,
-        [
-            "review.independent.trusted_actors must be empty until the shared agent identity can be verified"
-        ]
-    );
 }
 
 #[test]

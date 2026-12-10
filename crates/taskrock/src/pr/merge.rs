@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::gh::Gh;
 use crate::link::PullLink;
 use crate::pr::EXIT_WAITING;
-use crate::pr::snapshot::PullSnapshot;
+use crate::pr::snapshot::{BotState, PullSnapshot};
 use crate::pr::status::evaluate::State;
 use crate::pr::status::{self, render};
 
@@ -248,46 +248,16 @@ fn vanished<'a>(before: &'a PullSnapshot, after: &PullSnapshot) -> Option<&'a st
     gone.next()
 }
 
-/// The login whose gated state or receipt changed before the fresh read.
+/// The login whose current review state is not the one that the gate read.
 fn changed_review<'a>(before: &'a PullSnapshot, after: &PullSnapshot) -> Option<&'a str> {
-    before
-        .bot_states
-        .iter()
-        .enumerate()
-        .rev()
-        .find_map(|(index, state)| {
-            let same = |login: &str| login.eq_ignore_ascii_case(&state.login);
-            if before.bot_states[index + 1..]
-                .iter()
-                .any(|item| same(&item.login))
-            {
-                return None;
-            }
-            let fresh = after.bot_states.iter().rfind(|item| same(&item.login));
-            let same_state = fresh.is_some_and(|item| {
-                item.code == state.code
-                    && item.security == state.security
-                    && item.seen_at == state.seen_at
-            });
-            let receipt_ids = |snapshot: &PullSnapshot| {
-                snapshot
-                    .review_ledger
-                    .receipts
-                    .iter()
-                    .filter(|receipt| {
-                        same(&receipt.login)
-                            && receipt.is_receipt
-                            && receipt
-                                .head
-                                .as_deref()
-                                .is_some_and(|head| head.eq_ignore_ascii_case(&before.head_sha))
-                    })
-                    .map(|receipt| receipt.id.clone())
-                    .collect::<Vec<_>>()
-            };
-            (!same_state || receipt_ids(before) != receipt_ids(after))
-                .then_some(state.login.as_str())
-        })
+    let mut logins = before.bot_states.iter().map(|state| state.login.as_str());
+    logins.find(|login| current(before, login) != current(after, login))
+}
+
+/// The last review state of `login`, which is its current one.
+fn current<'a>(snapshot: &'a PullSnapshot, login: &str) -> Option<&'a BotState> {
+    let mut states = snapshot.bot_states.iter();
+    states.rfind(|state| state.login.eq_ignore_ascii_case(login))
 }
 
 /// The first seven characters of a commit.

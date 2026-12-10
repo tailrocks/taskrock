@@ -84,9 +84,10 @@ fn merge_encodes_the_branch_name_in_the_query() {
 }
 
 #[test]
-fn merge_stops_by_default_when_the_bot_that_reviewed_has_not_reviewed_the_head() {
+fn merge_stops_when_the_required_bot_has_not_reviewed_the_head() {
     let gh = Scene {
         codex_head: Some(super::OLD),
+        config: Some(super::required()),
         ..Scene::ready()
     }
     .gh();
@@ -97,6 +98,18 @@ fn merge_stops_by_default_when_the_bot_that_reviewed_has_not_reviewed_the_head()
         done.lines
     );
     assert_eq!(writes(&gh), Vec::<String>::new());
+}
+
+#[test]
+fn merge_lands_by_default_when_the_bot_reviewed_only_an_older_head() {
+    let gh = Scene {
+        codex_head: Some(super::OLD),
+        ..Scene::ready()
+    }
+    .gh()
+    .ok("pulls?base=", "[[]]")
+    .ok("pulls/5/merge", r#"{"sha":"abc1234","merged":true}"#);
+    assert_eq!(run(&gh).expect("merged").lines, ["merged as abc1234"]);
 }
 
 #[test]
