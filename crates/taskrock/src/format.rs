@@ -140,8 +140,9 @@ impl Hidden {
 /// GitHub shows, outside code, comments, tags, links, link reference
 /// definitions and the content of `<pre>`, `<code>` and `<a>`. An unclosed
 /// `<pre>`, `<code>` or `<a>` ends with the list item, block quote, table cell
-/// or footnote it was opened in. A second `<a>` ends the open `<a>`, because
-/// anchors do not nest. A tag in an image description opens no element.
+/// or footnote it was opened in. A second `<a>`, or a Markdown link, ends the
+/// open `<a>`, because each is an anchor and anchors do not nest. A tag in an
+/// image description opens no element.
 #[must_use]
 pub fn bare_numbers(body: &str) -> Vec<String> {
     let unlinked = html::Unlinked::read(body);

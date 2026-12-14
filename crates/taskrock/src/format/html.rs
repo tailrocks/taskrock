@@ -49,6 +49,7 @@ impl Unlinked {
                 Part::Text => out.text.push(range),
                 Part::Container => out.depth += 1,
                 Part::ContainerEnd => out.leave(range.end),
+                Part::Link => out.close_anchor(range.start),
                 Part::HtmlBlock => block = (String::new(), range.start),
                 Part::HtmlLine => {
                     let gap = range.start - block.1 - block.0.len();
@@ -122,11 +123,7 @@ impl Unlinked {
         };
         if opening {
             if UNLINKED[kind] == "a" {
-                let before = self.open.len();
-                self.open.retain(|(open, _)| *open != kind);
-                if before > 0 && self.open.is_empty() {
-                    self.ranges.push(self.from..at);
-                }
+                self.close_anchor(at);
             }
             if self.open.is_empty() {
                 self.from = at;
@@ -137,6 +134,18 @@ impl Unlinked {
             if self.open.is_empty() {
                 self.ranges.push(self.from..at);
             }
+        }
+    }
+
+    /// Ends an open `<a>` at byte `at`. A Markdown link is an anchor too.
+    fn close_anchor(&mut self, at: usize) {
+        let Some(kind) = UNLINKED.iter().position(|name| *name == "a") else {
+            return;
+        };
+        let before = self.open.len();
+        self.open.retain(|(open, _)| *open != kind);
+        if before > 0 && self.open.is_empty() {
+            self.ranges.push(self.from..at);
         }
     }
 

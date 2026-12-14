@@ -26,6 +26,8 @@ pub(super) enum Part {
     },
     /// Text that GitHub shows outside any link or image.
     Text,
+    /// A Markdown link opened. It is an anchor, so it ends an open `<a>`.
+    Link,
     /// The start of a list item, a block quote, a table cell or a footnote.
     Container,
     /// The end of a container, with the range of the whole container.
@@ -48,6 +50,9 @@ pub(super) fn parts(body: &str) -> Vec<(Part, Range<usize>)> {
         };
         let markup = !matches!(part, Part::Text | Part::Container | Part::ContainerEnd);
         if markup && range.start < declared {
+            if range.end > declared && matches!(event, Event::Code(_)) && nesting.shown() {
+                out.push((Part::Text, declared..range.end));
+            }
             continue;
         }
         let inline = matches!(part, Part::InlineHtml { .. });
@@ -97,7 +102,7 @@ impl Nesting {
             }
             Event::Start(Tag::Link { .. }) => {
                 self.links += 1;
-                return None;
+                Part::Link
             }
             Event::End(TagEnd::Link) => {
                 self.links = self.links.saturating_sub(1);
