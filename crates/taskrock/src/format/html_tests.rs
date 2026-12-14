@@ -182,6 +182,7 @@ fn a_quoted_declaration_ends_in_its_text_not_at_a_quote_marker() {
     assert_eq!(numbers("> a <!X\n> #99\n> x >\n> #12\n"), ["#12"]);
     // With no `>` in the paragraph, the `<!` is text.
     assert_eq!(numbers("> a <!X\n> #99\n> x\n\n#5 >\n"), ["#99", "#5"]);
+    assert_eq!(numbers("> a <!X #99\n> x\n\n#5 >\n"), ["#99", "#5"]);
     assert_eq!(numbers("> a <!X\n> ## B\n> #12 >\n"), ["#12"]);
     assert_eq!(numbers("> # a <!X\n> #12 >\n"), ["#12"]);
     // Outside a quote that `>` is the end of the declaration.
@@ -233,4 +234,7 @@ fn links_and_link_definitions_are_not_linked() {
         assert_eq!(numbers(body), Vec::<String>::new(), "{body}");
     }
     assert_eq!(numbers("<a href=x>a</a> #2 [b](c) #3"), ["#2", "#3"]);
+    for body in ["![<a>](image.png) #1", "![<code>](image.png)\n\n#1"] {
+        assert_eq!(numbers(body), ["#1"], "{body}");
+    }
 }

@@ -37,27 +37,55 @@ pub(super) fn parts(body: &str) -> Vec<(Part, Range<usize>)> {
     let text = space_fence_tails(&one_raw_name(body));
     let events: Vec<_> = Parser::new_ext(&text, options).into_offset_iter().collect();
     let mut out = Vec::new();
-    let mut quotes = 0_usize;
-    let mut links = 0_usize;
+    let mut nesting = Nesting::default();
     // Where the last declaration read here ends. What starts before is in it.
     let mut declared = 0;
     for (index, (event, range)) in events.iter().enumerate() {
-        let part = match event {
+        let Some(part) = nesting.part(event) else {
+            continue;
+        };
+        let markup = !matches!(part, Part::Text | Part::Container | Part::ContainerEnd);
+        if markup && range.start < declared {
+            continue;
+        }
+        let inline = matches!(part, Part::InlineHtml { .. });
+        if inline && nesting.quotes > 0 && ends_at_a_quote_marker(body, range) {
+            // The `<!` is text when the paragraph has no `>` of its own.
+            match declaration_end(body, range.end, &events[index + 1..]) {
+                Some(end) => {
+                    declared = end;
+                    out.push((part, range.start..end));
+                }
+                None if nesting.shown() => out.push((Part::Text, range.clone())),
+                None => {}
+            }
+            continue;
+        }
+        out.push((part, range.clone()));
+    }
+    out
+}
+
+/// How many block quotes, links and images an event is in.
+#[derive(Default)]
+struct Nesting {
+    quotes: usize,
+    links: usize,
+    images: usize,
+}
+
+impl Nesting {
+    /// The part that `event` is, if any. The description of an image is its
+    /// alt text, so neither its text nor its HTML is a part.
+    fn part(&mut self, event: &Event<'_>) -> Option<Part> {
+        Some(match event {
             Event::Start(Tag::BlockQuote(_)) => {
-                quotes += 1;
+                self.quotes += 1;
                 Part::Container
             }
             Event::End(TagEnd::BlockQuote(_)) => {
-                quotes = quotes.saturating_sub(1);
+                self.quotes = self.quotes.saturating_sub(1);
                 Part::ContainerEnd
-            }
-            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => {
-                links += 1;
-                continue;
-            }
-            Event::End(TagEnd::Link | TagEnd::Image) => {
-                links = links.saturating_sub(1);
-                continue;
             }
             Event::Start(Tag::Item | Tag::TableCell | Tag::FootnoteDefinition(_)) => {
                 Part::Container
@@ -65,30 +93,38 @@ pub(super) fn parts(body: &str) -> Vec<(Part, Range<usize>)> {
             Event::End(TagEnd::Item | TagEnd::TableCell | TagEnd::FootnoteDefinition) => {
                 Part::ContainerEnd
             }
-            Event::Text(_) if links == 0 => Part::Text,
+            Event::Start(Tag::Link { .. }) => {
+                self.links += 1;
+                return None;
+            }
+            Event::End(TagEnd::Link) => {
+                self.links = self.links.saturating_sub(1);
+                return None;
+            }
+            Event::Start(Tag::Image { .. }) => {
+                self.images += 1;
+                return None;
+            }
+            Event::End(TagEnd::Image) => {
+                self.images = self.images.saturating_sub(1);
+                return None;
+            }
+            Event::Text(_) if self.shown() => Part::Text,
             Event::Start(Tag::CodeBlock(_)) | Event::Code(_) => Part::Code,
             Event::Start(Tag::HtmlBlock) => Part::HtmlBlock,
             Event::Html(_) => Part::HtmlLine,
             Event::End(TagEnd::HtmlBlock) => Part::HtmlBlockEnd,
-            Event::InlineHtml(_) => Part::InlineHtml { quotes },
-            _ => continue,
-        };
-        let markup = !matches!(part, Part::Text | Part::Container | Part::ContainerEnd);
-        if markup && range.start < declared {
-            continue;
-        }
-        let inline = matches!(part, Part::InlineHtml { .. });
-        if inline && quotes > 0 && ends_at_a_quote_marker(body, range) {
-            // The `<!` is text when the paragraph has no `>` of its own.
-            if let Some(end) = declaration_end(body, range.end, &events[index + 1..]) {
-                declared = end;
-                out.push((part, range.start..end));
-            }
-            continue;
-        }
-        out.push((part, range.clone()));
+            Event::InlineHtml(_) if self.images == 0 => Part::InlineHtml {
+                quotes: self.quotes,
+            },
+            _ => return None,
+        })
     }
-    out
+
+    /// True when GitHub shows the text of an event here as text.
+    fn shown(&self) -> bool {
+        self.links == 0 && self.images == 0
+    }
 }
 
 /// True when the inline HTML at `range` is a declaration, such as `<!X>`, that
