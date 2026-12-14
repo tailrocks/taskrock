@@ -26,8 +26,12 @@ pub(super) enum Part {
     },
     /// Text that GitHub shows outside any link or image.
     Text,
-    /// A Markdown link opened. It is an anchor, so it ends an open `<a>`.
+    /// A Markdown link opened, outside an image. It is an anchor, so it ends
+    /// an open `<a>`.
     Link,
+    /// A Markdown link closed, outside an image. It is an anchor, so it ends
+    /// an open `<a>`.
+    LinkEnd,
     /// The start of a list item, a block quote, a table cell or a footnote.
     Container,
     /// The end of a container, with the range of the whole container.
@@ -102,11 +106,17 @@ impl Nesting {
             }
             Event::Start(Tag::Link { .. }) => {
                 self.links += 1;
+                if self.images > 0 {
+                    return None;
+                }
                 Part::Link
             }
             Event::End(TagEnd::Link) => {
                 self.links = self.links.saturating_sub(1);
-                return None;
+                if self.images > 0 {
+                    return None;
+                }
+                Part::LinkEnd
             }
             Event::Start(Tag::Image { .. }) => {
                 self.images += 1;

@@ -50,6 +50,7 @@ impl Unlinked {
                 Part::Container => out.depth += 1,
                 Part::ContainerEnd => out.leave(range.end),
                 Part::Link => out.close_anchor(range.start),
+                Part::LinkEnd => out.close_anchor(range.end),
                 Part::HtmlBlock => block = (String::new(), range.start),
                 Part::HtmlLine => {
                     let gap = range.start - block.1 - block.0.len();
@@ -137,7 +138,8 @@ impl Unlinked {
         }
     }
 
-    /// Ends an open `<a>` at byte `at`. A Markdown link is an anchor too.
+    /// Ends an open `<a>` at byte `at`. A Markdown link outside an image is an
+    /// anchor too, where it opens and where it closes.
     fn close_anchor(&mut self, at: usize) {
         let Some(kind) = UNLINKED.iter().position(|name| *name == "a") else {
             return;

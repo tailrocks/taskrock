@@ -231,6 +231,7 @@ fn links_and_link_definitions_are_not_linked() {
         "[x][r]\n\n[r]: https://example.com \"#1\"",
         "[//]: # (#1)",
         "[//]: # (a)\n[//]: # (#1)",
+        "a <a href=x>![[two](y)](image.png) #1</a>",
     ] {
         assert_eq!(numbers(body), Vec::<String>::new(), "{body}");
     }
@@ -240,6 +241,7 @@ fn links_and_link_definitions_are_not_linked() {
         "![<code>](image.png)\n\n#1",
         "a <a href=x>one <a href=y>#9</a> #1",
         "a <a href=x>one [two](y) #1",
+        "a [<a href=x>two](y) #1",
     ] {
         assert_eq!(numbers(body), ["#1"], "{body}");
     }
