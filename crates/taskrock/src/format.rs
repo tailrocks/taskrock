@@ -124,7 +124,8 @@ impl Hidden {
         let ranges = commonmark::parts(body)
             .into_iter()
             .filter_map(|(part, range)| {
-                matches!(part, Part::Code | Part::HtmlBlock | Part::InlineHtml).then_some(range)
+                matches!(part, Part::Code | Part::HtmlBlock | Part::InlineHtml { .. })
+                    .then_some(range)
             });
         Self(ranges.collect())
     }
@@ -135,8 +136,11 @@ impl Hidden {
     }
 }
 
-/// One message per bare issue number that GitHub would link: one outside code,
-/// comments, tags and the content of `<pre>` and `<code>`.
+/// One message per bare issue number that GitHub would link: one in the text
+/// GitHub shows, outside code, comments, tags, links, link reference
+/// definitions and the content of `<pre>`, `<code>` and `<a>`. An unclosed
+/// `<pre>`, `<code>` or `<a>` ends with the list item, block quote, table cell
+/// or footnote it was opened in.
 #[must_use]
 pub fn bare_numbers(body: &str) -> Vec<String> {
     let unlinked = html::Unlinked::read(body);

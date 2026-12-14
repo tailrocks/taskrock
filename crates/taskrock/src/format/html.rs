@@ -1,9 +1,13 @@
-//! Where GitHub links no issue number: code, comments, tags and the content of
-//! `<pre>` and `<code>`. The other text of raw HTML is linked like any text.
+//! Where GitHub links no issue number: everything but the text it shows, and
+//! in that text code, comments, tags, links and the content of `<pre>`, `<code>`
+//! and `<a>`. The other text of raw HTML is linked like any text.
 
 use std::ops::Range;
 
 use super::commonmark::{self, Part};
+
+/// The elements whose content GitHub does not link.
+const UNLINKED: [&str; 3] = ["pre", "code", "a"];
 
 /// A piece of markup at the start of a string, with its length in bytes.
 enum Markup<'a> {
@@ -15,14 +19,21 @@ enum Markup<'a> {
     Close(&'a str, usize),
 }
 
-/// The byte ranges of a body where a number is not linked. They may overlap.
+/// Where a body has text that GitHub shows, and the byte ranges of that text
+/// where a number is not linked.
 #[derive(Default)]
 pub(super) struct Unlinked {
+    /// The text that GitHub shows, in order.
+    text: Vec<Range<usize>>,
+    /// The ranges where a number is not linked. They may overlap.
     ranges: Vec<Range<usize>>,
-    /// How many `<pre>` and `<code>` elements are open. They stay open over
-    /// blank lines, so Markdown text can be inside them.
-    open: [usize; 2],
-    /// Where the outermost open one starts.
+    /// The open elements of `UNLINKED`, each with the number of containers
+    /// it is in. They stay open over blank lines, so Markdown text can be
+    /// inside them, and end with the container they were opened in.
+    open: Vec<(usize, usize)>,
+    /// How many list items, block quotes, table cells and footnotes are open.
+    depth: usize,
+    /// Where the outermost open element starts.
     from: usize,
 }
 
@@ -35,31 +46,39 @@ impl Unlinked {
         for (part, range) in commonmark::parts(body) {
             match part {
                 Part::Code => out.ranges.push(range),
+                Part::Text => out.text.push(range),
+                Part::Container => out.depth += 1,
+                Part::ContainerEnd => out.leave(range.end),
                 Part::HtmlBlock => block = (String::new(), range.start),
                 Part::HtmlLine => {
                     let gap = range.start - block.1 - block.0.len();
                     block.0.extend(std::iter::repeat_n(' ', gap));
-                    block.0.push_str(&body[range]);
+                    block.0.push_str(&body[range.clone()]);
+                    out.text.push(range);
                 }
                 Part::HtmlBlockEnd => out.scan(&block.0, block.1, body.len()),
-                Part::InlineHtml => {
+                Part::InlineHtml { quotes } => {
                     // Only a tag can open or close an element.
                     let html = &body[range.clone()];
                     if !html.starts_with("<!") && !html.starts_with("<?") {
-                        out.scan(html, range.start, body.len());
+                        let html = commonmark::unquoted(html, quotes);
+                        out.scan(&html, range.start, body.len());
                     }
                     out.ranges.push(range);
                 }
             }
         }
-        if out.open != [0, 0] {
+        if !out.open.is_empty() {
             out.ranges.push(out.from..body.len());
         }
         out
     }
 
+    /// True when GitHub links no number whose `#` is at byte `at`.
     pub(super) fn contains(&self, at: usize) -> bool {
-        self.ranges.iter().any(|range| range.contains(&at))
+        let next = self.text.partition_point(|range| range.end <= at);
+        let shown = self.text.get(next).is_some_and(|range| range.start <= at);
+        !shown || self.ranges.iter().any(|range| range.contains(&at))
     }
 
     /// Reads the markup of `html`, which starts at byte `base` of a body of
@@ -78,11 +97,11 @@ impl Unlinked {
                 Markup::Comment(size) => size,
                 Markup::Unclosed => length - start,
                 Markup::Open(name, size) => {
-                    self.element(name, start, |open| open + 1);
+                    self.element(name, start, true);
                     size
                 }
                 Markup::Close(name, size) => {
-                    self.element(name, start + size, |open| open.saturating_sub(1));
+                    self.element(name, start + size, false);
                     size
                 }
             };
@@ -91,21 +110,37 @@ impl Unlinked {
         }
     }
 
-    /// Counts a tag of `name`. `at` is where the hidden content starts or ends.
-    fn element(&mut self, name: &str, at: usize, count: impl Fn(usize) -> usize) {
-        let Some(kind) = ["pre", "code"]
+    /// Opens or closes an element of `name`. `at` is where the hidden content
+    /// starts or ends. A closing tag closes the last open element of its name.
+    fn element(&mut self, name: &str, at: usize, opening: bool) {
+        let Some(kind) = UNLINKED
             .iter()
             .position(|known| name.eq_ignore_ascii_case(known))
         else {
             return;
         };
-        let was = self.open;
-        self.open[kind] = count(was[kind]);
-        if was == [0, 0] {
-            self.from = at;
-        } else if self.open == [0, 0] {
+        if opening {
+            if self.open.is_empty() {
+                self.from = at;
+            }
+            self.open.push((kind, self.depth));
+        } else if let Some(index) = self.open.iter().rposition(|(open, _)| *open == kind) {
+            self.open.remove(index);
+            if self.open.is_empty() {
+                self.ranges.push(self.from..at);
+            }
+        }
+    }
+
+    /// Ends the container that ends at byte `at`, and every element opened in it.
+    fn leave(&mut self, at: usize) {
+        let depth = self.depth;
+        let was = self.open.len();
+        self.open.retain(|(_, opened)| *opened < depth);
+        if was > 0 && self.open.is_empty() {
             self.ranges.push(self.from..at);
         }
+        self.depth = depth.saturating_sub(1);
     }
 }
 

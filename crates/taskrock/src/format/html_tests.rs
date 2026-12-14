@@ -187,3 +187,50 @@ fn a_quoted_declaration_ends_in_its_text_not_at_a_quote_marker() {
     // Outside a quote that `>` is the end of the declaration.
     assert_eq!(numbers("a <!X\n    > #12\n"), ["#12"]);
 }
+
+#[test]
+fn an_unclosed_element_ends_with_its_container() {
+    for body in [
+        "- uses <pre> here\n- fixes #1",
+        "- uses <code> here\n- fixes #1",
+        "- uses <a> here\n- fixes #1",
+        "- <pre>\n\n#1",
+        "> a <code>\n\n#1",
+        "| <code> a | #1 |\n| - | - |\n",
+        "x[^1]\n\n[^1]: a <pre> b\n\n#1\n",
+        "- a <code>\n\n  - #9\n- #1",
+    ] {
+        assert_eq!(numbers(body), ["#1"], "{body}");
+    }
+    // An element opened outside the list stays open in its items.
+    assert_eq!(numbers("a <code>\n\n- #1\n\n#2"), Vec::<String>::new());
+}
+
+#[test]
+fn a_tag_across_quoted_lines_is_read_without_the_markers() {
+    for body in [
+        "> a <b\n> title=\"<pre>\">\n\n#5",
+        "> a <b\n> title=\"<pre>\">\n> #5",
+        "> > a <b\n> > title=\"<code>\">\n> > #5",
+        "- > a <b\n  > title=\"<pre>\">\n  > #5",
+    ] {
+        assert_eq!(numbers(body), ["#5"], "{body}");
+    }
+}
+
+#[test]
+fn links_and_link_definitions_are_not_linked() {
+    for body in [
+        "<a href=\"https://example.com\">#1</a>",
+        "<div><a href=x>\n#1\n</a></div>",
+        "[#1](https://example.com)",
+        "[x](#1)",
+        "![#1](x.png)",
+        "[x][r]\n\n[r]: https://example.com \"#1\"",
+        "[//]: # (#1)",
+        "[//]: # (a)\n[//]: # (#1)",
+    ] {
+        assert_eq!(numbers(body), Vec::<String>::new(), "{body}");
+    }
+    assert_eq!(numbers("<a href=x>a</a> #2 [b](c) #3"), ["#2", "#3"]);
+}

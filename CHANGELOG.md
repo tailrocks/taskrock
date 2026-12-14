@@ -13,6 +13,7 @@ All notable changes to this project are recorded in this file.
 - `pr status` has a new finding kind, `note`, which never stops a merge. `bot_review_stale` is a note. So is `thread_resolution_off`, which `status::evaluate::rules::thread_resolution` gives on an open pull request when the rulesets of the base do not require resolved review threads; it says nothing when the rules cannot be read. The review verdict still gates the merge: `status::evaluate::review::verdicts` blocks with `verdict_failed` when the newest verdict for the head is FAIL, and with `verdict_missing` when the head has no verdict.
 - New command `taskrock pr request-review <link> [--again]` posts the `request` of each reviewer once for each head and reviewer; after a stuck or failed review only `--again` asks once more.
 - `pr merge` reads the pull request a second time right before it merges, and stops when a thread, a finding, a review or the head changed since the first read.
+- `check` no longer reports a bare `#123` where GitHub links nothing: in a Markdown link or image, in a link reference definition such as `[//]: # (...)`, or in the content of `<a>`. An unclosed `<pre>`, `<code>` or `<a>` now ends with the list item, block quote, table cell or footnote it was opened in, so a number after it is reported, as GitHub links it. A tag split over quoted lines is read without the quote markers, so a `<pre>` in a quoted attribute value no longer hides the rest of the body.
 
 ## 0.5.2
 
