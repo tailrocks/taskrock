@@ -57,10 +57,10 @@ impl Unlinked {
                     out.text.push(range);
                 }
                 Part::HtmlBlockEnd => out.scan(&block.0, block.1, body.len()),
-                Part::InlineHtml { quotes } => {
+                Part::InlineHtml { quotes, image } => {
                     // Only a tag can open or close an element.
                     let html = &body[range.clone()];
-                    if !html.starts_with("<!") && !html.starts_with("<?") {
+                    if !image && !html.starts_with("<!") && !html.starts_with("<?") {
                         let html = commonmark::unquoted(html, quotes);
                         out.scan(&html, range.start, body.len());
                     }
@@ -111,7 +111,8 @@ impl Unlinked {
     }
 
     /// Opens or closes an element of `name`. `at` is where the hidden content
-    /// starts or ends. A closing tag closes the last open element of its name.
+    /// starts or ends. A closing tag closes the last open element of its name,
+    /// and an `<a>` closes the open `<a>`, as anchors do not nest.
     fn element(&mut self, name: &str, at: usize, opening: bool) {
         let Some(kind) = UNLINKED
             .iter()
@@ -120,6 +121,13 @@ impl Unlinked {
             return;
         };
         if opening {
+            if UNLINKED[kind] == "a" {
+                let before = self.open.len();
+                self.open.retain(|(open, _)| *open != kind);
+                if before > 0 && self.open.is_empty() {
+                    self.ranges.push(self.from..at);
+                }
+            }
             if self.open.is_empty() {
                 self.from = at;
             }

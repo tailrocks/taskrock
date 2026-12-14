@@ -18,9 +18,11 @@ pub(super) enum Part {
     HtmlLine,
     HtmlBlockEnd,
     /// A tag, a comment, a declaration or a processing instruction in a line,
-    /// inside `quotes` block quotes.
+    /// inside `quotes` block quotes. In the description of an image, `image`
+    /// is true: it is alt text there and makes no element.
     InlineHtml {
         quotes: usize,
+        image: bool,
     },
     /// Text that GitHub shows outside any link or image.
     Text,
@@ -76,7 +78,7 @@ struct Nesting {
 
 impl Nesting {
     /// The part that `event` is, if any. The description of an image is its
-    /// alt text, so neither its text nor its HTML is a part.
+    /// alt text, so its text is not a part.
     fn part(&mut self, event: &Event<'_>) -> Option<Part> {
         Some(match event {
             Event::Start(Tag::BlockQuote(_)) => {
@@ -114,8 +116,9 @@ impl Nesting {
             Event::Start(Tag::HtmlBlock) => Part::HtmlBlock,
             Event::Html(_) => Part::HtmlLine,
             Event::End(TagEnd::HtmlBlock) => Part::HtmlBlockEnd,
-            Event::InlineHtml(_) if self.images == 0 => Part::InlineHtml {
+            Event::InlineHtml(_) => Part::InlineHtml {
                 quotes: self.quotes,
+                image: self.images > 0,
             },
             _ => return None,
         })

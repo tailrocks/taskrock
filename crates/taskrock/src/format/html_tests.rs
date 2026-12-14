@@ -234,7 +234,16 @@ fn links_and_link_definitions_are_not_linked() {
         assert_eq!(numbers(body), Vec::<String>::new(), "{body}");
     }
     assert_eq!(numbers("<a href=x>a</a> #2 [b](c) #3"), ["#2", "#3"]);
-    for body in ["![<a>](image.png) #1", "![<code>](image.png)\n\n#1"] {
+    for body in [
+        "![<a>](image.png) #1",
+        "![<code>](image.png)\n\n#1",
+        "a <a href=x>one <a href=y>#9</a> #1",
+    ] {
         assert_eq!(numbers(body), ["#1"], "{body}");
     }
+    assert_eq!(
+        numbers("<a href=x>#9 <a href=y>#8</a>"),
+        Vec::<String>::new()
+    );
+    assert_eq!(section("![<!--\n    ## A\n-->](image.png)", "A"), None);
 }
