@@ -1,5 +1,9 @@
 //! Write an offline snapshot of one checked Markdown plan.
 
+mod digest;
+#[cfg(test)]
+mod tests;
+
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -33,7 +37,14 @@ pub(super) fn run(path: &Path) -> Result<u8, Error> {
         item.remove("schemas");
     }
     let source = serde_json::to_string_pretty(&report).map_err(|err| failure(err.to_string()))?;
-    let page = TEMPLATE.replacen("__REPORT__", &escape(&source), 1);
+    let hash = digest::sha256(source.as_bytes()).map_err(|err| failure(err.to_string()))?;
+    let page = TEMPLATE
+        .replacen(
+            "<!doctype html>",
+            &format!("<!doctype html>\n<!-- Report v2 SHA-256 {hash} -->"),
+            1,
+        )
+        .replacen("__REPORT__", &escape(&source), 1);
     let file = scratch::write_atomic(path, "ROADMAP.html", &page)
         .map_err(|err| failure(err.to_string()))?;
     println!("{}", file.display());

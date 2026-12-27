@@ -6,5 +6,5 @@ hosted = true
 id = "review-ui"
 name = "Review UI and offline roadmap"
 task = "review-ui"
-tools = ["bun"]
+tools = ["bun", "mr-boxington", "rust"]
 kind = "mise-task"

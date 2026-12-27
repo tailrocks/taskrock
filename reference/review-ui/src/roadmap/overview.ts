@@ -1,5 +1,5 @@
 import { html, plural } from "../html";
-import { open, outcome, route, states, verified, type Item, type Snapshot } from "./model";
+import { atRisk, instant, open, outcome, route, states, verified, type Item, type Snapshot } from "./model";
 import { badge, confidence, counter, late, link, progress, relations, stateIcon } from "./parts";
 import { icon } from "./primer";
 
@@ -35,37 +35,45 @@ export function nextAction(s: Snapshot) {
 }
 
 export function milestones(s: Snapshot) {
-  const n = s.milestones.filter(open).length;
-  const entries = (items: Item[]) => items.length ? items.map(i => html`<article class="milestone row">
+  const active = s.milestones.filter(open);
+  const overdue = active.filter(i => i.late);
+  const entries = (items: Item[]) => items.map(i => html`<article class="milestone row" data-late="${String(i.late)}">
     <div><h2>${link(i)} ${late(i)}</h2><div class="muted">${icon("calendar")} ${s.when(i.deadline)} · ${confidence(i)}</div>
     ${outcome(i).replace(/\.$/,"") !== i.title && html`<p>${outcome(i)}</p>`}${i.tracks && html`Tracks ${link(s.item(i.tracks))}`}</div>
-    ${progress(s.tasks.filter(t => t.milestone === i.key))}</article>`) : html`<p class="empty">No milestones in this view.</p>`;
+    ${progress(s.tasks.filter(t => t.milestone === i.key))}</article>`);
   return html`<h1>Milestones</h1><div class="Box">
-    <div class="Box-header"><a data-scope="open" href="#/milestones">Open ${counter(n)}</a>
-    <a data-scope="done" href="#/milestones?state=done">Closed ${counter(s.milestones.length - n)}</a></div>
-    <div data-list="open">${entries(s.milestones.filter(open))}</div>
-    <div data-list="done">${entries(s.milestones.filter(i => !open(i)))}</div></div>`;
+    <div class="Box-header"><a data-scope="open" href="#/milestones">Open ${counter(active.length)}</a>
+    <a data-scope="done" href="#/milestones?state=done">Closed ${counter(s.milestones.length - active.length)}</a>
+    <a data-scope="late" href="#/milestones?state=late">Late ${counter(overdue.length)}</a></div>
+    <div data-list="open">${entries(active)}</div>
+    <div data-list="done">${entries(s.milestones.filter(i => !open(i)))}</div>
+    <p class="empty" hidden>No milestones in this view.</p></div>`;
 }
 
 export function projects(s: Snapshot) {
+  const epics = s.report.items.filter(i => i.type === "Epic" && !s.ancestors(i).some(a => a.type === "Project"));
   return html`<h1>Projects</h1><div class="Box"><div class="Box-header">${icon("project")} ${plural(s.projects.length,"project")}</div>
     ${s.projects.length ? s.projects.map(p => {
       const tasks = s.leaves(p);
       const next = tasks.find(open);
-      const last = tasks.filter(verified).sort((a, b) => Date.parse(b.seen!.at) - Date.parse(a.seen!.at))[0];
+      const last = tasks.filter(verified).sort((a, b) => instant(b.seen!.at) - instant(a.seen!.at))[0];
       return html`<article class="project row"><div><h2>${link(p)}</h2>
-        <span class="muted">${p.repo ?? "Local"} · ${tasks.some(i => i.late || i.status === "blocked") ? "At risk" : confidence(p)}</span></div>
+        <span class="muted">${p.repo ?? "Local"} · ${tasks.some(atRisk) ? "At risk" : confidence(p)}</span></div>
         ${progress(tasks)}
         <div><small>Next due</small>${next ? link(next) : "None"}</div>
         <div><small>Last verified</small>${last ? link(last) : "None yet"}</div>
         <details><summary>${plural(tasks.length, "task")}</summary>${tasks.map(i => html`<p>${link(i)} ${badge(i)}</p>`)}</details>
       </article>`;
-    }) : html`<p class="empty">Add a project under items/ to get started.</p>`}</div>`;
+    }) : html`<p class="empty">Add a project under items/ to get started.</p>`}</div>
+    ${epics.length > 0 && html`<section class="Box">
+      <div class="Box-header"><h2>Epics without a project ${counter(epics.length)}</h2></div>
+      ${epics.map(i => html`<div class="row line">${stateIcon(i)} ${link(i)} <span class="key">#${i.key}</span> ${badge(i)} ${late(i)}</div>`)}
+    </section>`}`;
 }
 
 export function blockers(s: Snapshot) {
   const ranked = s.blockers(s.tasks);
-  const held = s.tasks.filter(i => i.status === "blocked" && !i.waiting_on.length);
+  const held = s.held;
   const other = s.report.items.filter(i => i.type !== "Task" && (i.status === "blocked" || i.waiting_on.length));
   const row = (i: Item, waiting?: Set<Item>) => html`<article class="row">
     <div class="line">${stateIcon(i)} <h2>${link(i)}</h2> ${waiting && html`<span class="IssueLabel blocked">Blocks ${waiting.size}</span>`} ${late(i)}</div>

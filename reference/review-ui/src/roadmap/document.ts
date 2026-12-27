@@ -5,10 +5,10 @@ import { Snapshot } from "./model";
 
 export function template(css: string, bundle: string) {
   const script = bundle.replace(/<\/script/gi, "<\\/script");
-  const hash = createHash("sha256").update(script).digest("base64");
+  const hash = (text: string) => createHash("sha256").update(text).digest("base64");
   return html`<!doctype html>
 <html lang="en" data-color-mode="auto" data-light-theme="light" data-dark-theme="dark"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-${hash(css)}'; script-src 'sha256-${hash(script)}'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TaskRock roadmap</title>
 <style>${raw(css)}</style></head><body>

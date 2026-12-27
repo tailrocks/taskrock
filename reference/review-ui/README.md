@@ -1,6 +1,6 @@
 # Review UI reference
 
-This folder is the owner-approved reference for what the taskrock review UI must be. The owner approved the preview on 2026-12-08 (decision Z-D8). The source is the review page prototype at commit `c31c66a`, with the private plan data removed. It is a reference, not the product: it is outside the Cargo workspace. The required CI job **Review UI and offline roadmap** runs `mise run review-ui` from the repository root. It type-checks and builds this package, tests output paths and opens both plans offline in Chrome.
+This folder is the owner-approved reference for what the taskrock review UI must be. The owner approved the preview on 2026-12-08 (decision Z-D8). The source is the review page prototype at commit `c31c66a`, with the private plan data removed. It is a reference, not the product: it is outside the Cargo workspace. The required CI job **Review UI and offline roadmap** runs `mise run review-ui` from the repository root. It type-checks and builds this package, tests output paths and opens both plans offline in Chrome. It also runs the Rust command on a temporary copy of the print shop and opens its output in Chrome.
 
 The data is the taskrock plan itself (`data/taskrock-review.json`, `proposal-taskrock.json`). `reference.config.json` serves only that plan.
 
@@ -55,6 +55,10 @@ The prototype had a second plan with private company data, and tests and scripts
 Run `taskrock roadmap DIR` and open `DIR/ROADMAP.html` directly. It contains the plan text and proof,
 so share it only with people who can read the plan. The report's evaluation
 time sets “Today” and the next 24 hours. Opening a file never updates it.
+The comment after the doctype gives the SHA-256 digest of the embedded JSON
+before HTML escaping. If the browser lacks the plan zone or a timestamp uses
+second 60, the page displays all times in UTC and says so. Second 60 carries
+into the next minute, as it does in the reader.
 The template contains the complete renderer. A reader needs only a browser.
 With JavaScript off, the file shows the checked report as plain text.
 Rebuild the template once after changing the renderer.
@@ -104,7 +108,12 @@ appears on its deadline. The Done count includes legacy completions with
 an unrecorded observer. The status menu counts those separately and the
 Verified filter excludes them.
 
-The Tasks list opens on Open and shows 25 rows per page. Open tasks sort
+Projects also lists epics without a project. The Blockers count includes
+tasks on hold without a prerequisite. A held task that blocks another task
+counts once. Milestones has a Late view at `#/milestones?state=late`.
+
+The Tasks list opens on Open and shows 25 rows per page. Group headings
+count all matching tasks across pages. Search checks task titles and keys. Open tasks sort
 by deadline and completed tasks by most recent completion. Use ↑ or ↓ on a
 row link to move between tasks. The Details button opens Relationships in
 a side panel. Escape closes it and returns to the same row.

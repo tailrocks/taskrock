@@ -62,9 +62,9 @@ function counts(items: Item[]) {
   return {items:items.length, planned:total("planned"), in_work:total("in-work"), blocked:total("blocked"),
     done:total("done"), late:items.filter(i => i.late).length};
 }
-const report: Report = {
+export const edition: Report = {
   schema_version:2, complete:true, plan, items:[...projects,...goals,...tasks],
   evaluated_at_unix_seconds:Date.parse(time(0,13))/1000, evaluated_at_subsec_nanos:0, history:"unavailable",
   counts:{by_type:{Project:counts(projects), Epic:counts([]), Task:counts(tasks), Milestone:counts(goals)}},
 };
-console.log(JSON.stringify(report));
+if (import.meta.main) console.log(JSON.stringify(edition));

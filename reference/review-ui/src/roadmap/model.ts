@@ -49,9 +49,35 @@ export interface Report {
   items: Item[];
 }
 
+const leapSecond = (value?: string | null) => value?.slice(17, 19) === "60";
+
+export function instant(value: string) {
+  return leapSecond(value) ? Date.parse(value.slice(0, 17) + "59" + value.slice(19)) + 1000 : Date.parse(value);
+}
+
+function displayTime(report: Report) {
+  const formats = (timeZone: string, notice: string) => ({
+    timeZone, notice,
+    calendar: new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short" }),
+    clock: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }),
+  });
+  if (leapSecond(report.plan.cutoff) || report.items.some(i =>
+    leapSecond(i.deadline) || leapSecond(i.seen?.at) || leapSecond(i.started_at) ||
+    i.moves.some(m => leapSecond(m.from) || leapSecond(m.to) || leapSecond(m.at)))) {
+    return formats("UTC", "Times are shown in UTC. Second 60 rolls over to the next minute.");
+  }
+  try {
+    return formats(report.plan.zone, "");
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return formats("UTC", `Times are shown in UTC because this browser does not recognize ${report.plan.zone}.`);
+  }
+}
+
 export const open = (i: Item) => i.status !== "done";
+export const atRisk = (i: Item) => open(i) && (i.late || i.status === "blocked" || i.confidence !== "on-schedule");
 export const eventDate = (i: Item) => open(i) ? i.deadline : i.seen?.at ?? null;
-export const due = (i: Item) => i.deadline ? Date.parse(i.deadline) : Infinity;
+export const due = (i: Item) => i.deadline ? instant(i.deadline) : Infinity;
 export const legacy = (i: Item) => !open(i) && i.evidence === "legacy";
 export const verified = (i: Item) => !open(i) && i.seen !== null && i.evidence === "witnessed";
 export const actor = (value: string) => value.startsWith("agent:") ? `${value.slice(6)} (agent)` : value.replace(/^person:/, "");
@@ -63,7 +89,7 @@ export const route = (i: Item) => i.type === "Project" ? `#/project/${i.key}` : 
 function taskOrder(a: Item, b: Item) {
   if (open(a) !== open(b)) return open(a) ? -1 : 1;
   if (open(a)) return due(a) - due(b);
-  const completed = (item: Item) => item.seen ? Date.parse(item.seen.at) : -Infinity;
+  const completed = (item: Item) => item.seen ? instant(item.seen.at) : -Infinity;
   return completed(b) - completed(a);
 }
 
@@ -74,8 +100,7 @@ export class Snapshot {
   readonly milestones: Item[];
   readonly projects: Item[];
   readonly today: string;
-  private readonly calendar: Intl.DateTimeFormat;
-  private readonly clock: Intl.DateTimeFormat;
+  readonly display: ReturnType<typeof displayTime>;
 
   readonly at: number;
 
@@ -90,9 +115,7 @@ export class Snapshot {
         !Number.isFinite(new Date(this.at).getTime())) {
       throw new Error("Invalid report evaluation time.");
     }
-    const timeZone = report.plan.zone;
-    this.calendar = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short" });
-    this.clock = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
+    this.display = displayTime(report);
     this.today = this.day(this.at);
     const items = report.items;
     this.byKey = new Map(items.map(i => [i.key, i]));
@@ -128,12 +151,12 @@ export class Snapshot {
     return this.tasks.filter(i => this.ancestors(i).includes(root));
   }
 
-  day(time: number) { return this.calendar.format(time); }
+  day(time: number) { return this.display.calendar.format(time); }
   label(day: string) { return dayText(parseDay(this.today), day); }
   when(value: string | null) {
     if (!value || value === "unscheduled") return "Unscheduled";
-    const time = Date.parse(value);
-    return `${this.label(this.day(time))} · ${this.clock.format(time)}`;
+    const time = instant(value);
+    return `${this.label(this.day(time))} · ${this.display.clock.format(time)}`;
   }
 
   dateText(i: Item) {
@@ -146,12 +169,21 @@ export class Snapshot {
   }
 
   offset(date: string | null) {
-    return date ? dayIndex(parseDay(this.today), this.day(Date.parse(date))) - 1 : null;
+    return date ? dayIndex(parseDay(this.today), this.day(instant(date))) - 1 : null;
   }
 
   dateLabel(offset: number) {
     const today = parseDay(this.today);
     return dayText(today, dayAt(today, offset + 1));
+  }
+
+  get held() {
+    return this.tasks.filter(i => i.status === "blocked" && !i.waiting_on.length);
+  }
+
+  get blockerCount() {
+    const causes = this.blockers(this.tasks).map(([i]) => i);
+    return new Set([...causes, ...this.held]).size;
   }
 
   blockers(tasks: Item[]) {
@@ -184,7 +216,7 @@ export class Snapshot {
     if (open(i) && !i.late && offset !== null && offset >= 0 && offset < 7) flags.push("week");
     if (i.late) flags.push("late");
     if (open(i) && !i.late && this.withinDay(i)) flags.push("soon");
-    if (open(i) && cutoff && due(i) < Infinity && due(i) > Date.parse(cutoff)) flags.push("past");
+    if (open(i) && cutoff && due(i) < Infinity && due(i) > instant(cutoff)) flags.push("past");
     if (open(i) && !i.deadline) flags.push("unscheduled");
     if (legacy(i)) flags.push("legacy");
     if (verified(i)) flags.push("verified");

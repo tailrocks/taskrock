@@ -320,7 +320,7 @@ fn a_dated_milestone_can_start_tracking_a_task() -> TestResult {
         &item(
             "M",
             "Milestone",
-            &format!("parent = \"P\"\ndeadline = \"{FIRST}\""),
+            &format!("parent = \"P\"\ndeadline = \"{SECOND}\""),
         ),
     )?;
     save(root)?;
@@ -334,3 +334,6 @@ fn a_dated_milestone_can_start_tracking_a_task() -> TestResult {
     assert_eq!(report["items"][0]["deadline"], SECOND);
     Ok(())
 }
+
+#[path = "history_repairs.rs"]
+mod repairs;

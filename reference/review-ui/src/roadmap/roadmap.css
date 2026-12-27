@@ -31,6 +31,7 @@ header { background:var(--bgColor-inset); border-bottom:var(--line) }
 .mast { min-height:56px; padding:8px var(--pad) }
 .brand,nav a,.layouts a,.slices a,.tree>a,.counts a,.Box-header a,.name a,.row h2 a { color:inherit }
 .meta { margin-left:auto }
+.time-notice { padding:0 var(--pad) 8px }
 .switch { gap:1px; background:var(--bgColor-neutral-muted); padding:2px; border-radius:var(--radius) }
 .plain,.switch button { background:none; border:0; color:var(--muted); padding:0; min-width:30px; height:30px; border-radius:var(--radius) }
 .plain:hover,.switch button:hover,.tree>a:hover,.slices a:hover,.layouts a:hover,nav a:hover,.pagination a:hover { background:var(--hover); text-decoration:none }

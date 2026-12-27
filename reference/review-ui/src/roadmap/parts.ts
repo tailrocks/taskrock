@@ -54,6 +54,6 @@ export function relations(s: Snapshot, i: Item): Raw {
 export function progress(items: Item[]) {
   const done = items.filter(i => i.status === "done").length;
   const percent = items.length ? Math.round(100 * done / items.length) : 0;
-  return html`<div class="progress"><span class="Progress"><span style="width:${percent}%"></span></span>
+  return html`<div class="progress"><span class="Progress"><span data-percent="${percent}"></span></span>
     <span>${items.length ? `${percent}% complete · ${items.length - done} open · ${done} closed` : "No tasks"} </span></div>`;
 }

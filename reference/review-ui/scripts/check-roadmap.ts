@@ -110,6 +110,10 @@ for (const big of [true,false]) {
               document.querySelector('.overview .axis span:last-child').getBoundingClientRect().right) < 1`);
             if (big) await check(`document.querySelector('.overview [data-day="-1"]').innerText.includes('8 milestones')`);
           }
+          if (name === "milestones" && big) {
+            await check(`[...document.querySelectorAll('[data-list="open"] .Progress span')].some(bar =>
+              bar.getBoundingClientRect().width > 0 && bar.getBoundingClientRect().width < bar.parentElement.getBoundingClientRect().width)`);
+          }
           if (name === "project" && big) await check(`document.querySelector('${visible} .project-meta details summary').innerText === '16 more'`);
           if (out && [390,1440,2560].includes(width) && (theme !== "dark_dimmed" || width===1440)) {
             await b.screenshot(join(out, `${name}-${b.label}.png`));
@@ -176,6 +180,21 @@ for (const big of [true,false]) {
       await b.press("Escape");
       await b.waitFor("!document.querySelector('dialog[open]')");
       await check(`scrollY === ${y} && document.activeElement === document.querySelector('${visible} .entry:last-child button')`);
+      await b.evaluate("location.hash = '#/tasks?state=&by=status'");
+      const blocked = `document.querySelector('${visible} .group')?.innerText === "Blocked · 35"`;
+      await b.waitFor(blocked);
+      await check(blocked);
+      await b.mouseClick(`${visible} .pagination a[aria-label="Page 2"]`);
+      await b.waitFor(`document.querySelectorAll('${visible} .group').length === 2`);
+      await check(blocked);
+      await check(`document.querySelectorAll('${visible} [data-status=blocked]').length === 10`);
+      await b.evaluate("location.hash = '#/tasks?state=&q=fair'");
+      await b.waitFor(`document.querySelector('${visible} input').value === 'fair'`);
+      await check(`!document.querySelector('${visible} .entry') && !document.querySelector('${visible} .empty').hidden`);
+      await b.evaluate("location.hash = '#/milestones?state=late'");
+      await at("milestones");
+      await check(`document.querySelector('${visible} [data-scope=late]').getAttribute('aria-current') === 'true'`);
+      await check(`!document.querySelector('${visible} .empty').hidden`);
       await b.mouseClick("nav a[href='#/overview']");
       await at("overview");
       await b.mouseClick(`${visible} [data-filter=tomorrow]`);
@@ -230,6 +249,12 @@ for (const big of [true,false]) {
   await check(`!!document.querySelector('${visible} [data-info="T-Fold"]:not([hidden])')`);
   await b.press("Escape");
   await b.waitFor("!document.querySelector('dialog[open]')");
+  await b.mouseClick('nav a[href="#/projects"]');
+  await at("projects");
+  await b.evaluate("location.hash = '#/milestones?state=late'");
+  await at("milestones");
+  await check(`document.querySelectorAll('${visible} [data-list]:not([hidden]) article:not([hidden]) .late').length === 1`);
+  await check(`document.querySelector('${visible} [aria-current=true]').dataset.scope === "late"`);
   await b.mouseClick('nav a[href="#/projects"]');
   await at("projects");
   await click('a[href="#/project/P-Press"]', "project/P-Press");

@@ -17,7 +17,7 @@ fn plan() -> Result<Scratch> {
     fs::create_dir(folder.path().join("items"))?;
     fs::write(
         folder.path().join("items/project.md"),
-        "+++\nkey = \"P\"\ntype = \"Project\"\ntitle = \"Fold a sample\"\nstatus = \"planned\"\nconfidence = \"at-risk\"\n[engines.sample]\nproof_batch = \"internal-only-value\"\n+++\n\n## Outcome\n</pre><script>bad()</script>\n\n## Done when\n- [ ] `make press` produces a proof.\n",
+        "+++\nkey = \"P\"\ntype = \"Project\"\ntitle = \"Fold a sample\"\nstatus = \"planned\"\nconfidence = \"at-risk\"\n[engines.sample]\nissue = {id=\"internal-only-value\"}\n+++\n\n## Outcome\n</pre><script>bad()</script>\n\n## Done when\n- [ ] `make press` produces a proof.\n",
     )?;
     Ok(folder)
 }
@@ -49,6 +49,8 @@ fn publishes_escaped_report_without_a_runtime_or_external_assets() -> Result {
     }
     assert!(text.starts_with("<!doctype html>"));
     assert!(text.contains("default-src 'none'"));
+    assert!(text.contains("<!-- Report v2 SHA-256 "));
+    assert!(text.contains("style-src 'sha256-"));
     assert!(text.contains("script-src 'sha256-"));
     assert!(text.contains("Fold a sample"));
     assert!(text.contains("&quot;schema_version&quot;: 2"));

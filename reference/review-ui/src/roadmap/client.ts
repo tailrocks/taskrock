@@ -1,6 +1,6 @@
 import { renderMarkdown } from "../md";
 import { plural } from "../html";
-import { revealHidden } from "../hidden";
+import { describeHit, hiddenIn, revealHidden } from "../hidden";
 import { Snapshot, type Report } from "./model";
 import { pages } from "./pages";
 
@@ -12,6 +12,7 @@ source.remove();
 document.title = report.plan.id + " · TaskRock roadmap";
 
 const all = (selector: string, root: ParentNode = document) => Array.from(root.querySelectorAll<HTMLElement>(selector));
+for (const bar of all(".Progress [data-percent]")) bar.style.width = bar.dataset.percent + "%";
 const device = matchMedia("(prefers-color-scheme: dark)");
 function appearance(theme: string) {
   const system = device.matches ? "dark" : "light";
@@ -126,6 +127,8 @@ function directory(root: HTMLElement) {
     const visible = layout === "list" ? matches.slice((page-1)*25,page*25) : matches;
     rows.replaceChildren();
     if (group) {
+      const totals = new Map<string, number>();
+      for (const row of matches) totals.set(label(row), (totals.get(label(row)) ?? 0) + 1);
       const keys = group === "status" ? statuses.keys() : new Set(visible.map(label));
       for (const key of keys) {
         const items = visible.filter(el => label(el) === key);
@@ -133,7 +136,7 @@ function directory(root: HTMLElement) {
         const lane = document.createElement("section");
         const heading = document.createElement("h3");
         heading.className = "group";
-        heading.textContent = (group === "status" ? statuses.get(key) : key) + "  ·  " + items.length;
+        heading.textContent = (group === "status" ? statuses.get(key) : key) + "  ·  " + (totals.get(key) ?? 0);
         lane.append(heading,...items);
         rows.append(lane);
       }
@@ -220,13 +223,25 @@ function navigate(initial = false) {
     else a.removeAttribute("aria-current");
   }
   if (!view) return;
-  const scope = query().get("state") === "done" ? "done" : "open";
-  for (const el of all("[data-list]", view)) el.hidden = el.dataset.list !== scope;
-  for (const el of all("[data-scope]", view)) el.setAttribute("aria-current", String(el.dataset.scope === scope));
+  if (active === "milestones") {
+    const requested = query().get("state");
+    const scope = requested === "done" || requested === "late" ? requested : "open";
+    for (const el of all("[data-list]", view)) el.hidden = el.dataset.list !== (scope === "done" ? "done" : "open");
+    for (const el of all("[data-late]", view)) el.hidden = scope === "late" && el.dataset.late !== "true";
+    for (const el of all("[data-scope]", view)) el.setAttribute("aria-current", String(el.dataset.scope === scope));
+    view.querySelector<HTMLElement>(".empty")!.hidden = !!view.querySelector("[data-list]:not([hidden]) article:not([hidden])");
+  }
   for (const pre of all("pre.markdown", view)) {
     const body = document.createElement("div");
     body.className = "markdown markdown-body";
-    body.innerHTML = renderMarkdown(pre.textContent ?? "").value;
+    const text = pre.textContent ?? "";
+    const hits = hiddenIn("body", text);
+    if (hits.length) {
+      const notice = document.createElement("p");
+      notice.textContent = hits.map(describeHit).join(" · ");
+      pre.before(notice);
+    }
+    body.innerHTML = renderMarkdown(text).value;
     for (const img of all("img", body)) img.remove();
     for (const a of all("a", body)) a.replaceWith(...a.childNodes);
     pre.replaceWith(body);

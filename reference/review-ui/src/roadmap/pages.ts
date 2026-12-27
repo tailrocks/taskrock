@@ -52,13 +52,14 @@ export function pages(s: Snapshot) {
   const plan = s.report.plan;
   const nav = [
     ["Overview", "book"], ["Projects", "project", s.projects.length], ["Tasks", "issue-opened", s.tasks.filter(open).length],
-    ["Blockers", "blocked", s.blockers(s.tasks).length], ["Milestones", "milestone", s.milestones.filter(open).length],
+    ["Blockers", "blocked", s.blockerCount], ["Milestones", "milestone", s.milestones.filter(open).length],
   ] as const;
   const view = (path: string, content: Raw, tab?: string) => html`<section ${tab && html`data-tab="${tab}"`} tabindex="-1" id="${path.slice(1)}" class="view">${content}</section>`;
   return html`<header>
     <div class="mast"><a class="brand" href="#/overview">TaskRock</a> / <b>${plan.id}</b>
-      <span class="meta">Offline · ${s.today} · ${s.when(new Date(s.at).toISOString()).split(" · ").at(-1)} ${plan.zone}</span>
+      <span class="meta">Offline · ${s.today} · ${s.when(new Date(s.at).toISOString()).split(" · ").at(-1)} ${s.display.timeZone}</span>
       ${appearance()}</div>
+    ${s.display.notice && html`<p class="time-notice">${s.display.notice}</p>`}
     <nav class="UnderlineNav" aria-label="Plan">${nav.map(([n,glyph,count]) => html`<a href="#/${n.toLowerCase()}">
       ${icon(glyph)} ${n} ${count !== undefined && counter(count)}</a>`)}</nav>
     </header><main>
@@ -69,7 +70,7 @@ export function pages(s: Snapshot) {
       ${view("#/tasks",html`<h1>Tasks</h1>${directory(s,s.tasks,"tasks")}`)}
       ${view("#/milestones",milestones(s))}
       ${view("#/blockers",blockers(s))}
-      ${s.report.items.map(i => view(route(i), i.type === "Project" ? projectPage(s,i) : issuePage(s,i), i.type === "Milestone" ? "milestones" : undefined))}
+      ${s.report.items.map(i => view(route(i), i.type === "Project" ? projectPage(s,i) : issuePage(s,i), i.type === "Milestone" ? "milestones" : i.type === "Epic" ? "projects" : undefined))}
       <div hidden id="missing">Page not found. <a href="#/overview">Return to the overview</a></div>
     </main>`;
 }

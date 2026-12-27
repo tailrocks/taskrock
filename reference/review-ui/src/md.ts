@@ -52,6 +52,7 @@ const marked = new Marked({
   gfm: true,
   tokenizer: { table: widenTable },
   renderer: {
+    def: ({ raw }: Tokens.Def) => `<pre>${esc(raw.trimEnd())}</pre>\n`,
     html: ({ text, block }: Tokens.HTML | Tokens.Tag) => (block ? `<p>${esc(text.trim())}</p>\n` : esc(text)),
     code(this: Renderer, t: Tokens.Code) {
       const info = t.codeBlockStyle === "indented" ? "" : fenceInfo(t.raw);

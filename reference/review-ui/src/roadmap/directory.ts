@@ -1,5 +1,5 @@
 import { html, plural } from "../html";
-import { actor, eventDate, legacy, open, outcome, owners, repos, route, type Item, type Snapshot } from "./model";
+import { actor, atRisk, eventDate, instant, legacy, open, outcome, owners, repos, route, type Item, type Snapshot } from "./model";
 import { filters, nextAction, slices } from "./overview";
 import { badge, confidence, counter, late, link, links, progress, relations, select, stateIcon, title } from "./parts";
 import { icon } from "./primer";
@@ -7,10 +7,10 @@ import { icon } from "./primer";
 function entry(s: Snapshot, i: Item) {
   const waiting = i.waiting_on.map(k => s.item(k));
   const date = eventDate(i);
-  return html`<article class="entry" data-key="${i.key}" data-name="${i.id} ${i.title}" data-state="${s.filters(i).join(" ")}"
+  return html`<article class="entry" data-key="${i.key}" data-name="${i.key} ${i.title}" data-state="${s.filters(i).join(" ")}"
     data-owner="${JSON.stringify(owners(i))}" data-org="${JSON.stringify(orgs(i))}" data-status="${i.status}"
     data-epic="${s.ancestors(i).map(a => a.key).join(" ")}" data-assignee="${owners(i).map(actor).join(", ")}"
-    data-steps="Step ${(s.steps.get(i.id) ?? 0) + 1}" data-date="${date ? s.day(Date.parse(date)) : "Unscheduled"}"
+    data-steps="Step ${(s.steps.get(i.id) ?? 0) + 1}" data-date="${date ? s.day(instant(date)) : "Unscheduled"}"
     data-repo="${i.repo ?? "Local"}" data-offset="${s.dayOffset(i) ?? ""}">
     <div class="card-key">${stateIcon(i)} ${i.repo ?? "Local"} #${i.key}</div>
     <div class="name">${stateIcon(i)} <div><h3>${link(i)}</h3> ${late(i)}
@@ -113,7 +113,7 @@ export function directory(s: Snapshot, tasks: Item[], kind: "overview" | "projec
 
 export function projectPage(s: Snapshot, p: Item) {
   const tasks = s.leaves(p);
-  const risks = tasks.filter(i => open(i) && (i.late || i.status === "blocked" || i.confidence !== "on-schedule"));
+  const risks = tasks.filter(atRisk);
   const goals = s.milestones.filter(m => m.parent === p.key || tasks.some(t => t.milestone === m.key || m.tracks === t.key));
   const nearest = goals.find(open) ?? goals[0];
   const rest = goals.filter(m => m !== nearest);

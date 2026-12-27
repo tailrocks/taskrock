@@ -107,4 +107,5 @@ bun test scripts/build-output.test.ts scripts/roadmap.test.ts
 bun scripts/roadmap.ts ../../crates/taskrock/fixtures/plan-markdown/print-shop.json dist/ROADMAP.html
 bun scripts/roadmap.ts dist/edition.json dist/LARGE.html
 bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html
+bun scripts/check-roadmap-command.ts
 """

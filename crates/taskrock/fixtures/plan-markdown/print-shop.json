@@ -243,7 +243,9 @@
       "late": false,
       "engines": {
         "sample": {
-          "proof_batch": "proof-8"
+          "issue": {
+            "id": "proof-8"
+          }
         }
       },
       "body": "## Outcome\nThe press sees how many pages to fold.\n\n## Done when\n- [ ] `make count-test` returns 16.\n",
