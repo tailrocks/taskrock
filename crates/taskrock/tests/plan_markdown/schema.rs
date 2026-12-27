@@ -158,3 +158,40 @@ fn schema_pairs_require_nonempty_sides() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn schema_bases_and_scope_accept_the_same_repository_paths() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    for repo in [
+        "group/sub/project",
+        "group",
+        "group//project",
+        "group/../project",
+        "group/sub/",
+    ] {
+        let base = format!("{repo}@abc123/db.sql#3");
+        let body = format!(
+            "
+## Schemas
+
+```sql S1 add after press.b base={base}
+CREATE TABLE press.b (pages integer);
+```
+"
+        );
+        write(
+            root,
+            "items/project.md",
+            &(item("P", "Project", &format!("repo = \"{repo}\"")) + &body),
+        )?;
+        if repo == "group/sub/project" {
+            let report = valid(root)?;
+            assert_eq!(report["items"][0]["schemas"][0]["after"]["base"], base);
+        } else {
+            invalid(root, "repo")?;
+            invalid(root, "schema-fence")?;
+        }
+    }
+    Ok(())
+}

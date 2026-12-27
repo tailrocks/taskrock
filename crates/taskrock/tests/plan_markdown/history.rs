@@ -334,3 +334,6 @@ fn a_dated_milestone_can_start_tracking_a_task() -> TestResult {
     assert_eq!(report["items"][0]["deadline"], SECOND);
     Ok(())
 }
+
+#[path = "history_repairs.rs"]
+mod repairs;

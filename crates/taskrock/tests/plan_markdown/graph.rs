@@ -129,7 +129,8 @@ fn blocked_status_restores_work_after_prerequisite_completion() -> TestResult {
             "T",
             "Task",
             "parent = \"P\"\nblocked_by = [\"Prior\"]\nstarted_at = \"2027-01-01T10:30:00Z\"",
-        ),
+        )
+        .replace("status = \"planned\"", "status = \"blocked\""),
     )?;
     assert_eq!(by_key(&valid(root)?, "T")?["status"], "blocked");
     write(
