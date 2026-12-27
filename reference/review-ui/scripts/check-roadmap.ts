@@ -20,7 +20,7 @@ async function click(selector: string, target: string) {
 }
 try {
   b.on("Network.requestWillBeSent", ({ request }) => {
-    if (request && typeof request === "object" && "url" in request && !String(request.url).startsWith(url)) requests.push(String(request.url));
+    if (request && typeof request === "object" && "url" in request && String(request.url).split("#")[0] !== url) requests.push(String(request.url));
   });
   await b.send("Network.enable");
   await b.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -60,6 +60,11 @@ try {
   await click('dl a[href$="/T-Fold"]', "issue/paper-fair/T-Fold");
   await b.mouseClick("nav a[href='#/overview']");
   await at("overview");
+  await click(".metric.verified", "tasks");
+  await check(`document.querySelector('${visible} select[name=state]').value === "verified"`);
+  await check(`document.querySelector('${visible} .empty').hidden === false`);
+  await b.mouseClick("nav a[href='#/overview']");
+  await at("overview");
   await click(".metric.late", "tasks");
   await check(`document.querySelectorAll('${visible} [data-key]').length === 1`);
   await b.mouseClick(`${visible} button[type=reset]`);
@@ -83,6 +88,7 @@ try {
   await b.mouseClick('nav a[href="#/projects"]');
   await at("projects");
   await click('a[href="#/project/P-Press"]', "project/P-Press");
+  await check(`!!document.querySelector('${visible} a[href$="/M-Sample"]')`);
   await click('.tree a[href*="epic="]', "project/P-Press");
   const selected = `document.querySelector('${visible} .tree a[aria-current=true]').hash.includes('E-Proofs')`;
   await b.waitFor(selected);
