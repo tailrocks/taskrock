@@ -8,11 +8,10 @@ const REPAIRS: &[(&str, Entry)] = &[
     ("a TOML typo", ("T", "Task", "deadline = \"")),
     ("an item without a type", ("T", "", "")),
     (
-        "an unquoted date",
-        ("T", "Task", "deadline = 2027-02-20T16:00:00+07:00"),
+        "an unquoted day without a time",
+        ("T", "Task", "deadline = 2027-02-20"),
     ),
     ("a repeated TOML key", ("T", "Task", "title = \"Again\"")),
-    ("an unknown field", ("T", "Task", "bogus = 1")),
     (
         "a misspelt tracked task",
         ("M", "Milestone", "tracks = \"TT\""),
@@ -32,6 +31,16 @@ const REPAIRS: &[(&str, Entry)] = &[
 ];
 
 const CHANGES: &[Change] = &[
+    Change {
+        why: "a readable date gets its quotes",
+        before: &[("T", "Task", "deadline = @feb")],
+        after: &[("T", "Task", "deadline = \"@feb\"")],
+    },
+    Change {
+        why: "an unknown field is removed",
+        before: &[("T", "Task", "bogus = 1\ndeadline = \"@feb\"")],
+        after: &[("T", "Task", "deadline = \"@feb\"")],
+    },
     Change {
         why: "a milestone starts tracking a task that moved before",
         before: &[
@@ -170,10 +179,10 @@ fn every_repair_of_a_broken_baseline_passes_and_names_the_file() -> TestResult {
         };
         for stage in 0..3 {
             let report = report(root)?;
-            let named = named(&report, &file);
-            let incomplete =
-                why == "an unknown field" || (report["history"] == "incomplete" && named);
-            if report["complete"] != true || !incomplete {
+            if report["complete"] != true
+                || report["history"] != "incomplete"
+                || !named(&report, &file)
+            {
                 wrong.push(format!("{why}, {stage} commits later: {report:#}"));
             }
             save(root)?;
