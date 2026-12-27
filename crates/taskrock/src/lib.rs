@@ -1,6 +1,7 @@
 //! taskrock: plan and run agent work on GitHub Issues and Projects.
 
 pub mod apply;
+mod check;
 pub mod claim;
 pub mod cli;
 pub mod config;
@@ -13,6 +14,7 @@ pub mod gh;
 pub mod github;
 pub mod handoff;
 pub mod link;
+pub mod plan;
 pub mod pr;
 pub mod projects;
 pub mod ready;
@@ -20,8 +22,6 @@ pub mod scratch;
 pub mod setup;
 pub mod stack;
 pub mod template;
-
-use std::path::Path;
 
 use crate::gh::Gh;
 
@@ -34,13 +34,10 @@ pub fn run(cli: &cli::Cli, gh: &dyn Gh) -> Result<u8, error::Error> {
     match &cli.command {
         cli::Command::Check {
             path,
+            json,
             coverage,
             config,
-        } => {
-            let text = check(path, *coverage, config.as_deref())?;
-            println!("{text}");
-            Ok(0)
-        }
+        } => check::run(path, *json, *coverage, config.as_deref()),
         cli::Command::Apply { draft, dry_run } => {
             let options = apply::Options {
                 dry_run: *dry_run,
@@ -107,20 +104,5 @@ pub fn run(cli: &cli::Cli, gh: &dyn Gh) -> Result<u8, error::Error> {
             Ok(0)
         }
         cli::Command::Pr { command } => pr::run(gh, command),
-    }
-}
-
-fn check(path: &Path, coverage: bool, config_file: Option<&Path>) -> Result<String, error::Error> {
-    if path.is_file() {
-        return config::check::run(path);
-    }
-    let config = match config_file {
-        Some(file) => config::parse::read(file)?,
-        None => config::default(),
-    };
-    if coverage {
-        draft::coverage::run(path, &config)
-    } else {
-        draft::check::run(path, &config)
     }
 }

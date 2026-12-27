@@ -16,10 +16,13 @@ pub struct Cli {
 /// The commands of taskrock.
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Check a draft or a config file against the rules. Uses no network.
+    /// Check a Markdown plan, a draft, or a config file. Uses no network.
     Check {
-        /// A draft folder, or a taskrock.toml file.
+        /// A Markdown plan folder, draft folder, or taskrock.toml file.
         path: PathBuf,
+        /// Print the Markdown plan report as JSON.
+        #[arg(long, conflicts_with_all = ["coverage", "config"])]
+        json: bool,
         /// Print a read-only coverage report of the draft instead.
         #[arg(long)]
         coverage: bool,
