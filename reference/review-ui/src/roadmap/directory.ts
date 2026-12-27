@@ -28,7 +28,7 @@ function entry(s: Snapshot, i: Item) {
 const orgs = (i: Item) => repos(i).map(r => r.split("/")[0] ?? "");
 
 function controls(tasks: Item[]) {
-  const options = (values: string[]) => new Map(values.sort().map(v => [v,v]));
+  const options = (values: string[]) => new Map(values.sort((a, b) => a.localeCompare(b, "en")).map(v => [v, v]));
   return html`<form class="interactive line" role="search"><label>${icon("search")}<input class="form-control" type="search" name="q"
     placeholder="Filter by title or key" aria-label="Task key or title" aria-keyshortcuts="/"></label>
     ${select("state", "All states", filters)}${select("owner", "Assignees", options(tasks.flatMap(owners)))}
