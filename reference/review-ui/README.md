@@ -82,41 +82,75 @@ bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html
 
 The last command uses local Chrome with networking disabled for the page.
 Pass a directory outside the repository as a third argument for screenshots.
-The overview counts only tasks. The blocked milestone tracks the late fold
-task, so it appears separately. In a project or Tasks, press `/` to find a
-task and Enter to open the first result. If the status filter hides all
-matches, choose **Show matches in all states** to keep your other filters.
-Back restores the filtered list.
+The functions named below are in `src/roadmap/`.
+
+The overview counts only tasks (`slices` in `overview.ts`, from `Snapshot.tasks`).
+A milestone is not a task. A blocked milestone is listed under Other blocked
+items on the Blockers page (`blockers` in `overview.ts`). On the Overview, in a
+project or on Tasks, press `/` to find a task. Enter opens the first result
+(`directory` in `client.ts`). If the status filter hides all matches, choose
+**Show matches in all states** to keep your other filters (`update` in
+`client.ts`). Back restores the filtered list, because the filters stay in the
+address (`replace` in `client.ts`).
 
 The second command-line example creates a fictional snapshot for exercising
 the renderer. It has 200 tasks, 12 projects and 18 milestones. It supplies
 the fields the renderer consumes and does not test the Markdown reader.
 
-Overview starts with blocked tasks when there are any. Each task belongs
-to one status. A late task can also be blocked. The date views count those
-same tasks separately. Tomorrow means the next calendar day in the plan
-zone. Due in 24h starts at the snapshot instant. The seven-day view includes
-the rest of today and the next six calendar days. Blockers are ranked by
-distinct waiting tasks, then by deadline. Next picks an actionable blocker
-first. The board scrolls each status column independently. On a phone,
-swipe across the board to reach the other columns.
+The Overview opens on the Blocked filter when any task is blocked. Otherwise
+it opens on the status of the open task due first, or on Done when no task is
+open (`directory` in `directory.ts`). Each task has one status (`Item.status`
+in `model.ts`). A late task can also be blocked. Late means not Done and past
+its deadline (`late` in `report.rs`). The date views count the same tasks
+separately, so one task can appear in several (`Snapshot.filters`).
 
-The roadmap includes the cutoff and every day from the first event to
-the last, including today. Spans over 120 days use equal columns of one
-or more weeks. Completed work appears on its completion date. Open work
-appears on its deadline. The Done count includes legacy completions with
-an unrecorded observer. The status menu counts those separately and the
-Verified filter excludes them.
+Tomorrow means the next calendar day in the plan zone (`Snapshot.filters`).
+If the browser does not know the zone, or the report has a leap second, days
+and times use UTC (`displayTime` in `model.ts`). Due in 24h starts at the
+snapshot instant. A task counts when it is open, not late, and due before the
+snapshot plus 24 hours. A deadline exactly 24 hours away counts when its
+fraction of a second is not after the snapshot's (`Snapshot.filters`). The
+seven-day view includes the rest of today and the next six calendar days
+(`Snapshot.filters`).
 
-Projects also lists epics without a project. The Blockers count includes
-tasks on hold without a prerequisite. A held task that blocks another task
-counts once. Milestones has a Late view at `#/milestones?state=late`.
+Blockers are ranked by the number of distinct open tasks that wait on them,
+then by deadline (`Snapshot.blockers`). Next picks an actionable blocker
+first. Then it picks an actionable task, then any blocker, then any open task
+(`nextAction` in `overview.ts`). An actionable item is open, not Blocked, and
+has no hold and no prerequisite. The board scrolls each status column
+independently (`.rows section` in `roadmap.css`). On a phone, swipe across the
+board to reach the other columns.
 
-The Tasks list opens on Open and shows 25 rows per page. Group headings
-count all matching tasks across pages. Search checks task titles and keys. Open tasks sort
-by deadline and completed tasks by most recent completion. Use ↑ or ↓ on a
-row link to move between tasks. The Details button opens Relationships in
-a side panel. Escape closes it and returns to the same row.
+The roadmap covers every day from the earliest of today, the cutoff and the
+task and milestone dates, to the latest of them (`roadmapAxis` in
+`directory.ts`). Spans over 120 days use equal columns of one or more weeks
+(`roadmapAxis`). Completed work appears on its completion date. Open work
+appears on its deadline. Work with no such date appears in the Unscheduled
+column (`eventDate` and `Snapshot.dayOffset` in `model.ts`).
+
+The Done count includes legacy completions with an unrecorded observer
+(`Evidence::classify` in `wire.rs`; `legacy` in `model.ts`). The status menu
+lists them separately as Legacy completions (`controls` in `directory.ts`).
+The Verified filter excludes them (`verified` in `model.ts`).
+
+Projects also lists epics without a project (`projects` in `overview.ts`).
+The Blockers count is the number of items that open tasks wait on, plus the
+tasks that are Blocked and wait on nothing. A task in both groups counts once
+(`Snapshot.blockerCount` and `Snapshot.held`). Milestones has a Late view at
+`#/milestones?state=late`. It lists the open milestones that are late
+(`milestones` in `overview.ts`; `navigate` in `client.ts`).
+
+The Tasks list opens on Open and shows 25 rows per page (`directory` in
+`directory.ts`; `update` in `client.ts`). Group headings count all matching
+tasks across pages (`update`). Search checks task titles and keys, without
+regard to case (`update`). Open tasks come first, earliest deadline first, and
+open tasks with no deadline come last. Completed tasks follow, most recent
+completion first (`taskOrder` in `model.ts`). While focus is in a row, ↑ or ↓
+moves to the link of the previous or next row (the `keydown` handler in
+`client.ts`). The Details button opens the task's details, with its
+relationships, in a side panel (`directory` in `client.ts`). Escape closes the
+panel. The browser normally returns focus to the Details button of the same
+row. No code here sets that focus.
 
 [Primer and Octicons licences](PRIMER-LICENSES.md) also travel in the HTML.
 The generator inlines Primer Primitives, Primer CSS base, buttons, labels,
