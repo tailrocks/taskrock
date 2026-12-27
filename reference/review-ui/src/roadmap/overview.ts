@@ -1,6 +1,6 @@
 import { html, plural } from "../html";
 import { open, outcome, route, states, verified, type Item, type Snapshot } from "./model";
-import { badge, confidence, counter, late, link, links, progress, relations, stateIcon } from "./parts";
+import { badge, confidence, counter, late, link, progress, relations, stateIcon } from "./parts";
 import { icon } from "./primer";
 
 export const filters = new Map([
@@ -70,7 +70,7 @@ export function blockers(s: Snapshot) {
   const row = (i: Item, waiting?: Set<Item>) => html`<article class="row">
     <div class="line">${stateIcon(i)} <h2>${link(i)}</h2> ${waiting && html`<span class="IssueLabel blocked">Blocks ${waiting.size}</span>`} ${late(i)}</div>
     <div class="muted">#${i.key} · ${i.repo ?? "Local"} · ${s.when(i.deadline)}</div>
-    ${waiting ? html`<details><summary>Show waiting tasks</summary>${links([...waiting])}</details>` : relations(s,i)}
+    ${waiting ? html`<details><summary>Show waiting tasks</summary>${[...waiting].map(task => html`<div class="waiting">${stateIcon(task)} ${link(task)}</div>`)}</details>` : relations(s,i)}
   </article>`;
   return html`<h1>Blockers</h1><div class="Box"><div class="Box-header">
     <strong>Blocking ${counter(ranked.length)}</strong>

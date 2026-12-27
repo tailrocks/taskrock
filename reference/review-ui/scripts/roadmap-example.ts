@@ -47,6 +47,10 @@ const tasks = Array.from({length:200},(_,n) => {
     issue.seen = { by:"person:editor", at:time(-1-n%9), proof:"The signed proof is in the workshop ledger." };
     issue.body = issue.body.replace("[ ]","[x]");
   }
+  if (n === 199) {
+    issue.seen = { by:"legacy:unknown", at:time(-1), proof:"The archive lists a completion date only." };
+    issue.body += "\n## Notes\n\n" + "版".repeat(400) + " **proof** \u200B </pre><script>invalid()</script>\n";
+  }
   return issue;
 });
 for (const task of tasks) for (const key of task.waiting_on) tasks.find(t=>t.key===key)!.blocks.push(task.key);

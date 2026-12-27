@@ -1,5 +1,15 @@
 import { renderMarkdown } from "../md";
 import { plural } from "../html";
+import { revealHidden } from "../hidden";
+import { Snapshot, type Report } from "./model";
+import { pages } from "./pages";
+
+const source = document.getElementById("report")!;
+const report: Report = JSON.parse(source.textContent!, (_, value) => typeof value === "string" ? revealHidden(value) : value);
+const snapshot = new Snapshot(report, Number(source.dataset.at));
+source.insertAdjacentHTML("afterend", pages(snapshot).value);
+source.remove();
+document.title = report.plan.id + " · TaskRock roadmap";
 
 const all = (selector: string, root: ParentNode = document) => Array.from(root.querySelectorAll<HTMLElement>(selector));
 const device = matchMedia("(prefers-color-scheme: dark)");
@@ -59,6 +69,13 @@ function replace(params: URLSearchParams) {
 const inventory = new WeakMap<HTMLElement, HTMLElement[]>();
 const statuses = new Map([["blocked","Blocked"],["in-work","In progress"],["planned","Todo"],["done","Done"]]);
 
+function sizeBoard() {
+  const board = document.querySelector<HTMLElement>('.view:not([hidden]) [data-layout=board] .rows');
+  if (board) board.style.setProperty("--board-top", (board.getBoundingClientRect().top + scrollY) + "px");
+}
+window.addEventListener("resize", sizeBoard);
+document.addEventListener("toggle", sizeBoard, true);
+
 function directory(root: HTMLElement) {
   const form = root.querySelector("form")!;
   const rows = root.querySelector<HTMLElement>(".rows")!;
@@ -86,12 +103,21 @@ function directory(root: HTMLElement) {
   }
   function update() {
     const p = fields();
-    const matches = entries.filter(({ dataset: d }) => {
+    const candidates = entries.filter(({ dataset: d }) => {
       for (const k of ["owner", "org"]) if (p.get(k) && !JSON.parse(d[k]!).includes(p.get(k))) return false;
       return (!p.has("epic") || d.epic!.split(" ").includes(p.get("epic")!))
-        && (!p.get("state") || d.state!.split(" ").includes(p.get("state")!))
         && d.name!.toLowerCase().includes(p.get("q")?.trim().toLowerCase() ?? "");
     });
+    const filter = p.get("state");
+    const matches = filter ? candidates.filter(el => el.dataset.state!.split(" ").includes(filter)) : candidates;
+    const more = root.querySelector<HTMLAnchorElement>(".all-matches")!;
+    more.hidden = !candidates.length || !!matches.length;
+    if (!more.hidden) {
+      const wider = new URLSearchParams(p);
+      wider.set("state", "");
+      more.href = "#" + path() + "?" + wider;
+      more.textContent = "Show " + plural(candidates.length, "match", "matches") + " in all states";
+    }
     const group = layout === "board" ? "status" : layout === "roadmap" ? "" : p.get("by") ?? "";
     const label = (el: HTMLElement) => el.dataset[group] ?? "";
     if (group) matches.sort((a,b) => label(a).localeCompare(label(b),"en",{numeric:true}));
@@ -112,6 +138,7 @@ function directory(root: HTMLElement) {
         rows.append(lane);
       }
     } else rows.append(...visible);
+    if (layout === "board") sizeBoard();
     if (layout === "roadmap") timeline(root,visible);
     root.querySelector(".counts [aria-live]")!.textContent = plural(matches.length,"task");
     root.querySelector<HTMLElement>(".empty")!.hidden = !!matches.length;
@@ -168,14 +195,15 @@ function directory(root: HTMLElement) {
 }
 
 function timeline(root: HTMLElement, entries: HTMLElement[]) {
-  const days = all("[data-day]",root).map(el => el.dataset.day!);
+  const days = all("[data-day]",root).map(el => Number(el.dataset.day));
+  const step = (days[1] ?? 1) - (days[0] ?? 0);
   const canvas = root.querySelector<HTMLElement>(".canvas")!;
-  const today = days.indexOf("0");
+  const today = days.indexOf(0);
   canvas.style.setProperty("--days",String(days.length+1));
   canvas.style.setProperty("--today",String(today));
   for (const entry of entries) {
     const day = entry.dataset.offset!;
-    entry.style.setProperty("--day",String(day ? days.indexOf(day) : days.length));
+    entry.style.setProperty("--day",String(day ? today + Math.floor(Number(day) / step) : days.length));
   }
   canvas.scrollLeft = today * 144;
 }
@@ -186,7 +214,7 @@ function navigate(initial = false) {
   for (const el of views) el.hidden = el !== view;
   document.getElementById("missing")!.hidden = !!view;
   const active = path().split("/")[1];
-  const tab = active === "project" ? "projects" : active === "issue" ? "tasks" : active;
+  const tab = view?.dataset.tab ?? (active === "project" ? "projects" : active === "issue" ? "tasks" : active);
   for (const a of document.querySelectorAll("nav a")) {
     if (a.getAttribute("href") === `#/${tab}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");

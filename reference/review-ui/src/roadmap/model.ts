@@ -1,5 +1,5 @@
 import { dayAt, dayIndex, dayText, parseDay } from "../dates";
-import { depths } from "../mapdata";
+import { depths } from "../depths";
 
 export const states = { blocked: "Blocked", "in-work": "In progress", planned: "Todo", done: "Done" };
 export interface Item {
@@ -37,7 +37,9 @@ export interface Report {
 
 export const open = (i: Item) => i.status !== "done";
 export const due = (i: Item) => i.deadline ? Date.parse(i.deadline) : Infinity;
-export const verified = (i: Item) => !open(i) && i.seen !== null;
+export const legacy = (i: Item) => !open(i) && i.seen?.by === "legacy:unknown";
+export const verified = (i: Item) => !open(i) && i.seen !== null && !legacy(i);
+export const actor = (value: string) => value.replace(/^person:/, "");
 export const owners = (i: Item) => i.owners.length ? i.owners : ["Unassigned"];
 export const repos = (i: Item) => i.repo ? [i.repo, ...i.repos] : i.repos;
 export const outcome = (i: Item) => i.body.match(/^## Outcome[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1]?.trim() ?? "";
@@ -98,7 +100,10 @@ export class Snapshot {
   }
 
   dayOffset(i: Item) {
-    const date = i.seen?.at ?? i.deadline;
+    return this.offset(i.seen?.at ?? i.deadline);
+  }
+
+  offset(date: string | null) {
     return date ? dayIndex(parseDay(this.today), this.day(Date.parse(date))) - 1 : null;
   }
 
@@ -130,6 +135,7 @@ export class Snapshot {
     if (open(i) && due(i) >= this.at && due(i) <= this.at + 86400000) flags.push("soon");
     if (open(i) && cutoff && due(i) < Infinity && due(i) > Date.parse(cutoff)) flags.push("past");
     if (open(i) && !i.deadline) flags.push("unscheduled");
+    if (legacy(i)) flags.push("legacy");
     if (verified(i)) flags.push("verified");
     if (i.confidence === "goal-unproven") flags.push("unproven");
     return flags;

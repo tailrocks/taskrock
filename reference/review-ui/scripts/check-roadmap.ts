@@ -37,6 +37,18 @@ for (const big of [true,false]) {
     await check(`document.querySelector('.slices h2 .Counter').textContent === '${big ? 200 : 2}'`);
     const first = big ? "Approve the exhibition proofs" : "Expose the page count";
     const delayed = big ? "Proof the cover for edition 1" : "Fold a sample";
+    const search = async (term: string, key: string) => {
+      await b.send("Input.dispatchKeyEvent", { type:"rawKeyDown", key:"/", code:"Slash" });
+      await b.send("Input.insertText", { text: term });
+      await check(`document.querySelector('${visible} .all-matches').innerText === 'Show 1 match in all states'`);
+      await b.mouseClick(`${visible} .all-matches`);
+      await b.waitFor(`!!document.querySelector('${visible} [data-key="${key}"]')`);
+      await check(`document.querySelector('${visible} input').value === '${term}' && document.querySelectorAll('${visible} [data-key]').length === 1`);
+    };
+    await search(big ? "T-36" : "count", big ? "T-36" : "T-Count");
+    await b.mouseClick("nav a[href='#/tasks']");
+    await at("tasks");
+    if (big) await search("T-150", "T-150");
     const routes = {
       overview:"overview", project:big ? "project/P-1" : "project/P-Press",
       task:big ? "issue/edition-fair/T-36" : "issue/paper-fair/T-Count",
@@ -58,7 +70,21 @@ for (const big of [true,false]) {
             await check(`[...document.querySelectorAll('.slices div:first-of-type a, .next a, .overview .entry:first-child .needs a')].every(el=>el.getBoundingClientRect().bottom < innerHeight && el.getBoundingClientRect().height > 0)`);
             await check(`document.querySelector('.overview .entry .needs a').textContent === '${first}' && document.querySelector('.next a').textContent === '${first}'`);
             await check(`document.querySelector('.next .late + a').textContent === '${delayed}'`);
+            await check(`document.querySelector('.slices [data-filter=tomorrow] .Counter').getBoundingClientRect().height > 0`);
+            await check(`!document.querySelector('.overview .entry .assignee').innerText.includes("person:")`);
           }
+          if (name === "board" && big) {
+            await check(`[...document.querySelectorAll('.overview .rows section')].every(col => col.scrollHeight > col.clientHeight && col.clientHeight <= innerHeight && getComputedStyle(col).overflowY === "auto")`);
+            await check(`document.querySelector('.overview .rows section:last-child').offsetTop === document.querySelector('.overview .rows section').offsetTop`);
+            await check(`document.querySelector('.overview [data-status=done] .due').innerText.startsWith('Done Feb') && !document.querySelector('.overview [data-status=done]').innerText.includes('—')`);
+            if (width < 700) await check(`document.querySelector('.overview .rows').scrollWidth > innerWidth`);
+          }
+          if (name === "roadmap") {
+            await check(`[...document.querySelectorAll('.overview [data-day]')].every((el,n,days) => !n || Number(el.dataset.day) === Number(days[n-1].dataset.day)+1)`);
+            await check(`document.querySelector('.overview .axis').innerText.includes('Cutoff Feb ${big ? 23 : 10}')`);
+            if (big) await check(`document.querySelector('.overview [data-day="-1"]').innerText.includes('8 milestones')`);
+          }
+          if (name === "project" && big) await check(`document.querySelector('${visible} .project-meta details summary').innerText === '16 more'`);
           if (out && [390,1440,2560].includes(width) && (theme !== "dark_dimmed" || width===1440)) {
             await b.screenshot(join(out, `${name}-${b.label}.png`));
           }
@@ -68,6 +94,19 @@ for (const big of [true,false]) {
     if (big) {
       await check(`document.querySelectorAll('${visible} article').length === 6 && document.querySelector('${visible} h2 a').textContent === '${first}' && document.querySelector('${visible} .IssueLabel').textContent === 'Blocks 14'`);
       await check("document.querySelectorAll('.row.project').length === 12 && document.querySelectorAll('.milestone.row').length === 18");
+      await b.mouseClick(`${visible} article summary`);
+      await check(`document.querySelectorAll('${visible} article:first-of-type .waiting').length === 14`);
+      await b.evaluate("location.hash = '#/issue/edition-fair/M-1'");
+      await at("issue/edition-fair/M-1");
+      await check("document.querySelector('nav [aria-current=page]').hash === '#/milestones'");
+      await b.evaluate("location.hash = '#/issue/edition-fair/T-200'");
+      await at("issue/edition-fair/T-200");
+      await check(`['Legacy completion','Observer unrecorded','版'.repeat(400),'U+200B','</pre><script>invalid()</script>'].every(s=>document.querySelector('${visible}').innerText.includes(s))`);
+      await check("document.documentElement.scrollWidth <= innerWidth");
+      await b.evaluate("location.hash = '#/overview?state=done'");
+      await at("overview");
+      await check(`document.querySelectorAll('.overview .entry').length === 90 && [...document.querySelectorAll('.overview .due')].every(e=>e.innerText.startsWith("Done Feb"))`);
+      await check(`document.querySelector('.overview option[value=legacy]').innerText.includes('(1)')`);
       await b.mouseClick("nav a[href='#/milestones']");
       await at("milestones");
       await check("document.querySelectorAll('[data-list]:not([hidden]) article').length === 10");
@@ -83,6 +122,7 @@ for (const big of [true,false]) {
       await b.mouseClick(`${visible} [data-filter=done]`);
       await b.waitFor(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
       await check(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
+      await check(`[...document.querySelectorAll('${visible} .due')].every(el => el.innerText.startsWith('Done Feb'))`);
       await b.evaluate(`document.querySelector('${visible} .entry h3 a').focus()`);
       await b.press("ArrowDown");
       await check(`document.activeElement === document.querySelectorAll('${visible} .entry h3 a')[1]`);

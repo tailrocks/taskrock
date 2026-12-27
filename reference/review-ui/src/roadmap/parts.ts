@@ -1,5 +1,4 @@
-import { html, join, type Raw } from "../html";
-import { titleHtml } from "../ui";
+import { html, join, titleHtml, type Raw } from "../html";
 import { route, states, type Item, type Snapshot } from "./model";
 import { icon } from "./primer";
 

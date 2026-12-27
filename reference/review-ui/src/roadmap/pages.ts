@@ -1,7 +1,6 @@
-import { html, type Raw } from "../html";
-import { titleHtml } from "../ui";
+import { html, titleHtml, type Raw } from "../html";
 import { directory, projectPage } from "./directory";
-import { open, owners, route, verified, type Item, type Snapshot } from "./model";
+import { actor, legacy, open, owners, route, verified, type Item, type Snapshot } from "./model";
 import { blockers, milestones, projects } from "./overview";
 import { appearance, badge, confidence, copyValue, counter, late, link, links, progress, relations, status, title } from "./parts";
 import { icon } from "./primer";
@@ -18,7 +17,7 @@ function issuePage(s: Snapshot, i: Item) {
     <div class="issue"><div>
       <article class="Box">
         <div class="Box-header">${icon("book")} <strong>${i.repo ?? "Local plan"}</strong>
-          <span>${verified(i) ? "Verified" : "Proof still needed"}</span></div>
+          <span>${verified(i) ? "Verified" : legacy(i) ? "Legacy completion" : "Proof still needed"}</span></div>
         <div class="description">
           ${!i.seen && html`<p>${i.waiting_on.length ? html`First finish ${links(i.waiting_on.map(k => s.item(k)))}.` :
             i.hold || "Complete the checks below and record the result."}</p>`}
@@ -30,16 +29,16 @@ function issuePage(s: Snapshot, i: Item) {
         ${members.map(t => html`<div class="row line">${link(t)} ${badge(t)} ${late(t)}</div>`)}
       </section>`}
       <div class="timeline">
-        ${i.moves.map(m => html`<article>${icon("calendar")} <b>${m.by}</b> moved the deadline from
+        ${i.moves.map(m => html`<article>${icon("calendar")} <b>${actor(m.by)}</b> moved the deadline from
           ${s.when(m.from)} to ${s.when(m.to)} <span class="muted">on ${s.when(m.at)}</span><p>${m.reason}</p></article>`)}
-        ${i.seen && html`<article>${icon("issue-closed")} <b>${i.seen.by}</b> verified this on ${s.when(i.seen.at)}<p>${i.seen.proof}</p></article>`}
+        ${i.seen && html`<article>${icon("issue-closed")} ${legacy(i) ? "Observer unrecorded · Done" : html`<b>${actor(i.seen.by)}</b> verified this on`} ${s.when(i.seen.at)}<p>${i.seen.proof}</p></article>`}
       </div></div>
       <aside class="sidebar">
-        ${section("Assignees",owners(i).join(", "))}
-        ${section("Labels",html`${badge(i)} ${late(i)}`)}
+        ${section("Assignees",owners(i).map(actor).join(", "))}
+        ${section("Labels",i.status === "planned" ? late(i) || "None" : html`${badge(i)} ${late(i)}`)}
         ${section("Type",i.type)}
         ${section("Projects",html`${links(parents.filter(a => a.type === "Project"))}
-          <p>${confidence(i)} · ${s.when(i.deadline)}</p>
+          <p>${confidence(i)} · ${i.seen ? "Done " + s.when(i.seen.at) : s.when(i.deadline)}</p>
           ${!i.seen && unmet && html`<small>Still to check · ${titleHtml(unmet)}</small>`}`)}
         ${section("Milestone",i.milestone ? link(s.item(i.milestone)) : "None")}
         ${section("Relationships",html`${relations(s,i)}<a href="#/blockers">All blockers</a>`)}
@@ -53,7 +52,7 @@ export function pages(s: Snapshot) {
     ["Overview", "book"], ["Projects", "project", s.projects.length], ["Tasks", "issue-opened", s.tasks.filter(open).length],
     ["Blockers", "blocked", s.blockers(s.tasks).length], ["Milestones", "milestone", s.milestones.filter(open).length],
   ] as const;
-  const view = (path: string, content: Raw) => html`<section tabindex="-1" id="${path.slice(1)}" class="view">${content}</section>`;
+  const view = (path: string, content: Raw, tab?: string) => html`<section ${tab && html`data-tab="${tab}"`} tabindex="-1" id="${path.slice(1)}" class="view">${content}</section>`;
   return html`<header>
     <div class="mast"><a class="brand" href="#/overview">TaskRock</a> / <b>${plan.id}</b>
       <span class="meta">Offline · ${s.today} · ${s.when(new Date(s.at).toISOString()).split(" · ").at(-1)} ${plan.zone}</span>
@@ -68,7 +67,7 @@ export function pages(s: Snapshot) {
       ${view("#/tasks",html`<h1>Tasks</h1>${directory(s,s.tasks,"tasks")}`)}
       ${view("#/milestones",milestones(s))}
       ${view("#/blockers",blockers(s))}
-      ${s.report.items.map(i => view(route(i), i.type === "Project" ? projectPage(s,i) : issuePage(s,i)))}
+      ${s.report.items.map(i => view(route(i), i.type === "Project" ? projectPage(s,i) : issuePage(s,i), i.type === "Milestone" ? "milestones" : undefined))}
       <div hidden id="missing">Page not found. <a href="#/overview">Return to the overview</a></div>
     </main>`;
 }

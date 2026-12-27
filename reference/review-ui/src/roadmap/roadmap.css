@@ -95,10 +95,10 @@ form .btn,form .form-select,form input.form-control { min-height:32px; border-ra
 .columns,.axis { font-weight:600; position:sticky; top:0; z-index:2; background:var(--surface); border-bottom:var(--line) }
 .entry { border-top:var(--soft); min-height:37px }
 .columns>span,.entry>div { display:flex; gap:6px; padding:6px 10px; align-items:center; height:100% }
-.columns>span+span,[data-layout=table] .entry>div:not(:first-child) { border-left:var(--soft) }
+.columns>span+span,[data-layout=table] .entry>div:not(.name) { border-left:var(--soft) }
 .entry .name { gap:8px }
 .entry h3 { display:inline; font-weight:400 }
-.name .sub,.entry .needs span,.entry .track,.axis,.entry .due svg,[data-layout=list] .columns,[data-layout=board] .columns,[data-layout=roadmap] .columns { display:none }
+.entry .card-key,.name .sub,.entry .needs span,.entry .track,.axis,.entry .due svg,[data-layout=list] .columns,[data-layout=board] .columns,[data-layout=roadmap] .columns { display:none }
 [data-layout=list] .needs span { display:inline; color:var(--muted) }
 :is([data-layout=board],[data-layout=roadmap]) select[name=by] { display:none }
 .entry .needs { display:block; align-content:center }
@@ -119,12 +119,19 @@ form .btn,form .form-select,form input.form-control { min-height:32px; border-ra
 
 [data-layout=board] .canvas { border:0; padding-top:12px }
 [data-layout=board] .counts { border:var(--line); border-radius:var(--radius) }
-[data-layout=board] .rows { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px }
-[data-layout=board] .rows section { background:var(--tint); padding:8px; border:var(--line); border-radius:var(--radius) }
-[data-layout=board] .group { padding:4px 8px 12px; border:0 }
+[data-layout=board] .rows { display:grid; grid-template-columns:repeat(4,minmax(min(256px,82vw),1fr)); gap:8px; overflow-x:auto; scroll-snap-type:x proximity; height:max(240px,calc(100dvh - var(--board-top,420px) - var(--pad))) }
+[data-layout=board] .entry .card-key { display:flex; font-size:12px; color:var(--muted); padding-right:32px }
+[data-layout=board] .name :is(.key,.state-icon,.repo),[data-layout=board] .entry .status,[data-layout=board] .needs[data-empty=true] { display:none }
+[data-layout=board] .name h3 { font-weight:600 }
+[data-layout=board] .entry :is(.assignee,.due,.needs,.sub) { font-size:12px }
+[data-layout=board] .entry .assignee { display:inline; margin-right:8px }
+[data-layout=board] .entry .due { display:inline }
+.waiting { display:flex; align-items:baseline; gap:8px; padding:6px 0; border-top:var(--soft) }
+[data-layout=board] .rows section { min-height:0; overflow-y:auto; scroll-snap-align:start; background:var(--tint); padding:0 8px; border:var(--line); border-radius:var(--radius) }
+[data-layout=board] .group { position:sticky; top:0; z-index:1; padding:12px 4px; border:0 }
 [data-layout=board] .entry { display:block; position:relative; padding:12px; margin-bottom:8px; border:var(--line); background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow-resting-small) }
 [data-layout=board] .entry>div { padding:2px 0; height:auto }
-[data-layout=board] .entry .plain { position:absolute; right:8px; bottom:8px }
+[data-layout=board] .entry .plain { position:absolute; right:4px; top:4px }
 [data-layout=board] .needs span { display:inline }
 [data-layout=roadmap] .canvas { overflow:auto; max-height:70vh; --title:clamp(12rem,25vw,28rem) }
 [data-layout=roadmap] .entry,.axis { grid-template-columns:var(--title) 1fr; min-width:calc(var(--title) + var(--days)*144px) }
@@ -132,12 +139,15 @@ form .btn,form .form-select,form input.form-control { min-height:32px; border-ra
 .axis b,.axis span { padding:8px }
 .axis>div { display:grid; grid-template-columns:repeat(var(--days),144px) }
 .axis span { border-left:var(--soft) }
+.axis strong { display:block; color:var(--fgColor-attention) }
+.axis a { display:inline; font-weight:400 }
+.axis details[open] { max-height:144px; overflow:auto }
 .axis span[data-day="0"] { color:var(--fgColor-accent) }
 .axis b,[data-layout=roadmap] .name { position:sticky; left:0; z-index:1; background:var(--surface); border-right:var(--line) }
 [data-layout=roadmap] .entry>:not(.name,.track) { display:none }
 [data-layout=roadmap] .entry .track { padding:4px 0; display:flex; position:relative; background:repeating-linear-gradient(90deg,transparent 0 143px,var(--borderColor-muted) 143px 144px) }
 .track::before { content:""; position:absolute; height:100%; left:calc(var(--today)*144px); border-left:2px solid var(--fgColor-accent) }
-.track span { margin-left:calc(var(--day)*144px + 6px); padding:3px 6px; border-radius:var(--radius); font-size:12px; background:var(--bgColor-accent-muted); color:var(--fgColor-accent) }
+.track span { max-width:132px; margin-left:calc(var(--day)*144px + 6px); padding:3px 6px; border-radius:var(--radius); font-size:12px; background:var(--bgColor-accent-muted); color:var(--fgColor-accent) }
 [data-status=done] .track span { color:var(--fgColor-done); background:var(--bgColor-done-muted) }
 .issue-title { font-size:32px; font-weight:400; line-height:1.25; margin:12px 0 }
 .issue-head { padding-bottom:16px; border-bottom:var(--line); margin-bottom:24px }
@@ -165,14 +175,15 @@ dt { color:var(--muted); font-size:12px }
   .canvas { --cols:minmax(0,1.6fr) minmax(0,1.2fr) minmax(0,1fr) 136px 103px 32px }
   .columns>span,.entry>div { padding-inline:6px }
   .row.project { grid-template-columns:2fr 1fr 1fr }
-  [data-layout=board] .rows { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
 @media (max-width:1000px) {
   :root { --pad:var(--space-lg) }
   .workspace:has(aside) { display:block; margin:0 }
   .workspace aside { position:static; border:0; margin:0; padding:8px 0; min-height:0 }
   .slices div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px }
-  .slices h2:nth-of-type(2),.slices div:last-child { display:none }
+  .slices h2:nth-of-type(2) { display:none }
+  .slices div:last-child { display:flex; overflow-x:auto; border-top:var(--soft); margin-top:4px }
+  .slices div:last-child a { flex:none; font-size:12px; min-height:32px }
   .slices a { padding:6px; gap:4px }
   .slices a[aria-current=true]::before { display:none }
   .slices a[aria-current=true] { box-shadow:inset 0 0 0 1px var(--borderColor-default) }
@@ -201,15 +212,13 @@ dt { color:var(--muted); font-size:12px }
   form input.form-control { font-size:16px }
   .columns { display:none }
   [data-layout=table] .entry,[data-layout=list] .entry { display:flex; flex-wrap:wrap; padding:10px 40px 10px 12px; position:relative; gap:4px 10px }
-  [data-layout=table] .entry>div:not(:first-child),[data-layout=list] .entry>div { padding:0; border:0 }
+  [data-layout=table] .entry>div:not(.name),[data-layout=list] .entry>div { padding:0; border:0 }
   .entry .name,.entry .needs { width:100%; padding:0 }
   .entry .name h3 { font-size:15px; font-weight:600 }
   .entry .assignee,.entry .due,.entry .needs,.entry .key { font-size:13px }
   .entry .needs span { display:inline }
   .entry .plain { position:absolute; top:4px; right:0; min-width:38px; height:44px }
   .entry .name { align-items:baseline }
-  [data-layout=board] .rows { grid-template-columns:minmax(0,1fr) }
-  [data-layout=board] .entry .plain { top:auto }
   [data-layout=roadmap] .canvas { --title:40vw }
   .Box-header,.counts { padding-inline:10px; gap:8px }
   .counts [aria-live] { font-size:12px }

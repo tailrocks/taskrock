@@ -45,11 +45,14 @@ Open `http://127.0.0.1:4185/`. Marks are stored in `data/reviews-taskrock.json`,
 
 The prototype had a second plan with private company data, and tests and scripts built on that data. They are not here. The tests, the plan generator and the performance script are in the prototype history only.
 
-## Offline roadmap draft
+## Offline roadmap
 
 Open the generated HTML file directly. It contains the plan text and proof,
 so share it only with people who can read the plan. The report's evaluation
 time sets “Today” and the next 24 hours. Opening a file never updates it.
+The template contains the complete renderer. A reader needs only a browser.
+With JavaScript off, the file shows the checked report as plain text.
+Rebuild the template once after changing the renderer.
 
 Run these commands from `reference/review-ui` with the fictional print-shop
 report from the Markdown reader. If the fixture is absent on this branch,
@@ -58,6 +61,7 @@ read it from the reader revision first.
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 mkdir -p dist
+bun scripts/roadmap-template.ts dist/template.html
 git show 91b0b86c4258f1bdceab0162965366c9618550ec:crates/taskrock/fixtures/plan-markdown/print-shop.json > dist/print-shop.json
 bun scripts/roadmap.ts dist/print-shop.json 2027-02-09T13:00:00+07:00 dist/ROADMAP.html
 bun scripts/roadmap-example.ts > dist/edition.json
@@ -66,10 +70,12 @@ bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html
 ```
 
 The last command uses local Chrome with networking disabled for the page.
-Pass a directory outside the repository as a second argument for screenshots.
+Pass a directory outside the repository as a third argument for screenshots.
 The overview counts only tasks. The blocked milestone tracks the late fold
 task, so it appears separately. In a project or Tasks, press `/` to find a
-task and Enter to open the first result. Back restores the filtered list.
+task and Enter to open the first result. If the status filter hides all
+matches, choose **Show matches in all states** to keep your other filters.
+Back restores the filtered list.
 
 The second command-line example creates a fictional snapshot for exercising
 the renderer. It has 200 tasks, 12 projects and 18 milestones. It supplies
@@ -81,8 +87,15 @@ same tasks separately. Tomorrow means the next calendar day in the plan
 zone. Due in 24h starts at the snapshot instant. The seven-day view includes
 the rest of today and the next six calendar days. Blockers are ranked by
 distinct waiting tasks, then by deadline. Next picks an actionable blocker
-first. The roadmap marks dates with activity, using the proof date for
-completed work and the deadline for open work.
+first. The board scrolls each status column independently. On a phone,
+swipe across the board to reach the other columns.
+
+The roadmap includes the cutoff and every day from the first event to
+the last, including today. Spans over 120 days use equal columns of one
+or more weeks. Completed work appears on its completion date. Open work
+appears on its deadline. The Done count includes legacy completions with
+an unrecorded observer. The status menu counts those separately and the
+Verified filter excludes them.
 
 The Tasks list opens on Open and shows 25 rows per page. Use ↑ or ↓ on a
 row link to move between tasks. The Details button opens Relationships in

@@ -1,4 +1,4 @@
-import { esc, html, plural, raw, Raw, num } from "./html";
+import { html, plural, raw, Raw, num } from "./html";
 import { icon, type IconName } from "./icons";
 import type { Issue, Label } from "./model";
 import type { Kind, ReviewStatus } from "./schema";
@@ -7,23 +7,7 @@ import { OUTDATED_LABEL, OUTDATED_TEXT, STATUS_LABEL, type ReviewStore } from ".
 
 export const PAGE_SIZE = 25;
 
-/** Title with `code` spans, escaped; matched words highlighted. */
-export function titleHtml(title: string, words: readonly string[] = []): Raw {
-  const mark = (s: string): string => {
-    if (words.length === 0) return esc(s);
-    const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
-    return s
-      .split(re)
-      .map((seg, n) => (n % 2 === 1 ? `<mark>${esc(seg)}</mark>` : esc(seg)))
-      .join("");
-  };
-  return raw(
-    title
-      .split("`")
-      .map((seg, n) => (n % 2 === 1 ? `<code>${mark(seg)}</code>` : mark(seg)))
-      .join(""),
-  );
-}
+export { titleHtml } from "./html";
 
 const KIND_ICON: Readonly<Record<Kind, IconName>> = { Initiative: "initiative", Epic: "epic", Task: "task", Bug: "alert" };
 export const kindIcon = (k: Kind, size = 16): Raw => html`<span class="kind kind-${k.toLowerCase()}" title="${k}">${icon(KIND_ICON[k], size)}</span>`;
