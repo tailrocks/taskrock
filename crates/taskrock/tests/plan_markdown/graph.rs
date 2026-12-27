@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 
 use serde_json::Value;
@@ -307,9 +308,17 @@ fn pin_validates_each_organization_and_keeps_unassigned_work_local() {
 }
 
 fn config(repo: &str) -> String {
-    format!(
+    let mut text = format!(
         "version = 1\n[[project]]\nkey = \"Work\"\ntitle = \"Delivery\"\nkind = \"delivery\"\nrepos = [\"{repo}\"]\n"
-    )
+    );
+    for kind in ["Initiative", "Epic", "Task", "Bug", "Feature"] {
+        writeln!(
+            text,
+            "\n[[issue_type]]\nname = \"{kind}\"\nfile = []\nbuild = []"
+        )
+        .expect("write config to a string");
+    }
+    text
 }
 
 #[test]

@@ -38,30 +38,7 @@ pub fn run(cli: &cli::Cli, gh: &dyn Gh) -> Result<u8, error::Error> {
             json,
             coverage,
             config,
-        } => {
-            if plan::present(path)? {
-                if *coverage || config.is_some() {
-                    return Err(error::Error::Config(
-                        "--coverage and --config are for legacy drafts".to_owned(),
-                    ));
-                }
-                let report = plan::check(path, std::time::SystemTime::now());
-                if *json {
-                    println!("{}", report.json()?);
-                } else {
-                    println!("{}", report.text());
-                }
-                return Ok(report.exit_code());
-            }
-            if *json {
-                return Err(error::Error::Config(
-                    "--json requires a PLAN.md folder".to_owned(),
-                ));
-            }
-            let text = check(path, *coverage, config.as_deref())?;
-            println!("{text}");
-            Ok(0)
-        }
+        } => check(path, *json, *coverage, config.as_deref()),
         cli::Command::Apply { draft, dry_run } => {
             let options = apply::Options {
                 dry_run: *dry_run,
@@ -131,7 +108,38 @@ pub fn run(cli: &cli::Cli, gh: &dyn Gh) -> Result<u8, error::Error> {
     }
 }
 
-fn check(path: &Path, coverage: bool, config_file: Option<&Path>) -> Result<String, error::Error> {
+fn check(
+    path: &Path,
+    json: bool,
+    coverage: bool,
+    config: Option<&Path>,
+) -> Result<u8, error::Error> {
+    if plan::present(path)? {
+        if coverage || config.is_some() {
+            return Err(error::Error::Config(
+                "--coverage and --config are for legacy drafts".to_owned(),
+            ));
+        }
+        let report = plan::check(path, std::time::SystemTime::now());
+        let text = if json { report.json()? } else { report.text() };
+        println!("{text}");
+        return Ok(report.exit_code());
+    }
+    if json {
+        return Err(error::Error::Config(
+            "--json requires a PLAN.md folder".to_owned(),
+        ));
+    }
+    let text = check_legacy(path, coverage, config)?;
+    println!("{text}");
+    Ok(0)
+}
+
+fn check_legacy(
+    path: &Path,
+    coverage: bool,
+    config_file: Option<&Path>,
+) -> Result<String, error::Error> {
     if path.is_file() {
         return config::check::run(path);
     }

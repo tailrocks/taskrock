@@ -182,8 +182,8 @@ fn read_links(
     Links {
         parent,
         blockers,
-        milestone,
         track,
+        milestone,
         ..Links::default()
     }
 }
