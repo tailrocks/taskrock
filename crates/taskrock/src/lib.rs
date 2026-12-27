@@ -13,6 +13,7 @@ pub mod gh;
 pub mod github;
 pub mod handoff;
 pub mod link;
+pub mod plan;
 pub mod pr;
 pub mod projects;
 pub mod ready;
@@ -34,9 +35,29 @@ pub fn run(cli: &cli::Cli, gh: &dyn Gh) -> Result<u8, error::Error> {
     match &cli.command {
         cli::Command::Check {
             path,
+            json,
             coverage,
             config,
         } => {
+            if plan::present(path)? {
+                if *coverage || config.is_some() {
+                    return Err(error::Error::Config(
+                        "--coverage and --config are for legacy drafts".to_owned(),
+                    ));
+                }
+                let report = plan::check(path, std::time::SystemTime::now());
+                if *json {
+                    println!("{}", report.json()?);
+                } else {
+                    println!("{}", report.text());
+                }
+                return Ok(report.exit_code());
+            }
+            if *json {
+                return Err(error::Error::Config(
+                    "--json requires a PLAN.md folder".to_owned(),
+                ));
+            }
             let text = check(path, *coverage, config.as_deref())?;
             println!("{text}");
             Ok(0)
