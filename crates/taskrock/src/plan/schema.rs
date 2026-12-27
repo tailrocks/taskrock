@@ -30,6 +30,7 @@ struct Side {
     name: String,
     text: String,
     base: Option<String>,
+    provenance: &'static str,
     source: Source,
     end_line: usize,
 }
@@ -217,6 +218,7 @@ fn part<'a>(
                     name: (*name).to_owned(),
                     text: fence.text.to_owned(),
                     base: base.map(str::to_owned),
+                    provenance: "declared",
                     source: Source::new(fence.file, fence.line),
                     end_line: fence.end_line,
                 },

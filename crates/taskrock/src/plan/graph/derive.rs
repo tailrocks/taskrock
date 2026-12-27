@@ -13,7 +13,7 @@ pub(in crate::plan) struct State {
 impl State {
     fn from_item(item: &Item) -> Self {
         let status = match item.head.status {
-            Status::Blocked if item.head.started_at.is_some() => Status::InWork,
+            Status::Planned | Status::Blocked if item.head.started_at.is_some() => Status::InWork,
             Status::Blocked => Status::Planned,
             status => status,
         };
@@ -67,7 +67,7 @@ impl Graph<'_> {
                         *visit = Visit::Finished;
                     }
                     order.push(*node);
-                    stack.pop();
+                    drop(stack.pop());
                 }
             }
         }

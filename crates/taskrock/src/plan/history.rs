@@ -35,27 +35,22 @@ fn baselines(root: &Path) -> io::Result<BTreeSet<String>> {
     let Some(head) = revision(root, "HEAD")? else {
         return Ok(revisions);
     };
-    let prior = if let Some(main) = revision(root, "refs/remotes/origin/main")? {
+    revisions.extend(revision(root, "HEAD^")?);
+    if let Some(main) = revision(root, "refs/remotes/origin/main")? {
         let merge_base = git(root).args(["merge-base", &head, &main]).output()?;
         match merge_base.status.code() {
-            Some(0) => Some(
-                String::from_utf8_lossy(&merge_base.stdout)
-                    .trim()
-                    .to_owned(),
-            ),
-            Some(1) => revision(root, "HEAD^")?,
+            Some(0) => {
+                revisions.insert(
+                    String::from_utf8_lossy(&merge_base.stdout)
+                        .trim()
+                        .to_owned(),
+                );
+            }
+            Some(1) => {}
             _ => return Err(git_error(&merge_base)),
         }
-    } else {
-        revision(root, "HEAD^")?
-    };
-    let prior = if prior.as_deref() == Some(&head) {
-        revision(root, "HEAD^")?
-    } else {
-        prior
-    };
+    }
     revisions.insert(head);
-    revisions.extend(prior);
     Ok(revisions)
 }
 
@@ -174,7 +169,12 @@ fn git_error(output: &Output) -> io::Error {
 }
 
 fn is_item(file: &str) -> bool {
-    if !portable_relative(file) || !file.starts_with("items/") || !file.ends_with(".md") {
+    if !portable_relative(file)
+        || !file.starts_with("items/")
+        || Path::new(file)
+            .extension()
+            .is_none_or(|extension| extension != "md")
+    {
         return false;
     }
     file.rsplit_once('/')

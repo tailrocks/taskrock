@@ -39,3 +39,27 @@ effective deadline.
 `schemas` groups declared schema edits by change ID. Each side includes the
 qualified name, exact fenced content and a source span. Base references and
 JSON request/response examples are inert declarations.
+
+## Checking a plan
+
+Run `taskrock check path/to/plan` for a summary or add `--json` for the
+report. The reader accepts the plan and its scope with no Git checkout or
+engine configuration. An unparseable plan head leaves the qualified item IDs
+null. Engine datetimes and non-finite floats are represented as strings.
+
+- `plan::files::read` accepts a directory with `PLAN.md` and refuses a
+  colocated `plan.toml`. It reads ordinary Markdown under `items/` without
+  following symlinks, skips dot and underscore directories and reports
+  paths that collide under case folding.
+- `plan::validate::plan` validates the plan ID, version, time zone and
+  reserved `retired_keys`. `plan::history::check` compares stored keys,
+  item types and append-only deadline history with available local Git
+  baselines. Keep the plan directory and its files in Git to check changes
+  against committed history.
+- `plan::validate::repos::check` checks repository spelling even for a
+  local-only plan. To validate against pinned organization configs, add a
+  `[configs]` table to `PLAN.md` mapping each organization to a relative
+  `taskrock.toml` file committed alongside that plan. With pins present,
+  every declared repository must appear in its organization's project config.
+- Schema sides carry `provenance: "declared"`. A `base` reference is
+  retained as written for later verification.

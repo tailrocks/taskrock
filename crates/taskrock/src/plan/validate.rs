@@ -3,7 +3,7 @@ mod repos;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pulldown_cmark::{Event, Options, Parser, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use super::graph::Graph;
 use super::model::{Findings, Item, Plan, Status, error};
@@ -61,9 +61,9 @@ pub(super) fn plan(plan: &Plan, out: &mut Findings) {
 }
 
 pub(super) fn items(items: &mut Vec<Item>, plan: Option<&Plan>, out: &mut Findings) {
-    let retired: BTreeSet<_> = plan
+    let retired: BTreeSet<&str> = plan
         .into_iter()
-        .flat_map(|plan| &plan.head.retired_keys)
+        .flat_map(|plan| plan.head.retired_keys.iter().map(String::as_str))
         .collect();
     let mut keys = BTreeSet::new();
     items.retain(|item| {
@@ -83,7 +83,7 @@ pub(super) fn items(items: &mut Vec<Item>, plan: Option<&Plan>, out: &mut Findin
             );
             return false;
         }
-        if retired.contains(&item.key().to_owned()) {
+        if retired.contains(item.key()) {
             item.finding(
                 out,
                 "retired-key",
@@ -144,22 +144,27 @@ fn done_when(body: &str) -> bool {
         return false;
     };
     let mut found = false;
-    let mut checkbox = None;
+    let mut items = Vec::new();
     for event in Parser::new_ext(&section, Options::ENABLE_TASKLISTS) {
         match event {
-            Event::TaskListMarker(_) => checkbox = Some((false, false)),
+            Event::Start(Tag::Item) => items.push(None),
+            Event::TaskListMarker(_) => {
+                if let Some(item) = items.last_mut() {
+                    *item = Some((false, false));
+                }
+            }
             Event::Code(code) => {
-                if let Some((command, _)) = &mut checkbox {
+                if let Some(Some((command, _))) = items.last_mut() {
                     *command |= !code.trim().is_empty();
                 }
             }
             Event::Text(text) => {
-                if let Some((true, expected)) = &mut checkbox {
+                if let Some(Some((true, expected))) = items.last_mut() {
                     *expected |= text.chars().any(char::is_alphanumeric);
                 }
             }
             Event::End(TagEnd::Item) => {
-                if let Some((command, expected)) = checkbox.take() {
+                if let Some(Some((command, expected))) = items.pop() {
                     if !command || !expected {
                         return false;
                     }
