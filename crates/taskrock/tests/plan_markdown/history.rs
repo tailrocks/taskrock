@@ -167,7 +167,7 @@ fn movement(from: &str, to: &str, at: &str, reason: &str) -> String {
     )
 }
 
-fn save(root: &Path) -> TestResult {
+pub(super) fn save(root: &Path) -> TestResult {
     git(root, &["init", "--quiet"])?;
     git(root, &["add", "."])?;
     let tree = git(root, &["write-tree"])?;
@@ -185,7 +185,7 @@ fn save(root: &Path) -> TestResult {
     Ok(())
 }
 
-fn git(root: &Path, arguments: &[&str]) -> TestResult<String> {
+pub(super) fn git(root: &Path, arguments: &[&str]) -> TestResult<String> {
     let output = Command::new("git")
         .current_dir(root)
         .env("GIT_AUTHOR_NAME", "Print Shop")

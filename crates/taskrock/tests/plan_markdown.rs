@@ -1,14 +1,21 @@
 //! The public Markdown reader and CLI against valid plans and broken inputs.
 
+#[path = "plan_markdown/collection.rs"]
+mod collection;
 #[path = "plan_markdown/graph.rs"]
 mod graph;
 #[path = "plan_markdown/history.rs"]
 mod history;
 #[path = "plan_markdown/repairs.rs"]
 mod repairs;
-
+#[path = "plan_markdown/right.rs"]
+mod right;
+#[path = "plan_markdown/right_history.rs"]
+mod right_history;
 #[path = "plan_markdown/schema.rs"]
 mod schema;
+#[path = "plan_markdown/wrong.rs"]
+mod wrong;
 
 use std::fs;
 use std::path::Path;

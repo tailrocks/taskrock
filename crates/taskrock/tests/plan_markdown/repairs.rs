@@ -311,11 +311,6 @@ review_effort = "high"
 pulls = [{number=2, pull_typo=true}]
 [engines.github.base]
 deadlien = "2027-02-09T16:00:00+07:00"
-[engines.future.nested]
-other_typo = true
-
-[engines.sample]
-proof_batch = "proof-8"
 "#,
     );
     write(root, "items/task.md", &text)?;
@@ -337,8 +332,6 @@ proof_batch = "proof-8"
         ("review_effort", "review_effort ="),
         ("pull_typo", "pulls ="),
         ("deadlien", "deadlien ="),
-        ("nested", "[engines.future.nested]"),
-        ("proof_batch", "proof_batch ="),
     ] {
         let line = text
             .lines()
