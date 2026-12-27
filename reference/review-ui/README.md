@@ -66,8 +66,11 @@ Rebuild the template once after changing the renderer.
 Run these commands from `reference/review-ui` with the fictional print-shop
 report from the Markdown reader. Both examples take their clock and evidence
 from the version 2 report. The renderer checks the task counts against
-`counts.by_type.Task`. Git history can be unavailable outside a checkout.
-An incomplete history stops publication.
+`counts.by_type.Task` (`Snapshot` in `src/roadmap/model.ts`). Git history can
+be unavailable outside a checkout. An incomplete history does not stop
+publication: `roadmap::run` prints the warnings and writes the page when the
+check has no error, and the page names the files that could not be compared
+(`pages` in `src/roadmap/pages.ts`). Their earlier deadlines were not checked.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -101,7 +104,7 @@ The Overview opens on the Blocked filter when any task is blocked. Otherwise
 it opens on the status of the open task due first, or on Done when no task is
 open (`directory` in `directory.ts`). Each task has one status (`Item.status`
 in `model.ts`). A late task can also be blocked. Late means not Done and past
-its deadline (`late` in `report.rs`). The date views count the same tasks
+its deadline (`derive_items` in `report.rs`). The date views count the same tasks
 separately, so one task can appear in several (`Snapshot.filters`).
 
 Tomorrow means the next calendar day in the plan zone (`Snapshot.filters`).
@@ -116,8 +119,8 @@ seven-day view includes the rest of today and the next six calendar days
 Blockers are ranked by the number of distinct open tasks that wait on them,
 then by deadline (`Snapshot.blockers`). Next picks an actionable blocker
 first. Then it picks an actionable task, then any blocker, then any open task
-(`nextAction` in `overview.ts`). An actionable item is open, not Blocked, and
-has no hold and no prerequisite. The board scrolls each status column
+(`nextAction` in `overview.ts`). An actionable item is open, not Blocked, has
+no hold and waits on nothing (`waiting_on` is empty). The board scrolls each status column
 independently (`.rows section` in `roadmap.css`). On a phone, swipe across the
 board to reach the other columns.
 
