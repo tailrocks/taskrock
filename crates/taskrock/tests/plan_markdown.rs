@@ -15,19 +15,21 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 use taskrock::{plan, scratch::Scratch};
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
 const HEAD: &str =
     "+++\nversion = 1\nid = \"paper-fair\"\nzone = \"Asia/Bangkok\"\n+++\n\nPrepare a booklet.\n";
 const BODY: &str = "## Outcome\nA printed booklet.\n\n## Done when\n- [ ] `make proof` prints a numbered booklet.\n";
 
-fn folder() -> Scratch {
-    let scratch = Scratch::new("plan-markdown").expect("temporary plan directory");
-    fs::create_dir(scratch.path().join("items")).expect("items directory");
-    write(scratch.path(), "PLAN.md", HEAD);
-    scratch
+fn folder() -> TestResult<Scratch> {
+    let scratch = Scratch::new("plan-markdown")?;
+    fs::create_dir(scratch.path().join("items"))?;
+    write(scratch.path(), "PLAN.md", HEAD)?;
+    Ok(scratch)
 }
 
-fn write(root: &Path, file: &str, text: &str) {
-    fs::write(root.join(file), text).expect("fixture file");
+fn write(root: &Path, file: &str, text: &str) -> std::io::Result<()> {
+    fs::write(root.join(file), text)
 }
 
 fn item(key: &str, kind: &str, extra: &str) -> String {
@@ -36,47 +38,44 @@ fn item(key: &str, kind: &str, extra: &str) -> String {
     )
 }
 
-fn project_and_task(root: &Path) {
-    write(root, "items/project.md", &item("P", "Project", ""));
-    write(root, "items/task.md", &item("T", "Task", "parent = \"P\""));
+fn project_and_task(root: &Path) -> std::io::Result<()> {
+    write(root, "items/project.md", &item("P", "Project", ""))?;
+    write(root, "items/task.md", &item("T", "Task", "parent = \"P\""))
 }
 
 fn at(seconds: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
-fn json(root: &Path, now: SystemTime) -> Value {
-    serde_json::from_str(&plan::check(root, now).json().expect("serialize report"))
-        .expect("JSON report")
+fn json(root: &Path, now: SystemTime) -> TestResult<Value> {
+    Ok(serde_json::from_str(&plan::check(root, now).json()?)?)
 }
 
-fn valid(root: &Path) -> Value {
-    let report = json(root, UNIX_EPOCH);
+fn valid(root: &Path) -> TestResult<Value> {
+    let report = json(root, UNIX_EPOCH)?;
     assert_eq!(report["complete"], true, "{report:#}");
-    report
+    Ok(report)
 }
 
-fn invalid(root: &Path, rule: &str) -> Value {
-    let report = json(root, UNIX_EPOCH);
+fn invalid(root: &Path, rule: &str) -> TestResult<Value> {
+    let report = json(root, UNIX_EPOCH)?;
     assert_eq!(report["complete"], false, "{report:#}");
+    let findings = report["findings"]
+        .as_array()
+        .ok_or("missing findings array")?;
     assert!(
-        report["findings"]
-            .as_array()
-            .expect("findings")
-            .iter()
-            .any(|finding| finding["rule"] == rule),
+        findings.iter().any(|finding| finding["rule"] == rule),
         "{rule}: {report:#}"
     );
-    report
+    Ok(report)
 }
 
-fn cli(root: &Path, flags: &[&str]) -> std::process::Output {
+fn cli(root: &Path, flags: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new(env!("CARGO_BIN_EXE_taskrock"))
         .arg("check")
         .arg(root)
         .args(flags)
         .output()
-        .expect("taskrock check")
 }
 
 fn fixture() -> std::path::PathBuf {
@@ -84,30 +83,31 @@ fn fixture() -> std::path::PathBuf {
 }
 
 #[test]
-fn frozen_print_shop_matches_the_contract() {
-    let actual = json(&fixture(), at(1_802_152_800));
+fn frozen_print_shop_matches_the_contract() -> TestResult {
+    let actual = json(&fixture(), at(1_802_152_800))?;
     let expected: Value =
         serde_json::from_str(include_str!("../fixtures/plan-markdown/print-shop.json"))
             .expect("valid snapshot");
     assert_eq!(actual, expected);
+    Ok(())
 }
 
 #[test]
-fn check_binary_emits_json_and_returns_status_on_findings() {
-    let output = cli(&fixture(), &["--json"]);
+fn check_binary_emits_json_and_returns_status_on_findings() -> TestResult {
+    let output = cli(&fixture(), &["--json"])?;
     assert!(output.status.success(), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).expect("JSON stdout");
     assert_eq!(report["schema_version"], 1);
     assert_eq!(report["counts"]["tasks"], 2);
 
-    let scratch = folder();
+    let scratch = folder()?;
     let root = scratch.path();
     assert_eq!(
-        String::from_utf8_lossy(&cli(root, &[]).stdout).trim(),
+        String::from_utf8_lossy(&cli(root, &[])?.stdout).trim(),
         "OK 0 items"
     );
-    write(root, "plan.toml", "legacy draft marker");
-    let output = cli(root, &["--json"]);
+    write(root, "plan.toml", "legacy draft marker")?;
+    let output = cli(root, &["--json"])?;
     assert_eq!(output.status.code(), Some(1));
     let report: Value = serde_json::from_slice(&output.stdout).expect("JSON on failure");
     assert_eq!(report["complete"], false);
@@ -116,11 +116,12 @@ fn check_binary_emits_json_and_returns_status_on_findings() {
         report["findings"][0]["source"],
         serde_json::json!({"file":"PLAN.md","line":1})
     );
+    Ok(())
 }
 
 #[test]
-fn header_requires_version_id_zone_and_a_quoted_offset_cutoff() {
-    let scratch = folder();
+fn header_requires_version_id_zone_and_a_quoted_offset_cutoff() -> TestResult {
+    let scratch = folder()?;
     let root = scratch.path();
     for (original, changed, rule) in [
         ("version = 1", "version = 2", "version"),
@@ -145,69 +146,73 @@ fn header_requires_version_id_zone_and_a_quoted_offset_cutoff() {
         ("Prepare a booklet.", "", "plan-body"),
         ("+++", "---", "front-matter"),
     ] {
-        write(root, "PLAN.md", HEAD);
-        valid(root);
-        write(root, "PLAN.md", &HEAD.replace(original, changed));
-        invalid(root, rule);
+        write(root, "PLAN.md", HEAD)?;
+        valid(root)?;
+        write(root, "PLAN.md", &HEAD.replace(original, changed))?;
+        invalid(root, rule)?;
     }
     write(
         root,
         "PLAN.md",
         &HEAD.replace("zone = ", "cutoff = \"2028-02-29T12:00:00+07:00\"\nzone = "),
-    );
-    valid(root);
+    )?;
+    valid(root)?;
+    Ok(())
 }
 
 #[test]
-fn walking_is_byte_ordered_recursive_and_ignores_hidden_directories() {
-    let scratch = folder();
+fn walking_is_byte_ordered_recursive_and_ignores_hidden_directories() -> TestResult {
+    let scratch = folder()?;
     let root = scratch.path();
     for directory in ["items/a", "items/.notes", "items/_kept"] {
         fs::create_dir(root.join(directory)).expect("item directory");
     }
-    write(root, "items/.notes/ignored.md", "not an item");
-    write(root, "items/_kept/ignored.md", "not an item");
-    write(root, "items/Z.md", &item("Z", "Project", ""));
-    write(root, "items/a/child.md", &item("Child", "Project", ""));
-    write(root, "items/a.md", &item("A", "Project", ""));
-    write(root, "items/notes.txt", "ordinary extra file");
-    let report = valid(root);
+    write(root, "items/.notes/ignored.md", "not an item")?;
+    write(root, "items/_kept/ignored.md", "not an item")?;
+    write(root, "items/Z.md", &item("Z", "Project", ""))?;
+    write(root, "items/a/child.md", &item("Child", "Project", ""))?;
+    write(root, "items/a.md", &item("A", "Project", ""))?;
+    write(root, "items/notes.txt", "ordinary extra file")?;
+    let report = valid(root)?;
     assert_eq!(report["items"][0]["key"], "Z");
     assert_eq!(report["items"][1]["key"], "A");
     assert_eq!(report["items"][2]["key"], "Child");
-    write(root, "items/a/child.md", &item("A", "Project", ""));
-    invalid(root, "duplicate-key");
+    write(root, "items/a/child.md", &item("A", "Project", ""))?;
+    invalid(root, "duplicate-key")?;
+    Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn symlinks_are_refused_without_reading_them() {
+fn symlinks_are_refused_without_reading_them() -> TestResult {
     use std::os::unix::fs::symlink;
-    let scratch = folder();
+    let scratch = folder()?;
     let root = scratch.path();
-    project_and_task(root);
-    valid(root);
+    project_and_task(root)?;
+    valid(root)?;
     symlink(root.join("items"), root.join("items/escape")).expect("directory symlink");
     symlink(root.join("missing"), root.join("items/missing.md")).expect("dangling symlink");
-    let report = invalid(root, "path");
+    let report = invalid(root, "path")?;
     assert_eq!(report["findings"].as_array().expect("findings").len(), 2);
     fs::rename(root.join("PLAN.md"), root.join("elsewhere.md")).expect("keep original head");
     symlink(root.join("elsewhere.md"), root.join("PLAN.md")).expect("head symlink");
-    let output = cli(root, &["--json"]);
+    let output = cli(root, &["--json"])?;
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         serde_json::from_slice::<Value>(&output.stdout).expect("report")["plan"],
         Value::Null
     );
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn paths_differing_only_by_case_are_refused() {
-    let scratch = folder();
+fn paths_differing_only_by_case_are_refused() -> TestResult {
+    let scratch = folder()?;
     let root = scratch.path();
-    write(root, "items/Test.md", &item("A", "Project", ""));
-    valid(root);
-    write(root, "items/test.md", &item("B", "Project", ""));
-    invalid(root, "name-collision");
+    write(root, "items/Test.md", &item("A", "Project", ""))?;
+    valid(root)?;
+    write(root, "items/test.md", &item("B", "Project", ""))?;
+    invalid(root, "name-collision")?;
+    Ok(())
 }

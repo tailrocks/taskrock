@@ -1,4 +1,4 @@
-use super::{folder, invalid, item, valid, write};
+use super::{TestResult, folder, invalid, item, valid, write};
 
 const SCHEMAS: &str = "
 ## Schemas
@@ -35,13 +35,13 @@ type Query { legacyCount: Int }
 ";
 
 #[test]
-fn reads_and_pairs_only_schema_section_fences_with_exact_source() {
-    let scratch = folder();
+fn reads_and_pairs_only_schema_section_fences_with_exact_source() -> TestResult {
+    let scratch = folder()?;
     let root = scratch.path();
     let body =
         item("A", "Project", "") + "\n## Notes\n```graphql harmless example\npass\n```\n" + SCHEMAS;
-    write(root, "items/project.md", &body);
-    let report = valid(root);
+    write(root, "items/project.md", &body)?;
+    let report = valid(root)?;
     let schemas = report["items"][0]["schemas"]
         .as_array()
         .expect("schema changes");
@@ -65,11 +65,12 @@ fn reads_and_pairs_only_schema_section_fences_with_exact_source() {
         + 1;
     assert_eq!(rename["before"]["source"]["line"], start);
     assert_eq!(rename["before"]["end_line"], start + 3);
+    Ok(())
 }
 
 #[test]
-fn reports_missing_repeated_contradictory_and_unsupported_schema_parts() {
-    let scratch = folder();
+fn reports_missing_repeated_contradictory_and_unsupported_schema_parts() -> TestResult {
+    let scratch = folder()?;
     let root = scratch.path();
     let before = "```graphql S2 rename before catalog.Booklet.sheets\na\n```\n";
     let after = "```graphql S2 rename after catalog.Booklet.pages\nb\n```\n";
@@ -112,13 +113,14 @@ fn reports_missing_repeated_contradictory_and_unsupported_schema_parts() {
             root,
             "items/project.md",
             &(item("A", "Project", "") + SCHEMAS),
-        );
-        valid(root);
+        )?;
+        valid(root)?;
         write(
             root,
             "items/project.md",
             &(item("A", "Project", "") + "\n## Schemas\n" + &fences),
-        );
-        invalid(root, rule);
+        )?;
+        invalid(root, rule)?;
     }
+    Ok(())
 }
