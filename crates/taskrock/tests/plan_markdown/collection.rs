@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::history::{git, save};
@@ -19,28 +20,52 @@ const DATES: [(&str, &str); 4] = [
 /// for a recorded move. The type `Raw` takes the third part as the whole file.
 pub(super) type Entry = (&'static str, &'static str, &'static str);
 
-pub(super) struct Change {
-    pub why: &'static str,
-    pub before: &'static [Entry],
-    pub after: &'static [Entry],
+/// The cases of `fixtures/plan-markdown/collection.toml`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Collection {
+    pub right_plans: Vec<Case>,
+    pub right_changes: Vec<Case>,
+    pub repairs: Vec<Case>,
+    pub wrong_plans: Vec<Case>,
+    pub wrong_changes: Vec<Case>,
 }
 
-pub(super) fn put(root: &Path, entries: &[Entry]) -> TestResult {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Case {
+    pub why: String,
+    #[serde(default)]
+    pub rule: String,
+    #[serde(default)]
+    pub before: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub after: Vec<(String, String, String)>,
+}
+
+pub(super) fn collection() -> TestResult<Collection> {
+    Ok(toml::from_str(include_str!(
+        "../../fixtures/plan-markdown/collection.toml"
+    ))?)
+}
+
+pub(super) fn put<S: AsRef<str>>(root: &Path, entries: &[(S, S, S)]) -> TestResult {
     std::fs::remove_dir_all(root.join("items"))?;
     std::fs::create_dir(root.join("items"))?;
     write(root, "PLAN.md", HEAD)?;
-    write(root, "items/P.md", &text(("P", "Project", "")))?;
-    for &entry in entries {
-        let file = match entry.0 {
+    write(root, "items/P.md", &text("P", "Project", ""))?;
+    for (key, kind, extra) in entries {
+        let (key, kind, extra) = (key.as_ref(), kind.as_ref(), extra.as_ref());
+        let file = match key {
             "PLAN" => "PLAN.md".to_owned(),
             key => format!("items/{key}.md"),
         };
-        write(root, &file, &text(entry))?;
+        write(root, &file, &text(key, kind, extra))?;
     }
     Ok(())
 }
 
-fn text((key, kind, extra): Entry) -> String {
+fn text(key: &str, kind: &str, extra: &str) -> String {
     let mut extra = extra.to_owned();
     for (index, (from, start)) in DATES.iter().enumerate() {
         extra = extra.replace(&format!("@{from}"), start);
@@ -79,7 +104,7 @@ pub(super) fn report(root: &Path) -> TestResult<Value> {
     json(root, at(NOW))
 }
 
-pub(super) fn plan(entries: &[Entry]) -> TestResult<Value> {
+pub(super) fn plan(entries: &[(String, String, String)]) -> TestResult<Value> {
     let scratch = folder()?;
     put(scratch.path(), entries)?;
     report(scratch.path())
@@ -87,13 +112,13 @@ pub(super) fn plan(entries: &[Entry]) -> TestResult<Value> {
 
 /// Checks the change in the worktree, in its own commit, and two commits later
 /// while `origin/main` still holds the tree before it.
-pub(super) fn stages(change: &Change) -> TestResult<Vec<(&'static str, Value)>> {
+pub(super) fn stages(change: &Case) -> TestResult<Vec<(&'static str, Value)>> {
     let scratch = folder()?;
     let root = scratch.path();
-    put(root, change.before)?;
+    put(root, &change.before)?;
     save(root)?;
     git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
-    put(root, change.after)?;
+    put(root, &change.after)?;
     let mut reports = vec![("in the worktree", report(root)?)];
     save(root)?;
     reports.push(("committed", report(root)?));

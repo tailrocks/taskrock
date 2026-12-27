@@ -9,6 +9,9 @@ Consumers should check `schema_version` and use `complete` before publishing a s
 at 2027-02-09T13:00:00+07:00. This example includes two organizations, an open
 prerequisite in another repository, an overdue task, and a milestone with
 members in both projects. [`paper-fair/`](paper-fair/) holds one complete file for each item type.
+[`collection.toml`](collection.toml) lists right plans that must pass and wrong
+plans that must fail with their rule. `every_right_plan_passes` and
+`every_wrong_plan_fails_with_its_rule` read it.
 
 | Field | Meaning |
 | --- | --- |
