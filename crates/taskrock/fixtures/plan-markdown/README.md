@@ -73,8 +73,11 @@ null. Engine datetimes and non-finite floats are represented as strings.
   `plan::history::tracking::compare` applies when a milestone starts, switches
   or ends tracking. It compares only the effective dates. When they differ,
   moves recorded since the baseline must lead from the previous date to the
-  new one, and the last of them must stand on the milestone or on the task it
-  now tracks. A move that the baseline already holds does not count. When the
+  new one in the order of their time. The last move of the milestone and the
+  task it now tracks must end at the new date. At one instant, moves of the
+  old source come first, then the milestone's own, then those of the new
+  source, because the date passes that way. A move that the baseline already
+  holds does not count. When the
   new task's date was set earlier, the milestone records the move itself, in
   its own `moves` beside `tracks`. `plan::history::kept` keeps those moves in
   place while the milestone tracks the same task. `plan::validate::moves` asks

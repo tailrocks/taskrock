@@ -4,11 +4,14 @@ use super::baseline::{PriorItem, PriorItems};
 use crate::plan::model::{Findings, Item, ItemHead, Move};
 use crate::plan::time::{Endpoint, Timestamp};
 
-/// Moves recorded since the baseline, by the milestone or the item that now
-/// supplies its date (`chosen`), and by the item that supplied it before (`left`).
-pub(super) struct Steps<'a> {
-    chosen: Vec<&'a Move>,
-    left: Vec<&'a Move>,
+/// Moves recorded since the baseline, oldest first. At one instant the date passes
+/// from the item that supplied it before, over the milestone, to its new source.
+pub(super) struct Steps<'a>(Vec<(Supplier, &'a Move)>);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Supplier {
+    Left,
+    Chosen,
 }
 
 impl<'a> Steps<'a> {
@@ -18,25 +21,33 @@ impl<'a> Steps<'a> {
         left: Option<&'a ItemHead>,
         prior: &'a PriorItems<'_>,
     ) -> Self {
-        Self {
-            chosen: recorded(own, prior)
-                .chain(recorded(source, prior))
-                .collect(),
-            left: left.map_or_else(Vec::new, |left| recorded(left, prior).collect()),
-        }
+        let mut steps: Vec<_> = left
+            .into_iter()
+            .map(|left| (Supplier::Left, left))
+            .chain([(Supplier::Chosen, own), (Supplier::Chosen, source)])
+            .flat_map(|(supplier, head)| recorded(head, prior).map(move |step| (supplier, step)))
+            .collect();
+        steps.sort_by_key(|(_, step)| step.at.nanos());
+        Self(steps)
     }
 
     fn lead(&self, from: Option<i128>, to: Option<i128>) -> bool {
         let mut reached = BTreeSet::from([from]);
-        while let Some(next) = self.chosen.iter().chain(&self.left).find_map(|step| {
+        let (mut arrived, mut last) = (None, None);
+        for (supplier, step) in &self.0 {
             let next = step.to.nanos();
-            (reached.contains(&step.from.nanos()) && !reached.contains(&next)).then_some(next)
-        }) {
-            reached.insert(next);
+            let follows = reached.contains(&step.from.nanos());
+            if follows {
+                reached.insert(next);
+            }
+            if *supplier == Supplier::Chosen {
+                last = Some(next);
+                if follows {
+                    arrived = last;
+                }
+            }
         }
-        self.chosen
-            .iter()
-            .any(|step| step.to.nanos() == to && reached.contains(&step.from.nanos()))
+        arrived == Some(to) && last == arrived
     }
 }
 
