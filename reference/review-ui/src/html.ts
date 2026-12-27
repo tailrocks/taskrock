@@ -30,3 +30,21 @@ const numbers = new Intl.NumberFormat("en-US");
 /** "1,065": one shared formatter, since toLocaleString builds a new one per call. */
 export const num = (n: number): string => (n < 1000 && n > -1000 ? String(n) : numbers.format(n));
 export const plural = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
+
+/** Title with `code` spans, escaped; matched words highlighted. */
+export function titleHtml(title: string, words: readonly string[] = []): Raw {
+  const mark = (s: string): string => {
+    if (words.length === 0) return esc(s);
+    const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+    return s
+      .split(re)
+      .map((seg, n) => (n % 2 === 1 ? `<mark>${esc(seg)}</mark>` : esc(seg)))
+      .join("");
+  };
+  return raw(
+    title
+      .split("`")
+      .map((seg, n) => (n % 2 === 1 ? `<code>${mark(seg)}</code>` : mark(seg)))
+      .join(""),
+  );
+}

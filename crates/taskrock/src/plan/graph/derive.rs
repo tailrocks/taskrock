@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::{Graph, Links};
-use crate::plan::model::{Findings, Item, ItemHead, Status, warning};
+use crate::plan::model::{Findings, Item, ItemHead, Status, WarningRule, warning};
 
 #[derive(Debug)]
 pub(in crate::plan) struct State {
@@ -182,7 +182,7 @@ fn state(item: &Item, link: &Links, states: &[State], out: &mut Findings) -> Sta
         warning(
             out,
             &item.source,
-            "tracks-status",
+            WarningRule::TracksStatus,
             "the declared blocked status is not used; the milestone inherits its tracked task's status",
         );
     }

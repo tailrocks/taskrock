@@ -1,0 +1,6 @@
+{
+  "status": ["planned", "in-work", "blocked", "done"],
+  "history": ["unavailable", "checked", "incomplete"],
+  "confidence": ["on-schedule", "at-risk", "goal-unproven"],
+  "warnings": ["history-read", "tracks-status"]
+}

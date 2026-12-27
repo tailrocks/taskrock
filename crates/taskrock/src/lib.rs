@@ -18,6 +18,7 @@ pub mod plan;
 pub mod pr;
 pub mod projects;
 pub mod ready;
+mod roadmap;
 pub mod scratch;
 pub mod setup;
 pub mod stack;
@@ -38,6 +39,7 @@ pub fn run(cli: &cli::Cli, gh: &dyn Gh) -> Result<u8, error::Error> {
             coverage,
             config,
         } => check::run(path, *json, *coverage, config.as_deref()),
+        cli::Command::Roadmap { path } => roadmap::run(path),
         cli::Command::Apply { draft, dry_run } => {
             let options = apply::Options {
                 dry_run: *dry_run,

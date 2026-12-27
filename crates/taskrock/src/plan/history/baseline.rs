@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 
 use crate::draft::parse::{front_matter, valid_name};
-use crate::plan::model::{Findings, Item, Kind, Move, Source, warning};
+use crate::plan::model::{Findings, Item, Kind, Move, Source, WarningRule, warning};
 use crate::plan::time::{Endpoint, Timestamp};
 
 pub(super) struct Baseline<'a> {
@@ -50,7 +50,7 @@ impl<'a> Baseline<'a> {
         warning(
             self.out,
             &Source::new(file, 1),
-            "history-read",
+            WarningRule::HistoryRead,
             format_args!("baseline {}: {reason}", self.revision),
         );
     }

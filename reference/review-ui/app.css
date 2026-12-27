@@ -347,7 +347,7 @@ dialog.drawer[open] { display: flex; }
   .sec > h2 { font-size: 20px; }
 }
 .delivers > :last-child, .critical li > :last-child { margin-bottom: 0; }
-.critical { padding-left: 22px; margin: 0 0 14px; list-style: none; padding: 0; display: grid; gap: 8px; }
+.critical { margin: 0 0 14px; list-style: none; padding: 0; display: grid; gap: 8px; }
 .critical li { margin-bottom: 8px; padding: 8px 12px; border-left: 3px solid var(--hue); background: var(--bg-subtle); border-radius: 0 var(--r-md) var(--r-md) 0; font-size: 14px; }
 .critical code, .markdown code { overflow-wrap: anywhere; white-space: normal; }
 .releases { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 10px; counter-reset: rel; }
@@ -960,7 +960,7 @@ input:not([type="checkbox"]):not([type="radio"]), textarea, select { border-colo
 .gt-narrow { display: none; }
 .gt-cal-btn { display: none; }
 @media (max-width: 700px) {
-  .gt-narrow { display: block; list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+  .gt-narrow { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
   .gt-narrow li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; }
   .gt-cal-btn { display: inline-flex; }
   .gt-page:not(.show-cal) .gt, .gt-page:not(.show-cal) .gt-tools { display: none; }
@@ -1095,7 +1095,7 @@ input:not([type="checkbox"]):not([type="radio"]), textarea, select { border-colo
 }
 /* Plan: the details never move the chart (a side column from 1600 px, a bottom sheet below), whiskers, no legend */
 .gt-body { display: block; }
-.gt-panel { margin-bottom: 12px; scroll-margin-top: calc(var(--hdr-h) + 8px); position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; max-height: 40vh; overflow: auto; z-index: 30; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 0; border-top: 1px solid var(--border); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: 0 -8px 24px #0000002e; }
+.gt-panel { scroll-margin-top: calc(var(--hdr-h) + 8px); position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; max-height: 40vh; overflow: auto; z-index: 30; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 0; border-top: 1px solid var(--border); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: 0 -8px 24px #0000002e; }
 .gt-panel.is-empty { display: none; }
 .gt-page:has(.gt-panel:not(.is-empty)) { padding-bottom: calc(40vh + 16px); }
 .gt-empty { margin: 0; }
@@ -1110,7 +1110,7 @@ input:not([type="checkbox"]):not([type="radio"]), textarea, select { border-colo
 .gt.is-dated .gt-tail.pace-1 { top: calc(50% + 5.5px); }
 .gt-tail::after { content: ""; position: absolute; right: 0; top: -4px; width: 2px; height: 10px; background: var(--hue-ink); }
 .gt-tail.is-clipped::after { right: -1px; width: 0; height: 0; background: none; border-left: 7px solid var(--hue-ink); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
-.gt-paces { list-style: none; padding: 0; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 6px 0 0; }
+.gt-paces { list-style: none; padding: 0; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 6px 0 0; }
 .gt-paces li { display: flex; padding: 0; border: 0; border-radius: 0; align-items: center; gap: 8px; }
 .gt-paces li > div { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
 .gt-paces strong { line-height: 18px; display: inline; font-size: 14px; }

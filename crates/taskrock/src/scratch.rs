@@ -55,42 +55,47 @@ impl Scratch {
     /// component (empty, `.`, `..`), and an error if the file cannot be written or renamed into
     /// place.
     pub fn write(&self, name: &str, text: &str) -> std::io::Result<PathBuf> {
-        // `components` drops a trailing `/` or `/.`, so separators are refused on the text.
-        let first = Path::new(name).components().next();
-        if name.contains(std::path::is_separator)
-            || !matches!(first, Some(std::path::Component::Normal(_)))
-        {
-            return Err(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "file name must be one normal path component",
-            ));
-        }
-        let path = self.path.join(name);
-        let (temporary, mut file) = loop {
-            let n = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
-            let temporary = self
-                .path
-                .join(format!(".taskrock-write-{}-{n}", std::process::id()));
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)
-            {
-                Ok(file) => break (temporary, file),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        };
-        let written = std::io::Write::write_all(&mut file, text.as_bytes());
-        // Close the handle before a rename or a cleanup: Windows cannot remove an open file.
-        drop(file);
-        let result = written.and_then(|()| std::fs::rename(&temporary, &path));
-        if result.is_err() {
-            drop(std::fs::remove_file(&temporary));
-        }
-        result?;
-        Ok(path)
+        write_atomic(&self.path, name, text)
     }
+}
+
+pub(crate) fn write_atomic(folder: &Path, name: &str, text: &str) -> std::io::Result<PathBuf> {
+    // `components` drops a trailing `/` or `/.`, so separators are refused on the text.
+    let first = Path::new(name).components().next();
+    if name.contains(std::path::is_separator)
+        || !matches!(first, Some(std::path::Component::Normal(_)))
+    {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            "file name must be one normal path component",
+        ));
+    }
+    let path = folder.join(name);
+    let (temporary, mut file) = loop {
+        let n = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+        let temporary = folder.join(format!(".taskrock-write-{}-{n}", std::process::id()));
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        match options.write(true).create_new(true).open(&temporary) {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    };
+    let written =
+        std::io::Write::write_all(&mut file, text.as_bytes()).and_then(|()| file.sync_all());
+    // Close the handle before a rename or a cleanup: Windows cannot remove an open file.
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(&temporary, &path));
+    if result.is_err() {
+        drop(std::fs::remove_file(&temporary));
+    }
+    result?;
+    Ok(path)
 }
 
 impl Drop for Scratch {

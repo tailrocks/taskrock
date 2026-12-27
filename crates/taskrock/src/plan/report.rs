@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -111,6 +113,10 @@ fn derive_items(items: &[Item], graph: &Graph<'_>, states: Vec<State>, now: i128
 }
 
 impl Report {
+    pub(super) fn has_findings(&self) -> bool {
+        !self.findings.is_empty()
+    }
+
     pub(super) fn text(&self) -> String {
         let mut lines = Vec::new();
         if self.complete {

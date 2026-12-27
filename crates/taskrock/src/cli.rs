@@ -30,6 +30,11 @@ pub enum Command {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Check a Markdown plan and write its offline ROADMAP.html.
+    Roadmap {
+        /// The folder containing PLAN.md and items/.
+        path: PathBuf,
+    },
     /// Create the plan of a draft on GitHub.
     Apply {
         /// The draft folder.

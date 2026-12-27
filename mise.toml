@@ -1,6 +1,7 @@
 min_version = { hard = "2026.12.5", soft = "2026.12.5" }
 
 [tools]
+bun = "1.5.0"
 # Rust and its wrapper. rust-toolchain.toml mirrors the rust entry exactly.
 mr-boxington = "v2.1.0"
 rust = { version = "1.101.0", profile = "minimal", components = [
@@ -91,3 +92,20 @@ run = "velnor-gen --root . check"
 [tasks.check]
 description = "Every local check. Run it before each commit."
 depends = ["fmt", "lint", "test", "doctest", "deny", "machete", "policy", "workflows"]
+
+[tasks.review-ui]
+description = "Build the reference UI and exercise both offline plans in Chrome"
+dir = "reference/review-ui"
+run = """
+bun install --frozen-lockfile --ignore-scripts
+bun run check
+bun run build
+bun scripts/roadmap-template.ts
+cmp dist/template.html ../../crates/taskrock/src/roadmap/template.html
+bun scripts/roadmap-example.ts > dist/edition.json
+bun test scripts/build-output.test.ts scripts/roadmap.test.ts
+bun scripts/roadmap.ts ../../crates/taskrock/fixtures/plan-markdown/print-shop.json dist/ROADMAP.html
+bun scripts/roadmap.ts dist/edition.json dist/LARGE.html
+bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html
+bun scripts/check-roadmap-command.ts
+"""

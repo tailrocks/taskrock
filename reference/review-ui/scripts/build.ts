@@ -2,13 +2,15 @@
 // The production bundle: dist/main.<hash>.js (the page), dist/zoom-island-<hash>.js (React and the canvas library, loaded after the page has its first content),
 // their stylesheets main.<hash>.css (the canvas's) and app.<hash>.css (the page's), minified, named by content, and dist/manifest.json.
 // Fails on any build error, so a broken bundle never reaches the server.
-import { mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { checkOutput } from "./build-output";
 
 const root = join(import.meta.dir, "..");
-const dist = process.argv[2] ? resolve(process.argv[2]) : join(root, "dist");
-await rm(dist, { recursive: true, force: true });
-await mkdir(dist, { recursive: true });
+const standard = join(root, "dist");
+const dist = process.argv[2] ? resolve(process.argv[2]) : standard;
+await checkOutput(root, dist);
+if (dist === standard) await rm(standard, { recursive: true, force: true });
 const out = await Bun.build({ entrypoints: [join(root, "src/main.ts"), join(root, "app.css")], target: "browser", minify: true, splitting: true, naming: { entry: "[name].[hash].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name].[hash].[ext]" }, outdir: dist, define: { "process.env.NODE_ENV": '"production"' } });
 if (!out.success) {
   for (const l of out.logs) console.error(l);

@@ -52,15 +52,30 @@ pub(super) fn error(
     });
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum WarningRule {
+    HistoryRead,
+    TracksStatus,
+}
+
+impl WarningRule {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::HistoryRead => "history-read",
+            Self::TracksStatus => "tracks-status",
+        }
+    }
+}
+
 pub(super) fn warning(
     out: &mut Findings,
     source: &Source,
-    rule: &'static str,
+    rule: WarningRule,
     message: impl std::fmt::Display,
 ) {
     out.push(Finding {
         source: source.clone(),
-        rule,
+        rule: rule.as_str(),
         severity: Severity::Warning,
         message: message.to_string(),
     });

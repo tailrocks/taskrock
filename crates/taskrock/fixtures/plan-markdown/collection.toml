@@ -652,7 +652,7 @@ why = "a broken plan head"
 before = [
   ["PLAN", "Raw", '''
 +++
-version = 
+version =
 +++
 Print.
 '''],
