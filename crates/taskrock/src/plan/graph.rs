@@ -150,12 +150,11 @@ fn read_links(
     if head.tracks.is_some() && head.kind != Kind::Milestone {
         item.finding(out, "tracks", "only a milestone can track a task");
     }
-    if track.is_some() && (head.deadline.is_some() || !head.moves.is_empty() || head.seen.is_some())
-    {
+    if track.is_some() && (head.deadline.is_some() || head.seen.is_some()) {
         item.finding(
             out,
             "tracks-override",
-            "a tracked milestone inherits deadline, moves and proof",
+            "a tracked milestone inherits its deadline and proof",
         );
     }
     Links {

@@ -72,6 +72,7 @@ struct ItemView<'a> {
     wave: Option<i64>,
     deadline: Option<&'a Timestamp>,
     moves: &'a [Move],
+    tracking_moves: &'a [Move],
     seen: Option<&'a Seen>,
     evidence: Option<Evidence>,
     started_at: Option<&'a Timestamp>,
@@ -142,6 +143,11 @@ fn item_view<'a>(
         wave: derived.wave,
         deadline: effective.deadline.as_ref(),
         moves: &effective.moves,
+        tracking_moves: if head.tracks.is_some() {
+            &head.moves
+        } else {
+            &[]
+        },
         seen: effective.seen.as_ref(),
         evidence: effective.seen.as_ref().map(Evidence::classify),
         started_at: head.started_at.as_ref(),

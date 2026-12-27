@@ -357,7 +357,7 @@ fn optional_routing_and_engine_values_stay_separate_from_owners_and_evidence() -
     let expanded = item(
         "P",
         "Project",
-        "owners = [\"person:editor\"]\nagent = \"builder\"\nreview_agent = \"proofreader\"\n[engines.future]\nunknown = [1, 2, 3]",
+        "owners = [\"person:editor\"]\nagent = \"builder\"\nreview_agent = \"proofreader\"\n[engines.future]\nunknown = [1, 2, 3]\npulls = [{number=1}, {number=2}, {number=3}]",
     ) + "\n## Evidence\nSource S1. Decision D1.\n\n## Reviews\nPending separate approval.\n";
     write(root, "items/project.md", &expanded)?;
     let report = valid(root)?;
@@ -368,6 +368,10 @@ fn optional_routing_and_engine_values_stay_separate_from_owners_and_evidence() -
     assert_eq!(
         project["engines"]["future"]["unknown"],
         serde_json::json!([1, 2, 3])
+    );
+    assert_eq!(
+        project["engines"]["future"]["pulls"],
+        serde_json::json!([{"number":1}, {"number":2}, {"number":3}])
     );
     assert!(
         project["body"]

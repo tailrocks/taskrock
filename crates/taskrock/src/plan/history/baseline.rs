@@ -26,6 +26,14 @@ impl PriorItem<'_> {
     pub(super) fn same_source(&self, item: &Item) -> bool {
         self.tracks.as_ref() == Ok(&item.head.tracks)
     }
+
+    /// The key of the item that supplied the date of `key`.
+    pub(super) fn source<'a>(&'a self, key: &'a str) -> &'a str {
+        match &self.tracks {
+            Ok(Some(task)) => task,
+            _ => key,
+        }
+    }
 }
 
 impl<'a> Baseline<'a> {

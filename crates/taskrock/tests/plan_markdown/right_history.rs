@@ -8,7 +8,7 @@ use super::{TestResult, cli, folder, write};
 fn every_right_change_passes() -> TestResult {
     let mut wrong = Vec::new();
     for change in collection()?.right_changes {
-        for (stage, report) in stages(&change)? {
+        for (stage, report) in stages(&change.before, &change.after)? {
             if report["complete"] != true || report["history"] != "checked" {
                 wrong.push(format!("{}, {stage}: {}", change.why, report["findings"]));
             }
@@ -22,7 +22,7 @@ fn every_right_change_passes() -> TestResult {
 fn every_repair_of_a_broken_baseline_passes_and_names_the_file() -> TestResult {
     let mut wrong = Vec::new();
     for case in collection()?.repairs {
-        let (key, kind, extra) = case.before.first().ok_or("a repair needs a broken file")?;
+        let [(key, kind, extra)] = &case.before;
         let scratch = folder()?;
         let root = scratch.path();
         put(

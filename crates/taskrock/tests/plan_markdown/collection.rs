@@ -17,30 +17,92 @@ const DATES: [(&str, &str); 4] = [
 ];
 
 /// Key, type and extra front matter. `@feb` stands for a date and `<jan to feb>`
-/// for a recorded move. The type `Raw` takes the third part as the whole file.
+/// for a recorded move, `<jan to feb on 3>` for one recorded on that day. The type
+/// `Raw` takes the third part as the whole file.
 pub(super) type Entry = (&'static str, &'static str, &'static str);
 
-/// The cases of `fixtures/plan-markdown/collection.toml`.
+type Written = (String, String, String);
+
+/// The cases of `fixtures/plan-markdown/collection.toml`. Every input is written
+/// out there: a case that lacks one is refused, never read as an empty plan.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Collection {
-    pub right_plans: Vec<Case>,
-    pub right_changes: Vec<Case>,
-    pub repairs: Vec<Case>,
-    pub wrong_plans: Vec<Case>,
-    pub wrong_changes: Vec<Case>,
+    pub right_plans: Vec<RightPlan>,
+    pub right_changes: Vec<RightChange>,
+    pub repairs: Vec<Repair>,
+    pub wrong_plans: Vec<WrongPlan>,
+    pub wrong_changes: Vec<WrongChange>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Case {
+pub(super) struct RightPlan {
     pub why: String,
-    #[serde(default)]
+    pub after: Vec<Written>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RightChange {
+    pub why: String,
+    pub before: Vec<Written>,
+    pub after: Vec<Written>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Repair {
+    pub why: String,
+    pub before: [Written; 1],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WrongPlan {
+    pub why: String,
     pub rule: String,
-    #[serde(default)]
-    pub before: Vec<(String, String, String)>,
-    #[serde(default)]
-    pub after: Vec<(String, String, String)>,
+    pub after: Vec<Written>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WrongChange {
+    pub why: String,
+    pub rule: String,
+    pub before: Vec<Written>,
+    pub after: Vec<Written>,
+}
+
+#[test]
+fn a_case_without_an_input_is_refused() {
+    fn problem<T: serde::de::DeserializeOwned>(text: &str) -> String {
+        toml::from_str::<T>(text)
+            .err()
+            .map_or_default(|problem| problem.to_string())
+    }
+    let wrong = "why = \"a\"\nrule = \"move\"\n";
+    for (field, problem) in [
+        ("after", problem::<RightPlan>("why = \"a\"")),
+        ("before", problem::<RightChange>("why = \"a\"\nafter = []")),
+        ("after", problem::<RightChange>("why = \"a\"\nbefore = []")),
+        ("before", problem::<Repair>("why = \"a\"")),
+        ("after", problem::<WrongPlan>(wrong)),
+        ("rule", problem::<WrongPlan>("why = \"a\"\nafter = []")),
+        (
+            "before",
+            problem::<WrongChange>(&format!("{wrong}after = []")),
+        ),
+        (
+            "after",
+            problem::<WrongChange>(&format!("{wrong}before = []")),
+        ),
+    ] {
+        assert!(
+            problem.contains(&format!("missing field `{field}`")),
+            "{field}: {problem}"
+        );
+    }
 }
 
 pub(super) fn collection() -> TestResult<Collection> {
@@ -70,13 +132,16 @@ fn text(key: &str, kind: &str, extra: &str) -> String {
     for (index, (from, start)) in DATES.iter().enumerate() {
         extra = extra.replace(&format!("@{from}"), start);
         for (to, end) in DATES {
-            extra = extra.replace(
-                &format!("<{from} to {to}>"),
-                &format!(
-                    "{{from=\"{start}\", to=\"{end}\", at=\"2027-01-0{}T09:00:00Z\", by=\"person:editor\", reason=\"Wait for paper\"}}",
-                    index + 1
-                ),
-            );
+            for (day, on) in std::iter::once((index + 1, String::new()))
+                .chain((1..=9).map(|day| (day, format!(" on {day}"))))
+            {
+                extra = extra.replace(
+                    &format!("<{from} to {to}{on}>"),
+                    &format!(
+                        "{{from=\"{start}\", to=\"{end}\", at=\"2027-01-0{day}T09:00:00Z\", by=\"person:editor\", reason=\"Wait for paper\"}}"
+                    ),
+                );
+            }
         }
     }
     if kind == "Raw" {
@@ -104,7 +169,7 @@ pub(super) fn report(root: &Path) -> TestResult<Value> {
     json(root, at(NOW))
 }
 
-pub(super) fn plan(entries: &[(String, String, String)]) -> TestResult<Value> {
+pub(super) fn plan(entries: &[Written]) -> TestResult<Value> {
     let scratch = folder()?;
     put(scratch.path(), entries)?;
     report(scratch.path())
@@ -112,13 +177,16 @@ pub(super) fn plan(entries: &[(String, String, String)]) -> TestResult<Value> {
 
 /// Checks the change in the worktree, in its own commit, and two commits later
 /// while `origin/main` still holds the tree before it.
-pub(super) fn stages(change: &Case) -> TestResult<Vec<(&'static str, Value)>> {
+pub(super) fn stages(
+    before: &[Written],
+    after: &[Written],
+) -> TestResult<Vec<(&'static str, Value)>> {
     let scratch = folder()?;
     let root = scratch.path();
-    put(root, &change.before)?;
+    put(root, before)?;
     save(root)?;
     git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
-    put(root, &change.after)?;
+    put(root, after)?;
     let mut reports = vec![("in the worktree", report(root)?)];
     save(root)?;
     reports.push(("committed", report(root)?));

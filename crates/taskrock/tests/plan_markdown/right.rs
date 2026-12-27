@@ -91,3 +91,28 @@ fn unknown_engine_data_is_whole_and_shown_as_unsupported() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn a_tracked_milestones_own_moves_stand_beside_the_ones_of_its_task() -> TestResult {
+    let report = plan(&[
+        (
+            "M".to_owned(),
+            "Milestone".to_owned(),
+            "tracks = \"T\"\nmoves = [<jan to feb>]".to_owned(),
+        ),
+        (
+            "T".to_owned(),
+            "Task".to_owned(),
+            "deadline = \"@mar\"\nmoves = [<feb to mar>]".to_owned(),
+        ),
+    ])?;
+    assert_eq!(report["complete"], true, "{report:#}");
+    let (milestone, task) = (&report["items"][0], &report["items"][2]);
+    assert_eq!(milestone["moves"], task["moves"]);
+    assert_eq!(
+        milestone["tracking_moves"][0]["to"],
+        "2027-02-20T16:00:00+07:00"
+    );
+    assert_eq!(task["tracking_moves"], json!([]));
+    Ok(())
+}

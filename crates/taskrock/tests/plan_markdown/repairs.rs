@@ -5,7 +5,7 @@ use super::{
 };
 
 #[test]
-fn reserved_item_keys_inside_engine_tables_are_reported() -> TestResult {
+fn reserved_item_keys_directly_inside_engine_tables_are_reported() -> TestResult {
     let scratch = folder()?;
     let root = scratch.path();
     let fields = [
@@ -20,14 +20,12 @@ fn reserved_item_keys_inside_engine_tables_are_reported() -> TestResult {
         "tracks",
     ];
     for key in fields {
-        for prefix in [
-            "[engines.future]",
-            "[engines.future.nested]",
-            "[[engines.future.list]]",
-        ] {
-            let task = item("P", "Project", &format!("{prefix}\n{key} = \"misplaced\""));
-            write(root, "items/project.md", &task)?;
-            invalid(root, "engine-field")?;
+        let at = |prefix: &str| item("P", "Project", &format!("{prefix}\n{key} = \"misplaced\""));
+        write(root, "items/project.md", &at("[engines.future]"))?;
+        invalid(root, "engine-field")?;
+        for prefix in ["[engines.future.nested]", "[[engines.future.list]]"] {
+            write(root, "items/project.md", &at(prefix))?;
+            valid(root)?;
         }
     }
     Ok(())

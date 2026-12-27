@@ -1,5 +1,6 @@
 # Each entry is a key, a type and extra front matter. `@feb` stands for a date and
-# `<jan to feb>` for a recorded move. The type Raw takes the third part as the file.
+# `<jan to feb>` for a recorded move, or `<jan to feb on 3>` for one recorded on that
+# day. The type Raw takes the third part as the file.
 
 [[right_plans]]
 why = "work without a repository stays local"
@@ -211,6 +212,58 @@ Print.
 '''],
 ]
 
+[[right_plans]]
+why = "an unknown engine names its own reference fields"
+after = [
+  ["T", "Task", '''
+[engines.kanban]
+issue = {id="K-4", deadline="next sprint"}'''],
+]
+
+[[right_plans]]
+why = "nested data of an unknown engine is its own under any name"
+after = [
+  ["T", "Task", '''
+[engines.kanban]
+cards = [{hold="ink", moves=[1], wave=2}]
+[engines.kanban.base]
+hold = "Wait for paper"
+tracks = "T"
+milestone = "M"
+[engines.kanban.board.column]
+blocked_by = ["NOPE"]
+owners = "press"
+[[engines.kanban.log]]
+started_at = "Monday"
+seen = true'''],
+]
+
+[[right_plans]]
+why = "an unknown engine may be a list of its own entries"
+after = [
+  ["T", "Task", '''
+[[engines.kanban]]
+card = 4
+deadline = "next sprint"'''],
+]
+
+[[right_plans]]
+why = "repositories of two owners may share a name"
+after = [
+  ["M", "Milestone", '''
+[engines.github]
+milestone = [{number=3, repo="paper-mill/press"}, {number=3, repo="ink-coop/press"}]'''],
+]
+
+[[right_plans]]
+why = "a tracked milestone keeps the moves it recorded between two tasks"
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<jan to feb>, <mar to apr>]'''],
+  ["T", "Task", 'deadline = "@apr"'],
+]
+
 [[right_changes]]
 why = "a readable date gets its quotes"
 before = [
@@ -373,6 +426,178 @@ Print.
 '''],
 ]
 
+[[right_changes]]
+why = "a milestone records the move to its new task's date"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to mar>]'''],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+
+[[right_changes]]
+why = "an unscheduled milestone records the date it gets from its task"
+before = [
+  ["M", "Milestone", ''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [{from="unscheduled", to="2027-03-20T16:00:00+07:00", by="person:editor", at="2027-01-05T09:00:00Z", reason="Plan it"}]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+
+[[right_changes]]
+why = "a milestone starts tracking a new task that records the move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+]
+after = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+
+[[right_changes]]
+why = "a milestone keeps its own moves when it starts tracking"
+before = [
+  ["M", "Milestone", '''
+deadline = "@feb"
+moves = [<jan to feb>]'''],
+  ["T", "Task", 'deadline = "@feb"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<jan to feb>]'''],
+  ["T", "Task", 'deadline = "@feb"'],
+]
+
+[[right_changes]]
+why = "a tracked task moves after its milestone recorded a move"
+before = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<jan to feb>]'''],
+  ["T", "Task", 'deadline = "@feb"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<jan to feb>]'''],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+
+[[right_changes]]
+why = "a milestone and its new task record one half of the move each"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to mar>]'''],
+  ["T", "Task", '''
+deadline = "@apr"
+moves = [<mar to apr>]'''],
+]
+
+[[right_changes]]
+why = "a milestone leaves a task that moved and records its own way on"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+  ["U", "Task", 'deadline = "@apr"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "U"
+moves = [<mar to apr>]'''],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+  ["U", "Task", 'deadline = "@apr"'],
+]
+
+[[right_changes]]
+why = "a milestone leaves a task that moved elsewhere"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+]
+after = [
+  ["M", "Milestone", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+  ["T", "Task", '''
+deadline = "@apr"
+moves = [<feb to apr>]'''],
+]
+
+[[right_changes]]
+why = "a milestone leaves a task that moved for one that moved later"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+  ["U", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", 'tracks = "U"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar on 1>]'''],
+  ["U", "Task", '''
+deadline = "@apr"
+moves = [<mar to apr on 2>]'''],
+]
+
+[[right_changes]]
+why = "a milestone moved before its new task came to the same date"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@jan"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to mar on 1>]'''],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<jan to mar on 2>]'''],
+]
+
+[[right_changes]]
+why = "moves at one instant count from the old task over the milestone to the new task"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@jan"'],
+  ["U", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "U"
+moves = [<feb to mar on 1>]'''],
+  ["T", "Task", '''
+deadline = "@feb"
+moves = [<jan to feb on 1>]'''],
+  ["U", "Task", '''
+deadline = "@apr"
+moves = [<mar to apr on 1>]'''],
+]
+
 [[repairs]]
 why = "a TOML typo"
 before = [
@@ -512,16 +737,6 @@ hold = "Wait for paper"'''],
 ]
 
 [[wrong_plans]]
-why = "a hold below a base would vanish"
-rule = "engine-field"
-after = [
-  ["T", "Task", '''
-[engines.gitlab.base]
-title = "Print"
-hold = "Wait for paper"'''],
-]
-
-[[wrong_plans]]
 why = "a misspelt GitHub key"
 rule = "engine-field"
 after = [
@@ -656,7 +871,7 @@ parent = "P"
 ]
 
 [[wrong_plans]]
-why = "a refresh time without an offset"
+why = "a refresh time that is no time"
 rule = "front-matter"
 after = [
   ["PLAN", "Raw", '''
@@ -665,6 +880,93 @@ version = 1
 id = "paper-fair"
 zone = "Asia/Bangkok"
 last_success = "yesterday"
++++
+Print.
+'''],
+]
+
+[[wrong_plans]]
+why = "a deadline beside nested data of an unknown engine would vanish"
+rule = "engine-field"
+after = [
+  ["T", "Task", '''
+[engines.kanban]
+issue = {id="K-4", deadline="next sprint"}
+deadline = "@feb"'''],
+]
+
+[[wrong_plans]]
+why = "two GitHub milestones for one repository"
+rule = "engine-field"
+after = [
+  ["M", "Milestone", '''
+[engines.github]
+milestone = [{number=3, repo="ink-coop/press"}, {number=4, repo="ink-coop/press"}]'''],
+]
+
+[[wrong_plans]]
+why = "letter case makes no second GitHub repository"
+rule = "engine-field"
+after = [
+  ["M", "Milestone", '''
+[engines.github]
+milestone = [{number=3, repo="ink-coop/press"}, {number=4, repo="INK-COOP/PRESS"}]'''],
+]
+
+[[wrong_plans]]
+why = "a milestone in a list is bound to no repository"
+rule = "engine-field"
+after = [
+  ["M", "Milestone", '''
+[engines.github]
+milestone = [{number=3, repo="ink-coop/press"}, {number=4, repo="press"}]'''],
+]
+
+[[wrong_plans]]
+why = "a tracked milestone records a move without a reason"
+rule = "move"
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [{from="2027-02-20T16:00:00+07:00", to="2027-03-20T16:00:00+07:00", by="person:editor", at="2027-01-02T09:00:00Z", reason=" "}]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+
+[[wrong_plans]]
+why = "a tracked milestone records its moves out of order"
+rule = "move"
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to mar>, <jan to feb>]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+
+[[wrong_plans]]
+why = "a refresh time without an offset"
+rule = "front-matter"
+after = [
+  ["PLAN", "Raw", '''
++++
+version = 1
+id = "paper-fair"
+zone = "Asia/Bangkok"
+last_success = "2027-02-08T14:02:00"
++++
+Print.
+'''],
+]
+
+[[wrong_plans]]
+why = "a refresh time with a wrong offset"
+rule = "front-matter"
+after = [
+  ["PLAN", "Raw", '''
++++
+version = 1
+id = "paper-fair"
+zone = "Asia/Bangkok"
+last_success = "2027-02-08T14:02:00+25:00"
 +++
 Print.
 '''],
@@ -763,4 +1065,190 @@ before = [
 ]
 after = [
   ["T", "Epic", ''],
+]
+
+[[wrong_changes]]
+why = "an older move of the new task records nothing for the milestone"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+after = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+
+[[wrong_changes]]
+why = "a milestone switches to a task with an older move from its date"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+  ["U", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+after = [
+  ["M", "Milestone", 'tracks = "U"'],
+  ["T", "Task", 'deadline = "@feb"'],
+  ["U", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+
+[[wrong_changes]]
+why = "an older move of the milestone itself records nothing new"
+rule = "history-move"
+before = [
+  ["M", "Milestone", '''
+deadline = "@feb"
+moves = [<feb to mar>, <mar to feb>]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to mar>, <mar to feb>]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+
+[[wrong_changes]]
+why = "the milestone's own move ends at another date"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to apr>]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+
+[[wrong_changes]]
+why = "the milestone's own move starts at another date"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<jan to mar>]'''],
+  ["T", "Task", 'deadline = "@mar"'],
+]
+
+[[wrong_changes]]
+why = "a move of a third task records nothing for the milestone"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@mar"'],
+  ["U", "Task", 'deadline = "@feb"'],
+]
+after = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@mar"'],
+  ["U", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+]
+
+[[wrong_changes]]
+why = "a move of the task that is left does not record the switch"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+  ["U", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", 'tracks = "U"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar>]'''],
+  ["U", "Task", 'deadline = "@mar"'],
+]
+
+[[wrong_changes]]
+why = "a recorded move of a tracked milestone disappears"
+rule = "history-move"
+before = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<jan to feb>]'''],
+  ["T", "Task", 'deadline = "@feb"'],
+]
+after = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+]
+
+[[wrong_changes]]
+why = "the new task moved on before the old one reached that date"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'tracks = "T"'],
+  ["T", "Task", 'deadline = "@feb"'],
+  ["U", "Task", 'deadline = "@mar"'],
+]
+after = [
+  ["M", "Milestone", 'tracks = "U"'],
+  ["T", "Task", '''
+deadline = "@mar"
+moves = [<feb to mar on 2>]'''],
+  ["U", "Task", '''
+deadline = "@apr"
+moves = [<mar to apr on 1>]'''],
+]
+
+[[wrong_changes]]
+why = "the milestone's own moves lead to the new date only against time"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@apr"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<mar to apr on 1>, <feb to mar on 2>]'''],
+  ["T", "Task", 'deadline = "@apr"'],
+]
+
+[[wrong_changes]]
+why = "the milestone's last move ends at another date"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@apr"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to apr on 1>, <jan to mar on 2>]'''],
+  ["T", "Task", 'deadline = "@apr"'],
+]
+
+[[wrong_changes]]
+why = "the milestone moved away again before its new task came to that date"
+rule = "history-move"
+before = [
+  ["M", "Milestone", 'deadline = "@feb"'],
+  ["T", "Task", 'deadline = "@jan"'],
+]
+after = [
+  ["M", "Milestone", '''
+tracks = "T"
+moves = [<feb to apr on 1>, <apr to mar on 2>]'''],
+  ["T", "Task", '''
+deadline = "@apr"
+moves = [<jan to apr on 3>]'''],
 ]

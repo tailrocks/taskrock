@@ -193,6 +193,7 @@ fn done_when(body: &str, done: bool) -> bool {
 
 fn moves(item: &Item, out: &mut Findings) {
     let head = &item.head;
+    let continuous = head.tracks.is_none();
     let mut prior: Option<(i128, Option<i128>)> = None;
     for entry in &head.moves {
         let (from, to, at) = (entry.from.nanos(), entry.to.nanos(), entry.at.nanos());
@@ -203,7 +204,9 @@ fn moves(item: &Item, out: &mut Findings) {
                 "each move needs a reason and must change the deadline",
             );
         }
-        if prior.is_some_and(|(prior_at, prior_to)| prior_at >= at || prior_to != from) {
+        if prior
+            .is_some_and(|(prior_at, prior_to)| prior_at >= at || (continuous && prior_to != from))
+        {
             item.finding(
                 out,
                 "move",
@@ -212,7 +215,8 @@ fn moves(item: &Item, out: &mut Findings) {
         }
         prior = Some((at, to));
     }
-    if prior.is_some_and(|(_, to)| to != head.deadline.as_ref().map(Timestamp::nanos)) {
+    if continuous && prior.is_some_and(|(_, to)| to != head.deadline.as_ref().map(Timestamp::nanos))
+    {
         item.finding(
             out,
             "move-deadline",
