@@ -3,7 +3,7 @@ min_version = { hard = "2026.12.5", soft = "2026.12.5" }
 [tools]
 # Rust and its wrapper. rust-toolchain.toml mirrors the rust entry exactly.
 mr-boxington = "v2.1.0"
-rust = { version = "1.100.1", profile = "minimal", components = [
+rust = { version = "1.101.0", profile = "minimal", components = [
   "clippy",
   "rustfmt",
 ], targets = [
@@ -12,7 +12,7 @@ rust = { version = "1.100.1", profile = "minimal", components = [
   "aarch64-unknown-linux-gnu",
   "x86_64-unknown-linux-gnu",
 ], mr_boxington = true }
-cargo-binstall = "1.30.0"
+cargo-binstall = "1.31.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.151"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
 "aqua:EmbarkStudios/cargo-deny" = { version = "0.22.3", os = ["linux/arm64", "linux/x64", "macos/arm64", "windows/x64"] }
