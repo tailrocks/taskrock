@@ -63,18 +63,11 @@ impl<'a> Baseline<'a> {
         head: &toml::Table,
         key: &str,
     ) -> Result<Option<T>, ()> {
-        match head
-            .get(key)
+        head.get(key)
             .cloned()
             .map(toml::Value::try_into)
             .transpose()
-        {
-            Ok(value) => Ok(value),
-            Err(_) => {
-                self.skip(file, format_args!("cannot decode old {key}"));
-                Err(())
-            }
-        }
+            .map_err(|_| self.skip(file, format_args!("cannot decode old {key}")))
     }
 
     pub(super) fn item<'file>(
@@ -124,7 +117,7 @@ impl<'a> Baseline<'a> {
         };
         let tracked = items.get(target).and_then(Option::as_ref);
         if item.kind != Some(Kind::Milestone)
-            || !tracked.is_some_and(|task| task.kind == Some(Kind::Task))
+            || tracked.is_none_or(|task| task.kind != Some(Kind::Task))
         {
             self.skip(
                 item.file,

@@ -23,9 +23,9 @@ impl Table {
             (Self::Engine, "milestone") => Some(Binding),
             (Self::Engine, "pulls") => Some(Bindings),
             (Self::Engine, "base") => Some(Subtable(Self::Projection)),
-            (Self::Reference, "id" | "number" | "url" | "repo") => Some(Scalar),
             (Self::Projection, "blocked_by" | "repos") => Some(Scalars),
-            (
+            (Self::Reference, "id" | "number" | "url" | "repo")
+            | (
                 Self::Projection,
                 "title" | "body" | "type" | "parent" | "repo" | "milestone" | "status" | "deadline"
                 | "agent" | "runtime" | "model" | "effort" | "review_agent" | "review_runtime"
