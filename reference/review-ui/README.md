@@ -39,6 +39,11 @@ bun run build
 bun server.ts --config reference.config.json --port 4185
 ```
 
+`bun run build` cleans only the default `dist/` directory. A custom output
+directory keeps its other files, including older bundles. The server uses
+the current manifest. The build refuses the project directory and its
+ancestors, including paths through symbolic links.
+
 Open `http://127.0.0.1:4185/`. Marks are stored in `data/reviews-taskrock.json`, which git ignores. `bun run check` type-checks the source.
 
 ## What was removed

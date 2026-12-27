@@ -27,5 +27,5 @@ export async function styles() {
   const css = (await Promise.all(files.map(read))).join("\n").replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/url\("data:image\/svg\+xml;base64,[^"]+"\)/g, "none");
   const notices = await Promise.all(["PRIMER-LICENSES.md", "node_modules/marked/LICENSE", "node_modules/dompurify/LICENSE"].map(read));
-  return `/*! ${notices.join("\n")} */\n${css}`.replace(/[ \t]+$/gm,"");
+  return `/*! ${notices.join("\n")} */\n${css}`.split("\n").map(line => line.trimEnd()).join("\n");
 }
