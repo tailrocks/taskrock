@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::{Graph, Links};
-use crate::plan::model::{Findings, Item, Status};
+use crate::plan::model::{Findings, Item, ItemHead, Status};
 
 #[derive(Debug)]
 pub(in crate::plan) struct State {
@@ -11,6 +11,16 @@ pub(in crate::plan) struct State {
 }
 
 impl State {
+    pub(in crate::plan) fn effective_head<'a>(
+        &self,
+        item: &'a Item,
+        items: &'a [Item],
+    ) -> &'a ItemHead {
+        self.tracked
+            .and_then(|index| items.get(index))
+            .map_or(&item.head, |task| &task.head)
+    }
+
     fn from_item(item: &Item) -> Self {
         let status = match item.head.status {
             Status::Planned | Status::Blocked if item.head.started_at.is_some() => Status::InWork,
@@ -138,11 +148,15 @@ fn state(item: &Item, link: &Links, states: &[State], out: &mut Findings) -> Sta
         state.status = tracked.status;
         state.waits.extend(&tracked.waits);
     }
-    if item.head.status == Status::Blocked && state.waits.is_empty() && item.head.hold.is_none() {
+    if item.head.status == Status::Blocked
+        && item.head.blocked_by.is_empty()
+        && item.head.hold.is_none()
+        && state.tracked.is_none()
+    {
         item.finding(
             out,
             "blocked-status",
-            "blocked requires a hold or an unfinished prerequisite",
+            "blocked requires a hold, a prerequisite or a tracked task",
         );
     }
     let open_children = link.children.iter().any(|&index| unfinished(index));

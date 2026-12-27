@@ -342,7 +342,7 @@ fn valid_base(value: &str) -> bool {
     let Some((path, line)) = location.rsplit_once('#') else {
         return false;
     };
-    crate::draft::parse::valid_repo(repo)
+    super::validate::repos::repository(repo).is_some()
         && !revision.is_empty()
         && portable_relative(path)
         && line.parse::<usize>().is_ok_and(|line| line > 0)

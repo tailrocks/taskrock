@@ -126,7 +126,7 @@ fn load(
     result
 }
 
-fn repository(repo: &str) -> Option<(&str, &str)> {
+pub(in crate::plan) fn repository(repo: &str) -> Option<(&str, &str)> {
     let (owner, name) = repo.split_once('/')?;
     repo.split('/').all(component).then_some((owner, name))
 }

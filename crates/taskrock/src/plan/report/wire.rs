@@ -119,11 +119,7 @@ fn item_view<'a>(
     plan: Option<&Plan>,
 ) -> ItemView<'a> {
     let head = &item.head;
-    let effective = derived
-        .state
-        .tracked
-        .and_then(|index| items.get(index))
-        .map_or(head, |track| &track.head);
+    let effective = derived.state.effective_head(item, items);
     ItemView {
         id: plan.map(|plan| format!("{}/{}", plan.head.id, item.key())),
         key: item.key(),

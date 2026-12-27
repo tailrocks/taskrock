@@ -1,4 +1,4 @@
-mod repos;
+pub(super) mod repos;
 
 use std::collections::BTreeSet;
 use std::path::Path;

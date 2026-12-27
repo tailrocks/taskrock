@@ -11,33 +11,35 @@ use super::{
 
 #[test]
 fn changing_the_source_of_a_milestone_date_requires_a_move() -> TestResult {
-    let scratch = folder()?;
-    let root = scratch.path();
     let february = "2027-02-09T16:00:00+07:00";
     let march = "2027-03-30T16:00:00+07:00";
     let later = "2030-01-01T16:00:00+07:00";
-    project_and_task(root)?;
-    write(root, "items/task.md", &task(Some(march), &[]))?;
-    write(
-        root,
-        "items/other.md",
-        &item(
-            "U",
-            "Task",
-            &format!("parent = \"P\"\ndeadline = \"{later}\""),
+    for (before, after) in [
+        (format!("deadline = \"{february}\""), "tracks = \"T\""),
+        ("tracks = \"T\"".to_owned(), "tracks = \"U\""),
+        (
+            "tracks = \"T\"".to_owned(),
+            "deadline = \"2030-01-01T16:00:00+07:00\"",
         ),
-    )?;
-    milestone(root, &format!("deadline = \"{february}\""))?;
-    save(root)?;
-    milestone(root, "tracks = \"T\"")?;
-    let first = json(root, at(0))?;
-    milestone(root, &format!("deadline = \"{march}\""))?;
-    save(root)?;
-    milestone(root, "tracks = \"T\"")?;
-    save(root)?;
-    milestone(root, "tracks = \"U\"")?;
-    let second = json(root, at(0))?;
-    for report in [first, second] {
+    ] {
+        let scratch = folder()?;
+        let root = scratch.path();
+        project_and_task(root)?;
+        write(root, "items/task.md", &task(Some(march), &[]))?;
+        write(
+            root,
+            "items/other.md",
+            &item(
+                "U",
+                "Task",
+                &format!("parent = \"P\"\ndeadline = \"{later}\""),
+            ),
+        )?;
+        milestone(root, &before)?;
+        save(root)?;
+        valid(root)?;
+        milestone(root, after)?;
+        let report = json(root, at(0))?;
         assert!(
             report["findings"]
                 .as_array()
@@ -76,19 +78,21 @@ fn tracked_milestone_inherits_a_newly_recorded_deadline_move() -> TestResult {
 fn missing_git_is_only_an_error_when_the_plan_has_a_git_ancestor() -> TestResult {
     let scratch = folder()?;
     let empty_path = folder()?;
-    let root = scratch.path();
-    project_and_task(root)?;
+    let root = scratch.path().join("plan");
+    std::fs::create_dir_all(root.join("items"))?;
+    write(&root, "PLAN.md", super::HEAD)?;
+    project_and_task(&root)?;
     let run = || -> TestResult<_> {
         let output = Command::new(env!("CARGO_BIN_EXE_taskrock"))
             .args(["check", "--json"])
-            .arg(root)
+            .arg(&root)
             .env("PATH", empty_path.path())
             .output()?;
         let json: Value = serde_json::from_slice(&output.stdout)?;
         Ok((output.status.code(), json))
     };
     let (plain_exit, plain) = run()?;
-    git(root, &["init", "--quiet"])?;
+    git(scratch.path(), &["init", "--quiet"])?;
     let (git_exit, checkout) = run()?;
     assert_eq!(plain["history"], "unavailable");
     assert_eq!(plain_exit, Some(0));
@@ -124,9 +128,17 @@ fn skipped_baseline_entries_are_named_and_history_is_incomplete() -> TestResult 
     #[cfg(unix)]
     std::fs::remove_file(root.join("items/bad-link.md"))?;
     write(root, "items/bad-date.md", &item("R", "Project", ""))?;
+    write(
+        root,
+        "items/task.md",
+        &task(Some("2027-02-09T16:00:00+07:00"), &[]),
+    )?;
     let report = invalid(root, "history-read")?;
     assert_eq!(report["history"], "incomplete");
     let findings = report["findings"].as_array().expect("findings");
+    assert!(findings.iter().any(|finding| {
+        finding["rule"] == "history-move" && finding["source"]["file"] == "items/task.md"
+    }));
     let paths = ["bad-front", "bad-key", "bad-date", "bad-bytes"];
     for name in paths.into_iter().chain(cfg!(unix).then_some("bad-link")) {
         let path = format!("items/{name}.md");

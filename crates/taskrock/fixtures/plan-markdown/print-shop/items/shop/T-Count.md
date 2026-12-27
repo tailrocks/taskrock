@@ -10,7 +10,7 @@ confidence = "on-schedule"
 deadline = "2027-02-09T15:00:00+07:00"
 moves = [{from="2027-02-09T14:00:00+07:00", to="2027-02-09T15:00:00+07:00", by="person:editor", at="2027-02-08T09:10:00+07:00", reason="Wait for the fold test"}]
 [engines.sample]
-proof_batch = "proof-8"
+issue = {id="proof-8"}
 +++
 
 ## Outcome

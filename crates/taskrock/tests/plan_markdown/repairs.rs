@@ -55,21 +55,29 @@ fn a_missing_items_directory_is_reported() -> TestResult {
 }
 
 #[test]
-fn blocked_requires_a_hold_or_an_unfinished_prerequisite() -> TestResult {
+fn blocked_requires_a_reason_and_clears_when_the_prerequisite_finishes() -> TestResult {
     let scratch = folder()?;
     let root = scratch.path();
     project_and_task(root)?;
-    for prerequisite in ["", "\nblocked_by = [\"Prior\"]"] {
-        let blocked = item("T", "Task", &format!("parent = \"P\"{prerequisite}"))
-            .replace("status = \"planned\"", "status = \"blocked\"");
-        write(
-            root,
-            "items/prior.md",
-            &done("Prior", "person:editor", "1970-01-01T00:00:00Z"),
-        )?;
-        write(root, "items/task.md", &blocked)?;
-        invalid(root, "blocked-status")?;
-    }
+    let blocked =
+        item("T", "Task", "parent = \"P\"").replace("status = \"planned\"", "status = \"blocked\"");
+    write(root, "items/task.md", &blocked)?;
+    invalid(root, "blocked-status")?;
+
+    write(
+        root,
+        "items/prior.md",
+        &done("Prior", "person:editor", "1970-01-01T00:00:00Z"),
+    )?;
+    write(
+        root,
+        "items/task.md",
+        &blocked.replace("parent = \"P\"", "parent = \"P\"\nblocked_by = [\"Prior\"]"),
+    )?;
+    let report = valid(root)?;
+    assert_eq!(report["items"][2]["declared_status"], "blocked");
+    assert_eq!(report["items"][2]["status"], "planned");
+    assert_eq!(report["items"][2]["waiting_on"], serde_json::json!([]));
     Ok(())
 }
 
@@ -305,6 +313,9 @@ pulls = [{number=2, pull_typo=true}]
 deadlien = "2027-02-09T16:00:00+07:00"
 [engines.future.nested]
 other_typo = true
+
+[engines.sample]
+proof_batch = "proof-8"
 "#,
     );
     write(root, "items/task.md", &text)?;
@@ -327,6 +338,7 @@ other_typo = true
         ("pull_typo", "pulls ="),
         ("deadlien", "deadlien ="),
         ("nested", "[engines.future.nested]"),
+        ("proof_batch", "proof_batch ="),
     ] {
         let line = text
             .lines()
@@ -347,5 +359,24 @@ other_typo = true
             "missing {key} on line {line}: {report:#}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn blocked_milestone_follows_a_tracked_tasks_hold() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    project_and_task(root)?;
+    let milestone = item("M", "Milestone", "parent = \"P\"\ntracks = \"T\"")
+        .replace("status = \"planned\"", "status = \"blocked\"");
+    write(root, "items/milestone.md", &milestone)?;
+    write(
+        root,
+        "items/task.md",
+        &item("T", "Task", "parent = \"P\"\nhold = \"Wait for paper\""),
+    )?;
+    assert_eq!(valid(root)?["items"][0]["status"], "blocked");
+    project_and_task(root)?;
+    assert_eq!(valid(root)?["items"][0]["status"], "planned");
     Ok(())
 }

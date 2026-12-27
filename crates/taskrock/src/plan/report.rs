@@ -65,7 +65,7 @@ pub(super) fn check(root: &Path, now: SystemTime) -> Report {
     validate::repositories(root, plan.as_ref(), &items, &graph, &mut findings);
     let states = graph.states(&mut findings);
     let history = plan.as_ref().map_or(History::Unavailable, |plan| {
-        history::check(root, plan, &items, &mut findings)
+        history::check(root, plan, &items, &states, &mut findings)
     });
     let derived = derive_items(&items, &graph, states, now);
     let counts = counts(&items, &derived);
@@ -89,10 +89,7 @@ fn derive_items(items: &[Item], graph: &Graph<'_>, states: Vec<State>, now: i128
         .zip(states)
         .enumerate()
         .map(|(index, (item, state))| {
-            let head = state
-                .tracked
-                .and_then(|index| items.get(index))
-                .map_or(&item.head, |item| &item.head);
+            let head = state.effective_head(item, items);
             let late = state.status != Status::Done
                 && head
                     .deadline

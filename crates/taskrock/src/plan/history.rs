@@ -6,15 +6,15 @@ use std::io;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use super::files::portable_relative;
-use super::model::{Findings, Item, Plan, error};
+use super::graph::State;
+use super::model::{Findings, Item, ItemHead, Plan, error};
 use super::time::Timestamp;
-use baseline::{Baseline, PriorItem};
+use baseline::{Baseline, PriorItem, PriorItems};
 use serde::Serialize;
 
 const HEAD_FILE: &str = "PLAN.md";
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum History {
     Unavailable,
@@ -22,10 +22,17 @@ pub(super) enum History {
     Incomplete,
 }
 
-pub(super) fn check(root: &Path, plan: &Plan, items: &[Item], out: &mut Findings) -> History {
-    match check_revisions(root, plan, items, out) {
-        Ok(true) => History::Checked,
-        Ok(false) => History::Unavailable,
+type CurrentItems<'a> = BTreeMap<&'a str, (&'a Item, &'a ItemHead)>;
+
+pub(super) fn check(
+    root: &Path,
+    plan: &Plan,
+    items: &[Item],
+    states: &[State],
+    out: &mut Findings,
+) -> History {
+    match check_revisions(root, plan, items, states, out) {
+        Ok(history) => history,
         Err(problem) => {
             error(out, HEAD_FILE, 1, "history-read", problem);
             History::Incomplete
@@ -37,28 +44,67 @@ fn check_revisions(
     root: &Path,
     plan: &Plan,
     items: &[Item],
+    states: &[State],
     out: &mut Findings,
-) -> io::Result<bool> {
-    if !root.is_dir() {
-        return Ok(false);
+) -> io::Result<History> {
+    if !root.is_dir() || !inside_git(root)? {
+        return Ok(History::Unavailable);
     }
-    let output = git(root)
+    let current = items
+        .iter()
+        .zip(states)
+        .map(|(item, state)| (item.key(), (item, state.effective_head(item, items))))
+        .collect();
+    let mut history = History::Unavailable;
+    for revision in baselines(root)? {
+        let checked = match compare(root, plan, &current, &revision, out) {
+            Ok(checked) => checked,
+            Err(problem) => {
+                Baseline::new(&revision, out).skip(HEAD_FILE, problem);
+                History::Incomplete
+            }
+        };
+        history = history.max(checked);
+    }
+    Ok(history)
+}
+
+fn inside_git(root: &Path) -> io::Result<bool> {
+    let output = match git(root)
         .args(["rev-parse", "--is-inside-work-tree"])
-        .output()?;
+        .output()
+    {
+        Ok(output) => output,
+        Err(problem) if problem.kind() == io::ErrorKind::NotFound => {
+            return if has_git_marker(root)? {
+                Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "Git executable was not found for this checkout",
+                ))
+            } else {
+                Ok(false)
+            };
+        }
+        Err(problem) => return Err(problem),
+    };
     if !output.status.success() {
         if output.stderr.starts_with(b"fatal: not a git repository") {
             return Ok(false);
         }
         return Err(git_error(&output));
     }
-    if output.stdout.trim_ascii() != b"true" {
-        return Ok(false);
+    Ok(output.stdout.trim_ascii() == b"true")
+}
+
+fn has_git_marker(root: &Path) -> io::Result<bool> {
+    for directory in root.canonicalize()?.ancestors() {
+        match directory.join(".git").symlink_metadata() {
+            Ok(_) => return Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
     }
-    let mut checked = false;
-    for revision in baselines(root)? {
-        checked |= compare(root, plan, items, &revision, out)?;
-    }
-    Ok(checked)
+    Ok(false)
 }
 
 fn baselines(root: &Path) -> io::Result<BTreeSet<String>> {
@@ -119,81 +165,96 @@ fn revision(root: &Path, reference: &str) -> io::Result<Option<String>> {
 fn compare(
     root: &Path,
     plan: &Plan,
-    items: &[Item],
+    current: &CurrentItems<'_>,
     revision: &str,
     out: &mut Findings,
-) -> io::Result<bool> {
+) -> io::Result<History> {
     let entries = blobs::tree(root, revision)?;
-    if !entries.iter().any(|(file, _)| file == HEAD_FILE) {
-        return Ok(false);
+    if !entries.iter().any(|entry| entry.file == HEAD_FILE) {
+        return Ok(History::Unavailable);
     }
     let texts = blobs::read(root, &entries)?;
-    let by_key: BTreeMap<&str, &Item> = items.iter().map(|item| (item.key(), item)).collect();
     let retired: BTreeSet<&str> = plan.head.retired_keys.iter().map(String::as_str).collect();
-    for ((file, _), text) in entries.iter().zip(&texts) {
-        let Some(before) = text.as_deref().and_then(Baseline::read) else {
+    let mut prior = PriorItems::new();
+    let mut baseline = Baseline::new(revision, out);
+    for (entry, text) in entries.iter().zip(&texts) {
+        let file = &entry.file;
+        let Some(head) = baseline.read(file, text.as_deref().map_err(|&reason| reason)) else {
             continue;
         };
         if file == HEAD_FILE {
-            compare_plan(plan, &before, &retired, out);
-        } else if let Some(before) = before.item() {
-            if let Some(item) = by_key.get(before.key.as_str()) {
-                compare_item(item, &before, out);
-            } else if !retired.contains(before.key.as_str()) {
-                error(
-                    out,
-                    HEAD_FILE,
-                    1,
-                    "history-retired",
-                    format_args!("{} disappeared without a retirement", before.key),
-                );
-            }
+            compare_plan(plan, &head, &retired, &mut baseline);
+        } else if let Some((key, before)) = baseline.item(file, &head) {
+            baseline.insert(&mut prior, key, before);
         }
     }
-    Ok(true)
+    for (key, before) in &prior {
+        let Some(before) = before else { continue };
+        if let Some(&(item, after)) = current.get(key.as_str()) {
+            compare_type(item, before, baseline.out);
+            if let Some(effective) = baseline.effective(before, &prior) {
+                compare_deadline(item, after, effective, baseline.out);
+            }
+        } else if !retired.contains(key.as_str()) {
+            error(
+                baseline.out,
+                HEAD_FILE,
+                1,
+                "history-retired",
+                format_args!("{key} disappeared without a retirement"),
+            );
+        }
+    }
+    Ok(if baseline.incomplete {
+        History::Incomplete
+    } else {
+        History::Checked
+    })
 }
 
-fn compare_plan(plan: &Plan, before: &Baseline, retired: &BTreeSet<&str>, out: &mut Findings) {
-    if before
-        .field::<String>("id")
-        .is_some_and(|id| id != plan.head.id)
-    {
-        error(
-            out,
+fn compare_plan(
+    plan: &Plan,
+    before: &toml::Table,
+    retired: &BTreeSet<&str>,
+    baseline: &mut Baseline<'_>,
+) {
+    match baseline.field::<String>(HEAD_FILE, before, "id") {
+        Ok(Some(id)) if id != plan.head.id => error(
+            baseline.out,
             HEAD_FILE,
             1,
             "history-id",
             "the plan ID differs from its previous Git tree",
-        );
+        ),
+        Ok(None) => baseline.skip(HEAD_FILE, "the old plan has no ID"),
+        _ => {}
     }
-    for key in before
-        .field::<Vec<String>>("retired_keys")
-        .unwrap_or_default()
-    {
-        if !retired.contains(key.as_str()) {
-            error(
-                out,
-                HEAD_FILE,
-                1,
-                "history-retired",
-                format_args!("{key} was already retired"),
-            );
+    if let Ok(Some(keys)) = baseline.field::<Vec<String>>(HEAD_FILE, before, "retired_keys") {
+        for key in keys {
+            if !retired.contains(key.as_str()) {
+                error(
+                    baseline.out,
+                    HEAD_FILE,
+                    1,
+                    "history-retired",
+                    format_args!("{key} was already retired"),
+                );
+            }
         }
     }
 }
 
-fn compare_item(item: &Item, before: &PriorItem, out: &mut Findings) {
-    let after = &item.head;
-    if before.kind.is_some_and(|kind| kind != after.kind) {
+fn compare_type(item: &Item, before: &PriorItem<'_>, out: &mut Findings) {
+    if before.kind.is_some_and(|kind| kind != item.head.kind) {
         item.finding(
             out,
             "history-type",
             "the previous Git tree used this key for a different item type",
         );
     }
-    if after.tracks.is_some() {
-        return;
-    }
+}
+
+fn compare_deadline(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: &mut Findings) {
     let Some(moves) = &before.moves else {
         return;
     };
@@ -213,14 +274,14 @@ fn compare_item(item: &Item, before: &PriorItem, out: &mut Findings) {
             item.finding(
                 out,
                 "history-move",
-                "new moves must start at the previous deadline",
+                "new moves must start at the previous effective deadline",
             );
         }
     } else if after.deadline.as_ref().map(Timestamp::nanos) != deadline {
         item.finding(
             out,
             "history-move",
-            "a deadline change needs a move from the previous deadline",
+            "a deadline change needs a move from the previous effective deadline",
         );
     }
 }
@@ -240,17 +301,4 @@ fn git(root: &Path) -> Command {
 
 fn git_error(output: &Output) -> io::Error {
     io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned())
-}
-
-fn is_item(file: &str) -> bool {
-    if !portable_relative(file)
-        || !file.starts_with("items/")
-        || Path::new(file)
-            .extension()
-            .is_none_or(|extension| extension != "md")
-    {
-        return false;
-    }
-    file.rsplit_once('/')
-        .is_some_and(|(parent, _)| parent.split('/').all(|part| !part.starts_with(['.', '_'])))
 }
