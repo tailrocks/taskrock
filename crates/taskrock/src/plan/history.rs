@@ -1,3 +1,4 @@
+mod baseline;
 mod blobs;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,27 +8,57 @@ use std::process::{Command, Output};
 
 use super::files::portable_relative;
 use super::model::{Findings, Item, Plan, error};
-use super::parse;
 use super::time::Timestamp;
+use baseline::{Baseline, PriorItem};
+use serde::Serialize;
 
 const HEAD_FILE: &str = "PLAN.md";
 
-pub(super) fn check(root: &Path, plan: &Plan, items: &[Item], out: &mut Findings) {
-    if !root.ancestors().any(|folder| folder.join(".git").exists()) {
-        return;
-    }
-    let revisions = match baselines(root) {
-        Ok(revisions) => revisions,
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum History {
+    Unavailable,
+    Checked,
+    Incomplete,
+}
+
+pub(super) fn check(root: &Path, plan: &Plan, items: &[Item], out: &mut Findings) -> History {
+    match check_revisions(root, plan, items, out) {
+        Ok(true) => History::Checked,
+        Ok(false) => History::Unavailable,
         Err(problem) => {
             error(out, HEAD_FILE, 1, "history-read", problem);
-            return;
-        }
-    };
-    for revision in revisions {
-        if let Err(problem) = compare(root, plan, items, &revision, out) {
-            error(out, HEAD_FILE, 1, "history-read", problem);
+            History::Incomplete
         }
     }
+}
+
+fn check_revisions(
+    root: &Path,
+    plan: &Plan,
+    items: &[Item],
+    out: &mut Findings,
+) -> io::Result<bool> {
+    if !root.is_dir() {
+        return Ok(false);
+    }
+    let output = git(root)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()?;
+    if !output.status.success() {
+        if output.stderr.starts_with(b"fatal: not a git repository") {
+            return Ok(false);
+        }
+        return Err(git_error(&output));
+    }
+    if output.stdout.trim_ascii() != b"true" {
+        return Ok(false);
+    }
+    let mut checked = false;
+    for revision in baselines(root)? {
+        checked |= compare(root, plan, items, &revision, out)?;
+    }
+    Ok(checked)
 }
 
 fn baselines(root: &Path) -> io::Result<BTreeSet<String>> {
@@ -35,7 +66,20 @@ fn baselines(root: &Path) -> io::Result<BTreeSet<String>> {
     let Some(head) = revision(root, "HEAD")? else {
         return Ok(revisions);
     };
-    revisions.extend(revision(root, "HEAD^")?);
+    let shallow = git(root)
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()?;
+    if !shallow.status.success() {
+        return Err(git_error(&shallow));
+    }
+    let shallow = shallow.stdout.trim_ascii() == b"true";
+    let parent = revision(root, "HEAD^")?;
+    if shallow && parent.is_none() {
+        return Err(io::Error::other(
+            "shallow Git checkout is missing the parent of HEAD; fetch more history",
+        ));
+    }
+    revisions.extend(parent);
     if let Some(main) = revision(root, "refs/remotes/origin/main")? {
         let merge_base = git(root).args(["merge-base", &head, &main]).output()?;
         match merge_base.status.code() {
@@ -45,6 +89,11 @@ fn baselines(root: &Path) -> io::Result<BTreeSet<String>> {
                         .trim()
                         .to_owned(),
                 );
+            }
+            Some(1) if shallow => {
+                return Err(io::Error::other(
+                    "shallow Git checkout is missing the merge base with origin/main; fetch more history",
+                ));
             }
             Some(1) => {}
             _ => return Err(git_error(&merge_base)),
@@ -73,66 +122,82 @@ fn compare(
     items: &[Item],
     revision: &str,
     out: &mut Findings,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let entries = blobs::tree(root, revision)?;
     if !entries.iter().any(|(file, _)| file == HEAD_FILE) {
-        return Ok(());
+        return Ok(false);
     }
     let texts = blobs::read(root, &entries)?;
     let by_key: BTreeMap<&str, &Item> = items.iter().map(|item| (item.key(), item)).collect();
     let retired: BTreeSet<&str> = plan.head.retired_keys.iter().map(String::as_str).collect();
     for ((file, _), text) in entries.iter().zip(&texts) {
+        let Some(before) = text.as_deref().and_then(Baseline::read) else {
+            continue;
+        };
         if file == HEAD_FILE {
-            if let Some(before) = parse::plan(file, text, out) {
-                if before.head.id != plan.head.id {
-                    error(
-                        out,
-                        HEAD_FILE,
-                        1,
-                        "history-id",
-                        "the plan ID differs from its previous Git tree",
-                    );
-                }
-                for key in &before.head.retired_keys {
-                    if !retired.contains(key.as_str()) {
-                        error(
-                            out,
-                            HEAD_FILE,
-                            1,
-                            "history-retired",
-                            format_args!("{key} was already retired"),
-                        );
-                    }
-                }
-            }
-        } else if let Some(before) = parse::prior_item(file, text, out) {
-            let key = before.key.get_ref();
-            if let Some(item) = by_key.get(key.as_str()) {
+            compare_plan(plan, &before, &retired, out);
+        } else if let Some(before) = before.item() {
+            if let Some(item) = by_key.get(before.key.as_str()) {
                 compare_item(item, &before, out);
-            } else if !retired.contains(key.as_str()) {
+            } else if !retired.contains(before.key.as_str()) {
                 error(
                     out,
                     HEAD_FILE,
                     1,
                     "history-retired",
-                    format_args!("{key} disappeared without a retirement"),
+                    format_args!("{} disappeared without a retirement", before.key),
                 );
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
-fn compare_item(item: &Item, before: &super::model::ItemHead, out: &mut Findings) {
+fn compare_plan(plan: &Plan, before: &Baseline, retired: &BTreeSet<&str>, out: &mut Findings) {
+    if before
+        .field::<String>("id")
+        .is_some_and(|id| id != plan.head.id)
+    {
+        error(
+            out,
+            HEAD_FILE,
+            1,
+            "history-id",
+            "the plan ID differs from its previous Git tree",
+        );
+    }
+    for key in before
+        .field::<Vec<String>>("retired_keys")
+        .unwrap_or_default()
+    {
+        if !retired.contains(key.as_str()) {
+            error(
+                out,
+                HEAD_FILE,
+                1,
+                "history-retired",
+                format_args!("{key} was already retired"),
+            );
+        }
+    }
+}
+
+fn compare_item(item: &Item, before: &PriorItem, out: &mut Findings) {
     let after = &item.head;
-    if before.kind != after.kind {
+    if before.kind.is_some_and(|kind| kind != after.kind) {
         item.finding(
             out,
             "history-type",
             "the previous Git tree used this key for a different item type",
         );
     }
-    if !after.moves.starts_with(&before.moves) {
+    if after.tracks.is_some() {
+        return;
+    }
+    let Some(moves) = &before.moves else {
+        return;
+    };
+    if !after.moves.starts_with(moves) {
         item.finding(
             out,
             "history-move",
@@ -140,8 +205,10 @@ fn compare_item(item: &Item, before: &super::model::ItemHead, out: &mut Findings
         );
         return;
     }
-    let deadline = before.deadline.as_ref().map(Timestamp::nanos);
-    if let Some(next) = after.moves.get(before.moves.len()) {
+    let Some(deadline) = before.deadline.as_ref().map(super::time::Endpoint::nanos) else {
+        return;
+    };
+    if let Some(next) = after.moves.get(moves.len()) {
         if next.from.nanos() != deadline {
             item.finding(
                 out,
@@ -162,6 +229,10 @@ fn git(root: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_COMMON_DIR")
+        .env("LC_ALL", "C")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "");
     command

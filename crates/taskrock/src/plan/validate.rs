@@ -60,7 +60,7 @@ pub(super) fn plan(plan: &Plan, out: &mut Findings) {
     }
 }
 
-pub(super) fn items(items: &mut Vec<Item>, plan: Option<&Plan>, out: &mut Findings) {
+pub(super) fn items(items: &mut Vec<Item>, plan: Option<&Plan>, now: i128, out: &mut Findings) {
     let retired: BTreeSet<&str> = plan
         .into_iter()
         .flat_map(|plan| plan.head.retired_keys.iter().map(String::as_str))
@@ -90,7 +90,7 @@ pub(super) fn items(items: &mut Vec<Item>, plan: Option<&Plan>, out: &mut Findin
                 format_args!("{} is retired", item.key()),
             );
         }
-        head(item, out);
+        head(item, now, out);
         true
     });
 }
@@ -105,7 +105,7 @@ pub(super) fn repositories(
     repos::check(root, plan, items, graph, out);
 }
 
-fn head(item: &Item, out: &mut Findings) {
+fn head(item: &Item, now: i128, out: &mut Findings) {
     let head = &item.head;
     if head.title.trim().is_empty() {
         item.finding(out, "title", "title must not be empty");
@@ -129,17 +129,20 @@ fn head(item: &Item, out: &mut Findings) {
             "done requires an observer, time and nonempty evidence for Done when",
         );
     }
-    if !done_when(&item.body) {
+    if head.seen.as_ref().is_some_and(|seen| seen.at.nanos() > now) {
+        item.finding(out, "seen", "the observation time cannot be in the future");
+    }
+    if !done_when(&item.body, head.status == Status::Done) {
         item.finding(
             out,
             "done-when",
-            "Done when needs a checkbox with a command and an expected result",
+            "Done when needs a checkbox with a command and expected result; done requires all boxes checked",
         );
     }
     moves(item, out);
 }
 
-fn done_when(body: &str) -> bool {
+fn done_when(body: &str, done: bool) -> bool {
     let Some(section) = crate::format::section(body, "Done when") else {
         return false;
     };
@@ -148,7 +151,10 @@ fn done_when(body: &str) -> bool {
     for event in Parser::new_ext(&section, Options::ENABLE_TASKLISTS) {
         match event {
             Event::Start(Tag::Item) => items.push(None),
-            Event::TaskListMarker(_) => {
+            Event::TaskListMarker(checked) => {
+                if done && !checked {
+                    return false;
+                }
                 if let Some(item) = items.last_mut() {
                     *item = Some((false, false));
                 }

@@ -158,9 +158,24 @@ fn read_links(
             "a tracked milestone inherits deadline, moves and proof",
         );
     }
+    Links {
+        parent,
+        blockers: blockers(item, ids, milestone, out),
+        track,
+        milestone,
+        ..Links::default()
+    }
+}
+
+fn blockers(
+    item: &Item,
+    ids: &BTreeMap<&str, usize>,
+    milestone: Option<usize>,
+    out: &mut Findings,
+) -> BTreeSet<usize> {
     let mut blockers = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    for key in &head.blocked_by {
+    for key in &item.head.blocked_by {
         if !seen.insert(key) {
             item.finding(
                 out,
@@ -170,6 +185,13 @@ fn read_links(
         } else if key == item.key() {
             item.finding(out, "self-link", "an item cannot block itself");
         } else if let Some(&blocker) = ids.get(key.as_str()) {
+            if Some(blocker) == milestone {
+                item.finding(
+                    out,
+                    "milestone-blocker",
+                    "a member cannot wait on its own milestone",
+                );
+            }
             blockers.insert(blocker);
         } else {
             item.finding(
@@ -179,13 +201,7 @@ fn read_links(
             );
         }
     }
-    Links {
-        parent,
-        blockers,
-        track,
-        milestone,
-        ..Links::default()
-    }
+    blockers
 }
 
 fn parent(

@@ -129,8 +129,7 @@ fn blocked_status_restores_work_after_prerequisite_completion() -> TestResult {
             "T",
             "Task",
             "parent = \"P\"\nblocked_by = [\"Prior\"]\nstarted_at = \"2027-01-01T10:30:00Z\"",
-        )
-        .replace("planned", "blocked"),
+        ),
     )?;
     assert_eq!(by_key(&valid(root)?, "T")?["status"], "blocked");
     write(
@@ -188,6 +187,7 @@ fn tracks_inherits_proof_deadline_and_status_while_late_uses_the_clock() -> Test
     assert_eq!(by_key(&done, "M")?["status"], "done");
     assert_eq!(by_key(&done, "M")?["late"], false);
     assert_eq!(by_key(&done, "M")?["seen"], by_key(&done, "T")?["seen"]);
+    assert_eq!(by_key(&done, "M")?["evidence"], "witnessed");
     write(
         root,
         "items/milestone.md",
@@ -264,7 +264,7 @@ fn by_key<'a>(report: &'a Value, key: &str) -> TestResult<&'a Value> {
 }
 
 fn verified(key: &str, kind: &str, fields: &str) -> String {
-    item(key, kind, &format!("{fields}\nseen = {{ by = \"person:editor\", at = \"2027-01-01T12:00:00Z\", proof = \"The proof check passed\" }}")).replace("planned", "done")
+    item(key, kind, &format!("{fields}\nseen = {{ by = \"person:editor\", at = \"1970-01-01T00:00:00Z\", proof = \"The proof check passed\" }}")).replace("planned", "done").replace("- [ ]", "- [x]")
 }
 
 #[test]

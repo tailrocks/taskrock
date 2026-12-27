@@ -1,5 +1,6 @@
 mod wire;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::SystemTime;
@@ -7,13 +8,21 @@ use std::time::SystemTime;
 use serde::Serialize;
 
 use super::graph::{Graph, State};
+use super::history::History;
 use super::model::{Findings, Item, Kind, Plan, Status};
 use super::{files, history, time, validate};
 
 #[derive(Debug, Default, Serialize)]
 struct Counts {
-    items: usize,
     tasks: usize,
+    #[serde(flatten)]
+    status: StatusCounts,
+    by_type: BTreeMap<Kind, StatusCounts>,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct StatusCounts {
+    items: usize,
     planned: usize,
     in_work: usize,
     blocked: usize,
@@ -35,6 +44,8 @@ struct Derived {
 #[derive(Debug)]
 pub(super) struct Report {
     pub complete: bool,
+    evaluated_at: i128,
+    history: History,
     plan: Option<Plan>,
     items: Vec<Item>,
     derived: Vec<Derived>,
@@ -48,15 +59,32 @@ pub(super) fn check(root: &Path, now: SystemTime) -> Report {
     if let Some(plan) = &plan {
         validate::plan(plan, &mut findings);
     }
-    validate::items(&mut items, plan.as_ref(), &mut findings);
+    let now = time::nanos(now);
+    validate::items(&mut items, plan.as_ref(), now, &mut findings);
     let graph = Graph::new(&items, &mut findings);
     validate::repositories(root, plan.as_ref(), &items, &graph, &mut findings);
     let states = graph.states(&mut findings);
-    if let Some(plan) = &plan {
-        history::check(root, plan, &items, &mut findings);
+    let history = plan.as_ref().map_or(History::Unavailable, |plan| {
+        history::check(root, plan, &items, &mut findings)
+    });
+    let derived = derive_items(&items, &graph, states, now);
+    let counts = counts(&items, &derived);
+    findings.sort_unstable();
+    findings.dedup();
+    Report {
+        complete: findings.is_empty(),
+        evaluated_at: now,
+        history,
+        plan,
+        items,
+        derived,
+        counts,
+        findings,
     }
-    let now = time::nanos(now);
-    let derived: Vec<_> = items
+}
+
+fn derive_items(items: &[Item], graph: &Graph<'_>, states: Vec<State>, now: i128) -> Vec<Derived> {
+    items
         .iter()
         .zip(states)
         .enumerate()
@@ -81,24 +109,13 @@ pub(super) fn check(root: &Path, now: SystemTime) -> Report {
                 late,
             }
         })
-        .collect();
-    let counts = counts(&items, &derived);
-    findings.sort_unstable();
-    findings.dedup();
-    Report {
-        complete: findings.is_empty(),
-        plan,
-        items,
-        derived,
-        counts,
-        findings,
-    }
+        .collect()
 }
 
 impl Report {
     pub(super) fn text(&self) -> String {
         if self.complete {
-            return format!("OK {} items", self.counts.items);
+            return format!("OK {} items", self.counts.status.items);
         }
         let mut text = String::new();
         for finding in &self.findings {
@@ -120,24 +137,33 @@ impl Report {
 }
 
 fn counts(items: &[Item], derived: &[Derived]) -> Counts {
-    let mut counts = Counts {
-        items: items.len(),
-        tasks: items
-            .iter()
-            .filter(|item| item.head.kind == Kind::Task)
-            .count(),
-        ..Counts::default()
-    };
-    for item in derived {
-        match item.state.status {
-            Status::Planned => counts.planned += 1,
-            Status::InWork => counts.in_work += 1,
-            Status::Blocked => counts.blocked += 1,
-            Status::Done => counts.done += 1,
-        }
-        counts.late += usize::from(item.late);
+    let mut counts = Counts::default();
+    for kind in [Kind::Project, Kind::Epic, Kind::Task, Kind::Milestone] {
+        counts.by_type.insert(kind, StatusCounts::default());
+    }
+    for (item, derived) in items.iter().zip(derived) {
+        counts.status.add(derived);
+        counts
+            .by_type
+            .entry(item.head.kind)
+            .or_default()
+            .add(derived);
+        counts.tasks += usize::from(item.head.kind == Kind::Task);
     }
     counts
+}
+
+impl StatusCounts {
+    fn add(&mut self, item: &Derived) {
+        self.items += 1;
+        match item.state.status {
+            Status::Planned => self.planned += 1,
+            Status::InWork => self.in_work += 1,
+            Status::Blocked => self.blocked += 1,
+            Status::Done => self.done += 1,
+        }
+        self.late += usize::from(item.late);
+    }
 }
 
 fn owned(keys: Vec<&str>) -> Vec<String> {

@@ -145,13 +145,15 @@ fn plan_owner(draft: &draft::Draft) -> Result<String, Error> {
 
 /// Split `owner/name` into its two parts.
 fn split_repo(repo: &str) -> Result<(String, String), Error> {
-    repo.split_once('/').map_or_else(
-        || {
-            Err(Error::Draft {
-                file: "plan.toml".to_owned(),
-                message: "repo must be owner/name".to_owned(),
-            })
-        },
-        |(owner, name)| Ok((owner.to_owned(), name.to_owned())),
-    )
+    repo.split_once('/')
+        .filter(|_| draft::parse::valid_repo(repo))
+        .map_or_else(
+            || {
+                Err(Error::Draft {
+                    file: "plan.toml".to_owned(),
+                    message: "repo must be owner/name".to_owned(),
+                })
+            },
+            |(owner, name)| Ok((owner.to_owned(), name.to_owned())),
+        )
 }

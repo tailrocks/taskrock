@@ -138,6 +138,13 @@ fn state(item: &Item, link: &Links, states: &[State], out: &mut Findings) -> Sta
         state.status = tracked.status;
         state.waits.extend(&tracked.waits);
     }
+    if item.head.status == Status::Blocked && state.waits.is_empty() && item.head.hold.is_none() {
+        item.finding(
+            out,
+            "blocked-status",
+            "blocked requires a hold or an unfinished prerequisite",
+        );
+    }
     let open_children = link.children.iter().any(|&index| unfinished(index));
     if state.status == Status::Done
         && (open_children || !state.waits.is_empty() || item.head.hold.is_some())

@@ -27,7 +27,7 @@ pub(super) fn check(
                 item.finding(
                     out,
                     "repo",
-                    format_args!("expected owner/repository: {repo}"),
+                    format_args!("expected at least two repository path components: {repo}"),
                 );
                 continue;
             };
@@ -128,8 +128,7 @@ fn load(
 
 fn repository(repo: &str) -> Option<(&str, &str)> {
     let (owner, name) = repo.split_once('/')?;
-    (crate::draft::parse::valid_repo(repo) && component(owner) && component(name))
-        .then_some((owner, name))
+    repo.split('/').all(component).then_some((owner, name))
 }
 
 fn component(text: &str) -> bool {

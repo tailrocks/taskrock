@@ -17,24 +17,25 @@ pub(super) fn tree(root: &Path, revision: &str) -> io::Result<Vec<(String, Strin
         .split(|&byte| byte == 0)
         .filter(|raw| !raw.is_empty())
     {
-        let entry = std::str::from_utf8(raw).map_err(io::Error::other)?;
+        let Ok(entry) = std::str::from_utf8(raw) else {
+            continue;
+        };
         let Some((metadata, file)) = entry.split_once('\t') else {
             return Err(invalid());
         };
         if file == HEAD_FILE || is_item(file) {
             let mut fields = metadata.split_ascii_whitespace();
-            match (fields.next(), fields.next(), fields.next()) {
-                (Some("100644" | "100755"), Some("blob"), Some(hash)) => {
-                    entries.push((file.to_owned(), hash.to_owned()));
-                }
-                _ => return Err(invalid()),
+            if let (Some("100644" | "100755"), Some("blob"), Some(hash)) =
+                (fields.next(), fields.next(), fields.next())
+            {
+                entries.push((file.to_owned(), hash.to_owned()));
             }
         }
     }
     Ok(entries)
 }
 
-pub(super) fn read(root: &Path, entries: &[(String, String)]) -> io::Result<Vec<String>> {
+pub(super) fn read(root: &Path, entries: &[(String, String)]) -> io::Result<Vec<Option<String>>> {
     let mut child = git(root)
         .args(["cat-file", "--batch"])
         .stdin(Stdio::piped())
@@ -59,7 +60,7 @@ pub(super) fn read(root: &Path, entries: &[(String, String)]) -> io::Result<Vec<
     decode(&output.stdout, entries)
 }
 
-fn decode(mut bytes: &[u8], entries: &[(String, String)]) -> io::Result<Vec<String>> {
+fn decode(mut bytes: &[u8], entries: &[(String, String)]) -> io::Result<Vec<Option<String>>> {
     let mut result = Vec::with_capacity(entries.len());
     for (_, expected) in entries {
         let header_end = bytes
@@ -79,11 +80,7 @@ fn decode(mut bytes: &[u8], entries: &[(String, String)]) -> io::Result<Vec<Stri
         let size = size.parse::<usize>().map_err(io::Error::other)?;
         let payload = payload.strip_prefix(b"\n").ok_or_else(invalid)?;
         let (text, remainder) = payload.split_at_checked(size).ok_or_else(invalid)?;
-        result.push(
-            std::str::from_utf8(text)
-                .map_err(io::Error::other)?
-                .to_owned(),
-        );
+        result.push(std::str::from_utf8(text).ok().map(str::to_owned));
         bytes = remainder.strip_prefix(b"\n").ok_or_else(invalid)?;
     }
     if !bytes.is_empty() {

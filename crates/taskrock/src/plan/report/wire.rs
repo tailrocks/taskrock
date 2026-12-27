@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use super::super::history::History;
 use super::super::model::{
     Confidence, Finding, Handle, Item, Kind, Move, Plan, Seen, Source, Status,
 };
@@ -13,6 +14,9 @@ use super::{Counts, Derived, Report};
 pub(super) struct View<'a> {
     schema_version: u32,
     complete: bool,
+    evaluated_at_unix_seconds: i128,
+    evaluated_at_subsec_nanos: i128,
+    history: History,
     plan: Option<PlanView<'a>>,
     items: Vec<ItemView<'a>>,
     counts: &'a Counts,
@@ -27,6 +31,23 @@ struct PlanView<'a> {
     cutoff: Option<&'a Timestamp>,
     body: &'a str,
     source: Source,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Evidence {
+    Legacy,
+    Witnessed,
+}
+
+impl Evidence {
+    fn classify(seen: &Seen) -> Self {
+        if seen.by.is_legacy_unknown() {
+            Self::Legacy
+        } else {
+            Self::Witnessed
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -51,6 +72,7 @@ struct ItemView<'a> {
     deadline: Option<&'a Timestamp>,
     moves: &'a [Move],
     seen: Option<&'a Seen>,
+    evidence: Option<Evidence>,
     started_at: Option<&'a Timestamp>,
     hold: Option<&'a str>,
     blocked_by: &'a [String],
@@ -78,8 +100,11 @@ pub(super) fn view(report: &Report) -> View<'_> {
         .map(|(item, derived)| item_view(item, derived, &report.items, report.plan.as_ref()))
         .collect();
     View {
-        schema_version: 1,
+        schema_version: 2,
         complete: report.complete,
+        evaluated_at_unix_seconds: report.evaluated_at.div_euclid(1_000_000_000),
+        evaluated_at_subsec_nanos: report.evaluated_at.rem_euclid(1_000_000_000),
+        history: report.history,
         plan,
         items,
         counts: &report.counts,
@@ -119,6 +144,7 @@ fn item_view<'a>(
         deadline: effective.deadline.as_ref(),
         moves: &effective.moves,
         seen: effective.seen.as_ref(),
+        evidence: effective.seen.as_ref().map(Evidence::classify),
         started_at: head.started_at.as_ref(),
         hold: head.hold.as_deref(),
         blocked_by: &derived.blocked_by,

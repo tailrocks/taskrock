@@ -21,7 +21,7 @@ use crate::error::Error;
 /// # Errors
 /// Returns a draft error if the head cannot be inspected.
 pub fn present(root: &Path) -> Result<bool, Error> {
-    match files::present(&root.join("PLAN.md")) {
+    match files::present(root, "PLAN.md") {
         Ok(present) => Ok(present),
         Err(error) => Err(Error::Draft {
             file: root.display().to_string(),

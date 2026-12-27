@@ -81,13 +81,31 @@ fn cli(root: &Path, flags: &[&str]) -> std::io::Result<std::process::Output> {
         .output()
 }
 
-fn fixture() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/plan-markdown/print-shop")
+fn fixture() -> TestResult<Scratch> {
+    let scratch = Scratch::new("plan-print-shop")?;
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/plan-markdown/print-shop");
+    copy_directory(&source, scratch.path())?;
+    Ok(scratch)
+}
+
+fn copy_directory(source: &Path, destination: &Path) -> std::io::Result<()> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let target = destination.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            fs::create_dir(&target)?;
+            copy_directory(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 #[test]
 fn frozen_print_shop_matches_the_contract() -> TestResult {
-    let actual = json(&fixture(), at(1_802_152_800))?;
+    let scratch = fixture()?;
+    let actual = json(scratch.path(), at(1_802_152_800))?;
     let expected: Value =
         serde_json::from_str(include_str!("../fixtures/plan-markdown/print-shop.json"))
             .expect("valid snapshot");
@@ -97,10 +115,11 @@ fn frozen_print_shop_matches_the_contract() -> TestResult {
 
 #[test]
 fn check_binary_emits_json_and_returns_status_on_findings() -> TestResult {
-    let output = cli(&fixture(), &["--json"])?;
+    let fixture = fixture()?;
+    let output = cli(fixture.path(), &["--json"])?;
     assert!(output.status.success(), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).expect("JSON stdout");
-    assert_eq!(report["schema_version"], 1);
+    assert_eq!(report["schema_version"], 2);
     assert_eq!(report["counts"]["tasks"], 2);
 
     let scratch = folder()?;

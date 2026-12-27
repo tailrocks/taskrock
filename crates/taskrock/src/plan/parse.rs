@@ -15,6 +15,7 @@ pub(super) fn plan(file: &str, text: &str, out: &mut Findings) -> Option<Plan> {
 pub(super) fn item(file: &str, text: &str, out: &mut Findings) -> Option<Item> {
     let (head, body, front) = parse::<ItemHead>(file, text, out)?;
     let source = Source::new(file, line_at(front, head.key.span().start) + 1);
+    engine_table(&head.engines, &source, out);
     let body_line = text.lines().count() - body.lines().count() + 1;
     let schemas = schema::read(body, file, body_line, out);
     Some(Item {
@@ -25,8 +26,42 @@ pub(super) fn item(file: &str, text: &str, out: &mut Findings) -> Option<Item> {
     })
 }
 
-pub(super) fn prior_item(file: &str, text: &str, out: &mut Findings) -> Option<ItemHead> {
-    parse::<ItemHead>(file, text, out).map(|(head, _, _)| head)
+fn engine_table(table: &toml::Table, source: &Source, out: &mut Findings) {
+    for (key, value) in table {
+        if matches!(
+            key.as_str(),
+            "blocked_by"
+                | "deadline"
+                | "moves"
+                | "seen"
+                | "hold"
+                | "started_at"
+                | "wave"
+                | "milestone"
+                | "tracks"
+        ) {
+            error(
+                out,
+                &source.file,
+                source.line,
+                "engine-field",
+                format_args!("{key} belongs in item front matter, outside engines"),
+            );
+        }
+        engine_fields(value, source, out);
+    }
+}
+
+fn engine_fields(value: &toml::Value, source: &Source, out: &mut Findings) {
+    match value {
+        toml::Value::Table(table) => engine_table(table, source, out),
+        toml::Value::Array(array) => {
+            for entry in array {
+                engine_fields(entry, source, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn parse<'a, T: DeserializeOwned>(

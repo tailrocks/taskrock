@@ -64,7 +64,7 @@ pub(super) struct Plan {
     pub body: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub(super) enum Kind {
     Project,
     Epic,
@@ -93,6 +93,12 @@ pub(super) enum Confidence {
 #[serde(try_from = "String", into = "String")]
 #[derive(Clone)]
 pub(super) struct Handle(String);
+
+impl Handle {
+    pub(super) fn is_legacy_unknown(&self) -> bool {
+        self.0 == "legacy:unknown"
+    }
+}
 
 impl TryFrom<String> for Handle {
     type Error = &'static str;

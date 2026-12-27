@@ -86,8 +86,18 @@ pub(super) fn read(body: &str, file: &str, start_line: usize, out: &mut Findings
                 let title = heading.take();
                 section = level == HeadingLevel::H2 && title.as_deref() == Some("Schemas");
             }
-            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) if section => {
-                read_fence(body, file, start_line, range, &mut changes, out);
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                if section {
+                    read_fence(body, file, start_line, range, &mut changes, out);
+                } else if schema_shape(&info) {
+                    error(
+                        out,
+                        file,
+                        start_line + line_at(body, range.start) - 1,
+                        "schema-section",
+                        "schema fences belong under ## Schemas",
+                    );
+                }
             }
             _ => {}
         }
@@ -96,6 +106,20 @@ pub(super) fn read(body: &str, file: &str, start_line: usize, out: &mut Findings
         .into_iter()
         .filter_map(|(id, parts)| finish(parts, file, id, out))
         .collect()
+}
+
+fn schema_shape(info: &str) -> bool {
+    let words: Vec<&str> = info.split_ascii_whitespace().collect();
+    match words.as_slice() {
+        ["json", id, "request" | "response"] => valid_id(id),
+        [_, id, action, side, name, ..] => {
+            valid_id(id)
+                && qualified(name)
+                && (matches!(*action, "add" | "remove" | "change" | "rename")
+                    || matches!(*side, "before" | "after"))
+        }
+        _ => false,
+    }
 }
 
 fn read_fence<'a>(
@@ -178,6 +202,9 @@ fn part<'a>(
             Ok(())
         }
         [language, id, action, side, name, tail @ ..] if valid_id(id) && qualified(name) => {
+            if fence.text.trim().is_empty() {
+                return Err("schema side must contain nonempty text");
+            }
             let language = match *language {
                 "sql" => Language::Sql,
                 "graphql" => Language::Graphql,
