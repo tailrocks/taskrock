@@ -17,7 +17,7 @@ fn roadmap_covers_the_reader_wire_values() {
     let expected: Value = serde_json::from_str(include_str!(
         "../../../fixtures/plan-markdown/roadmap-values.json"
     ))
-    .unwrap();
+    .expect("roadmap-values.json is JSON");
     assert_eq!(
         json!({
             "status": variants![Status::Planned, Status::InWork, Status::Blocked, Status::Done],
