@@ -2,8 +2,6 @@ import { Raw } from "./html";
 
 // Own 16x16 line icons (stroke = currentColor). Not copied from any icon set.
 const PATHS = {
-  device: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M8 11.5V14m-3 0h6"/>',
-  copy: '<rect x="5.5" y="5.5" width="8.5" height="9" rx="1.5"/><path d="M10.5 3.5v-.6A1.4 1.4 0 0 0 9 1.5H3.5A1.5 1.5 0 0 0 2 3v6a1.5 1.5 0 0 0 1.5 1.5"/>',
   initiative: '<path d="M3.5 14.5V2"/><path d="M3.5 3h8.5l-2 3 2 3H3.5"/>',
   epic: '<path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/>',
   task: '<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="m5.5 8.2 1.8 1.8 3.2-3.6"/>',

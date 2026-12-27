@@ -6,6 +6,9 @@ const device = matchMedia("(prefers-color-scheme: dark)");
 function appearance(theme: string) {
   const system = device.matches ? "dark" : "light";
   document.documentElement.dataset.theme = theme === "device" ? system : theme;
+  const root = document.documentElement;
+  root.dataset.colorMode = root.dataset.theme === "light" ? "light" : "dark";
+  root.dataset.darkTheme = theme === "dark_dimmed" ? theme : "dark";
   for (const b of all("button[data-theme]")) b.setAttribute("aria-pressed", String(b.dataset.theme === theme));
 }
 function current() {
@@ -19,7 +22,7 @@ for (const button of all("button[data-theme]")) button.onclick = () => {
 };
 let preference = "device";
 try { preference = localStorage.getItem("roadmap-theme") ?? preference; } catch { /* Device is the default. */ }
-appearance(["light", "dark"].includes(preference) ? preference : "device");
+appearance(["light", "dark", "dark_dimmed"].includes(preference) ? preference : "device");
 
 for (const button of all("[data-copy]")) {
   let timer: ReturnType<typeof setTimeout>;
@@ -54,77 +57,131 @@ function replace(params: URLSearchParams) {
 }
 
 const inventory = new WeakMap<HTMLElement, HTMLElement[]>();
+const statuses = new Map([["blocked","Blocked"],["in-work","In progress"],["planned","Todo"],["done","Done"]]);
+
 function directory(root: HTMLElement) {
   const form = root.querySelector("form")!;
   const rows = root.querySelector<HTMLElement>(".rows")!;
   const entries = inventory.get(root) ?? all("[data-key]", rows);
   inventory.set(root, entries);
   const params = query();
+  const layout = root.classList.contains("tasks") ? "list" :
+    ["board","roadmap"].includes(params.get("layout") ?? "") ? params.get("layout")! : "table";
+  root.dataset.layout = layout;
+  const initial = layout === "table" || layout === "list" ? root.dataset.initial! : "";
+  const state = params.get("state") ?? initial;
+  const set = (name: string, value: string) => {
+    const field = form.elements.namedItem(name) as HTMLSelectElement;
+    field.value = value;
+  };
   for (const field of form.querySelectorAll("input,select")) field.value = params.get(field.name) ?? "";
-  const fields = () => new URLSearchParams(Array.from(new FormData(form), ([k, v]) => [k, String(v)] as [string, string]).filter(([, v]) => v));
+  set("state",state);
+  if (state === "week" && !params.has("by")) set("by","assignee");
+  function fields() {
+    const p = new URLSearchParams();
+    for (const [key,v] of new FormData(form)) if (v || key === "state" && initial) p.set(key,String(v));
+    if (params.has("epic")) p.set("epic",params.get("epic")!);
+    if (layout === "board" || layout === "roadmap") p.set("layout",layout);
+    return p;
+  }
   function update() {
-    const p = query();
-    const filter = fields();
+    const p = fields();
     const matches = entries.filter(({ dataset: d }) => {
-      for (const k of ["owner", "org"]) if (filter.get(k) && !JSON.parse(d[k]!).includes(filter.get(k))) return false;
+      for (const k of ["owner", "org"]) if (p.get(k) && !JSON.parse(d[k]!).includes(p.get(k))) return false;
       return (!p.has("epic") || d.epic!.split(" ").includes(p.get("epic")!))
-        && (!filter.has("state") || d.state!.split(" ").includes(filter.get("state")!))
-        && d.name!.toLowerCase().includes(filter.get("q")?.trim().toLowerCase() ?? "");
+        && (!p.get("state") || d.state!.split(" ").includes(p.get("state")!))
+        && d.name!.toLowerCase().includes(p.get("q")?.trim().toLowerCase() ?? "");
     });
-    const selected = matches.find(el => el.dataset.key === p.get("sel")) ?? matches[0];
-    const group = filter.get("by") || "steps";
-    const label = (el: HTMLElement) => el.dataset[group]!;
-    matches.sort((a, b) => label(a).localeCompare(label(b), "en", { numeric: true }));
+    const group = layout === "board" ? "status" : layout === "roadmap" ? "" : p.get("by") ?? "";
+    const label = (el: HTMLElement) => el.dataset[group] ?? "";
+    if (group) matches.sort((a,b) => label(a).localeCompare(label(b),"en",{numeric:true}));
+    const pageCount = layout === "list" ? Math.ceil(matches.length / 25) : 1;
+    const page = Math.max(1,Math.min(Number.parseInt(query().get("page") ?? "1",10) || 1,pageCount));
+    const visible = layout === "list" ? matches.slice((page-1)*25,page*25) : matches;
     rows.replaceChildren();
-    let previous;
-    for (const el of matches) {
-      if (label(el) !== previous) {
-        const h = document.createElement("h3");
-        h.textContent = previous = label(el);
-        rows.append(h);
+    if (group) {
+      const keys = group === "status" ? statuses.keys() : new Set(visible.map(label));
+      for (const key of keys) {
+        const items = visible.filter(el => label(el) === key);
+        if (!items.length && layout !== "board") continue;
+        const lane = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.className = "group";
+        heading.textContent = (group === "status" ? statuses.get(key) : key) + "  ·  " + items.length;
+        lane.append(heading,...items);
+        rows.append(lane);
       }
-      el.querySelector("button")!.setAttribute("aria-pressed", String(el === selected));
-      rows.append(el);
-    }
-    root.querySelector(".results h2")!.textContent = plural(matches.length, "task");
+    } else rows.append(...visible);
+    if (layout === "roadmap") timeline(root,visible);
+    root.querySelector(".counts [aria-live]")!.textContent = plural(matches.length,"task");
     root.querySelector<HTMLElement>(".empty")!.hidden = !!matches.length;
-    root.querySelector<HTMLElement>(".inspector")!.hidden = !selected;
-    for (const el of all("[data-info]", root)) el.hidden = el.dataset.info !== selected?.dataset.key;
-    for (const a of root.querySelectorAll<HTMLAnchorElement>(".tree a:has(.counter)")) {
-      const scope = new URLSearchParams(a.hash.split("?")[1]).get("epic");
-      const options = fields();
-      if (scope) options.set("epic", scope);
-      a.hash = path() + (options.size ? "?" + options : "");
-      a.setAttribute("aria-current", String(scope === p.get("epic")));
+    for (const a of root.querySelectorAll<HTMLAnchorElement>("a[data-filter],a[data-layout],a[data-epic-filter]")) {
+      const next = new URLSearchParams(p);
+      const { filter, layout: view, epicFilter } = a.dataset;
+      if (filter) {
+        next.set("state",filter);
+        if (filter === "week") next.set("by","assignee");
+        a.setAttribute("aria-current",String(filter === p.get("state")));
+      } else if (view) {
+        next.set("layout",view);
+        if (!params.has("state") && p.get("state") === initial) next.delete("state");
+        a.setAttribute("aria-current",String(view === layout));
+      } else {
+        if (epicFilter) next.set("epic",epicFilter);
+        else next.delete("epic");
+        a.setAttribute("aria-current",String(epicFilter === (p.get("epic") ?? "")));
+      }
+      a.hash = path() + (next.size ? "?" + next : "");
+    }
+    const pages = root.querySelector(".pagination")!;
+    pages.replaceChildren();
+    if (pageCount > 1) for (let n = 1; n <= pageCount; n++) {
+      const a = document.createElement("a");
+      a.textContent = String(n);
+      a.setAttribute("aria-label","Page " + n);
+      a.setAttribute("aria-current",String(n === page));
+      p.set("page",String(n));
+      a.href = "#" + path() + "?" + p;
+      pages.append(a);
     }
   }
-  form.oninput = () => {
-    const p = fields();
-    if (params.has("epic")) p.set("epic", params.get("epic")!);
-    replace(p);
-    update();
-  };
+  form.oninput = () => { replace(fields()); update(); };
   form.onreset = event => {
     event.preventDefault();
-    replace(new URLSearchParams());
+    const p = new URLSearchParams();
+    p.set("state","");
+    if (layout === "board" || layout === "roadmap") p.set("layout",layout);
+    replace(p);
     directory(root);
   };
   form.onsubmit = event => {
     event.preventDefault();
-    rows.querySelector<HTMLAnchorElement>("a")?.click();
+    rows.querySelector<HTMLAnchorElement>("h3 a")?.click();
   };
+  const dialog = root.querySelector("dialog")!;
+  dialog.querySelector("button")!.onclick = () => dialog.close();
   for (const el of entries) el.querySelector("button")!.onclick = () => {
-    const p = query();
-    p.set("sel", el.dataset.key!);
-    replace(p);
-    update();
-    const item = root.querySelector<HTMLElement>("[data-info]:not([hidden]) a");
-    item?.focus();
+    for (const item of all("[data-info]",dialog)) item.hidden = item.dataset.info !== el.dataset.key;
+    dialog.showModal();
   };
   update();
 }
 
+function timeline(root: HTMLElement, entries: HTMLElement[]) {
+  const days = all("[data-day]",root).map(el => el.dataset.day!);
+  const canvas = root.querySelector<HTMLElement>(".canvas")!;
+  const today = days.indexOf("0");
+  canvas.style.setProperty("--days",String(days.length+1));
+  canvas.style.setProperty("--today",String(today));
+  for (const entry of entries) {
+    const day = entry.dataset.offset!;
+    entry.style.setProperty("--day",String(day ? days.indexOf(day) : days.length));
+  }
+  canvas.scrollLeft = today * 144;
+}
+
 function navigate(initial = false) {
+  document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
   const view = views.find(v => v.id === path());
   for (const el of views) el.hidden = el !== view;
   document.getElementById("missing")!.hidden = !!view;
@@ -135,9 +192,12 @@ function navigate(initial = false) {
     else a.removeAttribute("aria-current");
   }
   if (!view) return;
+  const scope = query().get("state") === "done" ? "done" : "open";
+  for (const el of all("[data-list]", view)) el.hidden = el.dataset.list !== scope;
+  for (const el of all("[data-scope]", view)) el.setAttribute("aria-current", String(el.dataset.scope === scope));
   for (const pre of all("pre.markdown", view)) {
     const body = document.createElement("div");
-    body.className = "markdown";
+    body.className = "markdown markdown-body";
     body.innerHTML = renderMarkdown(pre.textContent ?? "").value;
     for (const img of all("img", body)) img.remove();
     for (const a of all("a", body)) a.replaceWith(...a.childNodes);
@@ -152,6 +212,14 @@ function navigate(initial = false) {
 }
 window.addEventListener("hashchange", () => navigate());
 document.addEventListener("keydown", event => {
+  if (document.querySelector("dialog[open]")) return;
+  if (event.target instanceof Element && event.target.closest(".entry") && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+    const row = event.target.closest<HTMLElement>(".entry")!;
+    const rows = all(".entry",row.closest(".rows")!);
+    const target = rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)];
+    event.preventDefault();
+    target?.querySelector<HTMLElement>("h3 a")?.focus();
+  }
   if (event.key === "/" && !event.ctrlKey && !event.metaKey && !(event.target instanceof HTMLInputElement)) {
     const input = document.querySelector<HTMLInputElement>(".view:not([hidden]) input[type=search]");
     if (input) {

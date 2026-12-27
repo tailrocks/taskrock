@@ -60,7 +60,9 @@ bun install --frozen-lockfile --ignore-scripts
 mkdir -p dist
 git show 91b0b86c4258f1bdceab0162965366c9618550ec:crates/taskrock/fixtures/plan-markdown/print-shop.json > dist/print-shop.json
 bun scripts/roadmap.ts dist/print-shop.json 2027-02-09T13:00:00+07:00 dist/ROADMAP.html
-bun scripts/check-roadmap.ts dist/ROADMAP.html
+bun scripts/roadmap-example.ts > dist/edition.json
+bun scripts/roadmap.ts dist/edition.json 2027-02-09T13:00:00+07:00 dist/LARGE.html
+bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html
 ```
 
 The last command uses local Chrome with networking disabled for the page.
@@ -68,3 +70,25 @@ Pass a directory outside the repository as a second argument for screenshots.
 The overview counts only tasks. The blocked milestone tracks the late fold
 task, so it appears separately. In a project or Tasks, press `/` to find a
 task and Enter to open the first result. Back restores the filtered list.
+
+The second command-line example creates a fictional snapshot for exercising
+the renderer. It has 200 tasks, 12 projects and 18 milestones. It supplies
+the fields the renderer consumes and does not test the Markdown reader.
+
+Overview starts with blocked tasks when there are any. Each task belongs
+to one status. A late task can also be blocked. The date views count those
+same tasks separately. Tomorrow means the next calendar day in the plan
+zone. Due in 24h starts at the snapshot instant. The seven-day view includes
+the rest of today and the next six calendar days. Blockers are ranked by
+distinct waiting tasks, then by deadline. Next picks an actionable blocker
+first. The roadmap marks dates with activity, using the proof date for
+completed work and the deadline for open work.
+
+The Tasks list opens on Open and shows 25 rows per page. Use ↑ or ↓ on a
+row link to move between tasks. The Details button opens Relationships in
+a side panel. Escape closes it and returns to the same row.
+
+[Primer and Octicons licences](PRIMER-LICENSES.md) also travel in the HTML.
+The generator inlines Primer Primitives, Primer CSS base, buttons, labels,
+forms and Markdown, and the Octicons used by the page. Local rules arrange
+the UnderlineNav, Counter, State, ProgressBar, Timeline and Projects views.

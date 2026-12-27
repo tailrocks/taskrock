@@ -1,7 +1,7 @@
-import { dayText, parseDay } from "../dates";
+import { dayAt, dayIndex, dayText, parseDay } from "../dates";
 import { depths } from "../mapdata";
 
-export const states = { "in-work": "In work", blocked: "Blocked", planned: "Planned", done: "Done" };
+export const states = { blocked: "Blocked", "in-work": "In progress", planned: "Todo", done: "Done" };
 export interface Item {
   id: string;
   key: string;
@@ -16,6 +16,7 @@ export interface Item {
   status: keyof typeof states;
   confidence: string;
   deadline: string | null;
+  started_at?: string | null;
   late: boolean;
   hold: string | null;
   moves: { from: string; to: string; by: string; at: string; reason: string }[];
@@ -96,9 +97,35 @@ export class Snapshot {
     return `${this.label(this.day(time))} · ${this.clock.format(time)}`;
   }
 
+  dayOffset(i: Item) {
+    const date = i.seen?.at ?? i.deadline;
+    return date ? dayIndex(parseDay(this.today), this.day(Date.parse(date))) - 1 : null;
+  }
+
+  dateLabel(offset: number) {
+    const today = parseDay(this.today);
+    return dayText(today, dayAt(today, offset + 1));
+  }
+
+  blockers(tasks: Item[]) {
+    const waiting = new Map<Item, Set<Item>>();
+    for (const task of tasks.filter(open)) {
+      for (const key of task.waiting_on) {
+        const cause = this.item(key);
+        if (!waiting.has(cause)) waiting.set(cause, new Set());
+        waiting.get(cause)!.add(task);
+      }
+    }
+    return [...waiting].sort(([a, x], [b, y]) => y.size - x.size || due(a) - due(b));
+  }
+
   filters(i: Item): string[] {
     const cutoff = this.report.plan.cutoff;
     const flags: string[] = [i.status];
+    const offset = this.dayOffset(i);
+    if (open(i)) flags.push("open");
+    if (open(i) && offset === 1) flags.push("tomorrow");
+    if (open(i) && !i.late && offset !== null && offset >= 0 && offset < 7) flags.push("week");
     if (i.late) flags.push("late");
     if (open(i) && due(i) >= this.at && due(i) <= this.at + 86400000) flags.push("soon");
     if (open(i) && cutoff && due(i) < Infinity && due(i) > Date.parse(cutoff)) flags.push("past");

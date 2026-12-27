@@ -3,9 +3,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launch, viewport } from "./cdp";
 
-const [file, out] = Bun.argv.slice(2);
-if (!file) throw new Error("Usage: bun scripts/check-roadmap.ts ROADMAP.html [screenshot-folder]");
-const url = pathToFileURL(resolve(file)).href;
+const [file, large, out] = Bun.argv.slice(2);
+if (!file || !large) throw new Error("Usage: bun scripts/check-roadmap.ts ROADMAP.html LARGE.html [screenshot-folder]");
+let url = "";
 const b = await launch();
 const requests: string[] = [];
 const visible = ".view:not([hidden])";
@@ -27,27 +27,80 @@ try {
   await b.addInitScript(`Object.defineProperty(navigator, "clipboard", { value: {
     writeText: async text => { if (!window.allowCopy) throw Error("Denied"); window.copiedKey = text; }
   }});`);
-  await b.send("Page.navigate", { url });
-  await b.waitFor("document.documentElement.classList.contains('ready')");
-  await at("overview");
-  await check(`document.querySelector('.verified strong').textContent === '0 / 2' && document.querySelector('.late strong').textContent === '1' && document.querySelector('.blocked strong').textContent === '1'`);
-  for (const width of [390, 1440, 2560, 320, 1208]) {
-    for (const theme of ["light", "dark"] as const) {
-      b.label = `${width}-${theme}`;
-      await viewport(b, width, theme, width < 700 ? 844 : width > 1800 ? 1440 : 900);
-      await b.mouseClick(`button[data-theme=${theme}]`);
-      await check(`document.documentElement.dataset.theme === '${theme}'`);
-      for (const [name, hash] of Object.entries({
-        overview: "overview", project: "project/P-Press", task: "issue/paper-fair/T-Count", blockers: "blockers",
-      })) {
-        await b.evaluate(`location.hash = '#/${hash}'`);
-        await at(hash);
-        await check("document.documentElement.scrollWidth <= innerWidth");
-        if (name === "overview") await check("document.querySelector('.effect h3').getBoundingClientRect().bottom < innerHeight");
-        if (out && [390, 1440, 2560].includes(width)) await b.screenshot(join(out, `${name}-${b.label}.png`));
+for (const big of [true,false]) {
+    url = pathToFileURL(resolve(big ? large : file)).href;
+    await b.send("Page.navigate", { url });
+    await b.waitFor(`location.href===${JSON.stringify(url)} && document.documentElement?.classList.contains('ready')`);
+    await at("overview");
+    const counters = (keys: string[]) => keys.map(k => `document.querySelector('.slices [data-filter="${k}"] .Counter').textContent`).join(",");
+    await check(`[${counters(["blocked","in-work","planned","done","late","tomorrow"])}].join() === "${big ? '35,25,50,90,10,40' : '1,1,0,0,1,0'}"`);
+    await check(`document.querySelector('.slices h2 .Counter').textContent === '${big ? 200 : 2}'`);
+    const first = big ? "Approve the exhibition proofs" : "Expose the page count";
+    const delayed = big ? "Proof the cover for edition 1" : "Fold a sample";
+    const routes = {
+      overview:"overview", project:big ? "project/P-1" : "project/P-Press",
+      task:big ? "issue/edition-fair/T-36" : "issue/paper-fair/T-Count",
+      tasks:"tasks", projects:"projects", milestones:"milestones",
+      board:"overview?layout=board",roadmap:"overview?layout=roadmap",blockers:"blockers",
+    };
+    for (const width of [390,1440,2560,320,1208]) {
+      for (const theme of ["light","dark","dark_dimmed"] as const) {
+        b.label = `${big ? "large" : "print"}-${width}-${theme}`;
+        await viewport(b,width,theme === "light" ? "light" : "dark",width < 700 ? 844 : width > 1800 ? 1440 : 900);
+        await b.mouseClick(`button[data-theme=${theme}]`);
+        await check(`document.documentElement.dataset.theme === '${theme}'`);
+        for (const [name,hash] of Object.entries(routes)) {
+          await b.evaluate(`location.hash = '#/${hash}'`);
+          await at(hash.split("?")[0]!);
+          if (name === "board" || name === "roadmap") await b.waitFor(`!!document.querySelector('${visible} .directory[data-layout=${name}]')`);
+          await check("document.documentElement.scrollWidth <= innerWidth");
+          if (name === "overview") {
+            await check(`[...document.querySelectorAll('.slices div:first-of-type a, .next a, .overview .entry:first-child .needs a')].every(el=>el.getBoundingClientRect().bottom < innerHeight && el.getBoundingClientRect().height > 0)`);
+            await check(`document.querySelector('.overview .entry .needs a').textContent === '${first}' && document.querySelector('.next a').textContent === '${first}'`);
+            await check(`document.querySelector('.next .late + a').textContent === '${delayed}'`);
+          }
+          if (out && [390,1440,2560].includes(width) && (theme !== "dark_dimmed" || width===1440)) {
+            await b.screenshot(join(out, `${name}-${b.label}.png`));
+          }
+        }
       }
     }
+    if (big) {
+      await check(`document.querySelectorAll('${visible} article').length === 6 && document.querySelector('${visible} h2 a').textContent === '${first}' && document.querySelector('${visible} .IssueLabel').textContent === 'Blocks 14'`);
+      await check("document.querySelectorAll('.row.project').length === 12 && document.querySelectorAll('.milestone.row').length === 18");
+      await b.mouseClick("nav a[href='#/milestones']");
+      await at("milestones");
+      await check("document.querySelectorAll('[data-list]:not([hidden]) article').length === 10");
+      await b.mouseClick(`${visible} [data-scope=done]`);
+      await b.waitFor("document.querySelectorAll('[data-list]:not([hidden]) article').length === 8");
+      await check("document.querySelectorAll('[data-list]:not([hidden]) article').length === 8");
+      await b.mouseClick("nav a[href='#/tasks']");
+      await at("tasks");
+      await check(`document.querySelectorAll('${visible} .entry').length === 25 && !document.querySelector('${visible} [data-status=done]')`);
+      await b.mouseClick(`${visible} .pagination a[aria-label="Page 5"]`);
+      await b.waitFor(`document.querySelectorAll('${visible} .entry').length === 10`);
+      await check(`document.querySelectorAll('${visible} .entry').length === 10`);
+      await b.mouseClick(`${visible} [data-filter=done]`);
+      await b.waitFor(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
+      await check(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
+      await b.evaluate(`document.querySelector('${visible} .entry h3 a').focus()`);
+      await b.press("ArrowDown");
+      await check(`document.activeElement === document.querySelectorAll('${visible} .entry h3 a')[1]`);
+      await b.evaluate(`document.querySelector('${visible} .entry:last-child button').focus()`);
+      const y = await b.evaluate("scrollY");
+      await b.press("Enter");
+      await check("!!document.querySelector('dialog[open]')");
+      await b.press("Escape");
+      await b.waitFor("!document.querySelector('dialog[open]')");
+      await check(`scrollY === ${y} && document.activeElement === document.querySelector('${visible} .entry:last-child button')`);
+      await b.mouseClick("nav a[href='#/overview']");
+      await at("overview");
+      await b.mouseClick(`${visible} [data-filter=tomorrow]`);
+      await b.waitFor(`document.querySelectorAll('${visible} .entry').length === 40`);
+      await check(`document.querySelectorAll('${visible} .entry').length === 40`);
+    }
   }
+  await b.mouseClick(`${visible} article summary`);
   await click('a[href$="/T-Fold"]', "issue/paper-fair/T-Fold");
   await click('dl a[href$="/T-Count"]', "issue/paper-fair/T-Count");
   await check("document.querySelector('.view:not([hidden])').innerText.includes('Wait for the fold test')");
@@ -60,31 +113,39 @@ try {
   await click('dl a[href$="/T-Fold"]', "issue/paper-fair/T-Fold");
   await b.mouseClick("nav a[href='#/overview']");
   await at("overview");
-  await click(".metric.verified", "tasks");
+  await b.mouseClick(`${visible} [data-filter=done]`);
+  await b.waitFor(`!document.querySelector('${visible} .empty').hidden`);
+  await check(`!document.querySelector('${visible} .empty').hidden`);
+  await b.evaluate("location.hash = '#/tasks?state=verified'");
+  await at("tasks");
   await check(`document.querySelector('${visible} select[name=state]').value === "verified"`);
   await check(`document.querySelector('${visible} .empty').hidden === false`);
   await b.mouseClick("nav a[href='#/overview']");
   await at("overview");
-  await click(".metric.late", "tasks");
+  await b.mouseClick(`${visible} [data-filter=late]`);
+  await b.waitFor(`document.querySelector('${visible} select[name=state]').value === "late"`);
   await check(`document.querySelectorAll('${visible} [data-key]').length === 1`);
   await b.mouseClick(`${visible} button[type=reset]`);
   await check(`document.querySelectorAll('${visible} [data-key]').length === 2`);
-  await b.evaluate(`document.querySelector('${visible} input').focus()`);
+  await b.send("Input.dispatchKeyEvent", { type:"rawKeyDown", key:"/", code:"Slash" });
+  await check(`document.activeElement === document.querySelector('${visible} input')`);
   await b.send("Input.insertText", { text: "count" });
   await b.press("Enter");
   await at("issue/paper-fair/T-Count");
   await b.evaluate("history.back()");
-  await at("tasks");
+  await at("overview");
   await check(`document.querySelector('${visible} input').value === 'count' && document.querySelectorAll('${visible} [data-key]').length === 1`);
   await b.evaluate("document.documentElement.classList.remove('ready')");
   await b.send("Page.reload");
-  await b.waitFor("document.documentElement.classList.contains('ready')");
-  await at("tasks");
+  await b.waitFor("document.documentElement?.classList.contains('ready')");
+  await at("overview");
   await check(`document.querySelector('${visible} input').value === 'count'`);
   await b.mouseClick(`${visible} button[type=reset]`);
   await check(`document.querySelectorAll('${visible} [data-key]').length === 2`);
   await b.mouseClick(`${visible} [data-select="T-Fold"]`);
   await check(`!!document.querySelector('${visible} [data-info="T-Fold"]:not([hidden])')`);
+  await b.press("Escape");
+  await b.waitFor("!document.querySelector('dialog[open]')");
   await b.mouseClick('nav a[href="#/projects"]');
   await at("projects");
   await click('a[href="#/project/P-Press"]', "project/P-Press");
