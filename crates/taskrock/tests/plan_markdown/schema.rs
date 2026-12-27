@@ -124,3 +124,37 @@ fn reports_missing_repeated_contradictory_and_unsupported_schema_parts() -> Test
     }
     Ok(())
 }
+
+#[test]
+fn schema_fences_require_the_schemas_section() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    for heading in ["## schemas", "### Schemas", "## Notes"] {
+        let body = format!("\n{heading}\n\n```sql S1 change before db.t\nold\n```\n");
+        write(
+            root,
+            "items/project.md",
+            &(item("P", "Project", "") + &body),
+        )?;
+        invalid(root, "schema-section")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn schema_pairs_require_nonempty_sides() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    for (before, after) in [("", ""), ("old\n", "   \n"), ("", "new\n")] {
+        let body = format!(
+            "\n## Schemas\n\n```sql S1 change before db.t\n{before}```\n\n```sql S1 change after db.t\n{after}```\n"
+        );
+        write(
+            root,
+            "items/project.md",
+            &(item("P", "Project", "") + &body),
+        )?;
+        invalid(root, "schema-fence")?;
+    }
+    Ok(())
+}

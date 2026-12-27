@@ -201,3 +201,136 @@ fn git(root: &Path, arguments: &[&str]) -> TestResult<String> {
     );
     Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
+
+#[test]
+fn repaired_front_matter_passes_with_a_broken_origin_baseline() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    project_and_task(root)?;
+    write(
+        root,
+        "PLAN.md",
+        &HEAD.replace("version = 1", "version = 1\nbogus = 1"),
+    )?;
+    write(
+        root,
+        "items/task.md",
+        &task(Some(FIRST), &[]).replace("parent =", "bogus = 1\nparent ="),
+    )?;
+    save(root)?;
+    let broken = git(root, &["rev-parse", "HEAD"])?;
+    git(root, &["update-ref", "refs/remotes/origin/main", &broken])?;
+    write(root, "PLAN.md", HEAD)?;
+    write(root, "items/task.md", &task(Some(FIRST), &[]))?;
+    save(root)?;
+    valid(root)?;
+    save(root)?;
+    valid(root)?;
+    write(root, "items/task.md", &task(Some(SECOND), &[]))?;
+    invalid(root, "history-move")?;
+    Ok(())
+}
+
+#[test]
+fn history_retains_baseline_deadline_when_unrelated_fields_are_broken() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    project_and_task(root)?;
+    write(
+        root,
+        "items/task.md",
+        &task(Some(FIRST), &[]).replace("planned", "not-a-status"),
+    )?;
+    save(root)?;
+    write(root, "items/task.md", &task(Some(SECOND), &[]))?;
+    invalid(root, "history-move")?;
+    Ok(())
+}
+
+#[test]
+fn relative_plan_roots_and_hook_environment_keep_history() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    let docs = root.join("docs");
+    let nested = docs.join("plan");
+    std::fs::create_dir_all(nested.join("items"))?;
+    write(&nested, "PLAN.md", HEAD)?;
+    project_and_task(&nested)?;
+    write(&nested, "items/task.md", &task(Some(FIRST), &[]))?;
+    save(root)?;
+    write(&nested, "items/task.md", &task(Some(SECOND), &[]))?;
+    let outputs = [
+        check_from(&docs, "plan", false)?,
+        check_from(&nested, ".", false)?,
+        check_from(&nested, nested.to_str().ok_or("UTF-8 test path")?, true)?,
+    ];
+    for output in outputs {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8(output.stdout)?.contains("[history-move]"));
+    }
+    Ok(())
+}
+
+fn check_from(cwd: &Path, plan: &str, hook_env: bool) -> std::io::Result<std::process::Output> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_taskrock"));
+    if hook_env {
+        command
+            .env("GIT_DIR", "missing.git")
+            .env("GIT_WORK_TREE", ".");
+    }
+    command.current_dir(cwd).args(["check", plan]).output()
+}
+
+#[test]
+fn a_shallow_checkout_without_the_parent_reports_unchecked_history() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    project_and_task(root)?;
+    write(root, "items/task.md", &task(Some(FIRST), &[]))?;
+    save(root)?;
+    write(root, "items/task.md", &task(Some(SECOND), &[]))?;
+    save(root)?;
+    let clone = folder()?;
+    git(
+        clone.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+            "--no-local",
+            root.to_str().ok_or("UTF-8 test path")?,
+            "checkout",
+        ],
+    )?;
+    let report = invalid(&clone.path().join("checkout"), "history-read")?;
+    assert_eq!(report["history"], "incomplete");
+    Ok(())
+}
+
+#[test]
+fn a_dated_milestone_can_start_tracking_a_task() -> TestResult {
+    let scratch = folder()?;
+    let root = scratch.path();
+    project_and_task(root)?;
+    write(root, "items/task.md", &task(Some(SECOND), &[]))?;
+    write(
+        root,
+        "items/milestone.md",
+        &item(
+            "M",
+            "Milestone",
+            &format!("parent = \"P\"\ndeadline = \"{FIRST}\""),
+        ),
+    )?;
+    save(root)?;
+    write(
+        root,
+        "items/milestone.md",
+        &item("M", "Milestone", "parent = \"P\"\ntracks = \"T\""),
+    )?;
+    let report = valid(root)?;
+    assert_eq!(report["history"], "checked");
+    assert_eq!(report["items"][0]["deadline"], SECOND);
+    Ok(())
+}

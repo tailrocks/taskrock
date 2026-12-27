@@ -4,6 +4,9 @@
 mod graph;
 #[path = "plan_markdown/history.rs"]
 mod history;
+#[path = "plan_markdown/repairs.rs"]
+mod repairs;
+
 #[path = "plan_markdown/schema.rs"]
 mod schema;
 
