@@ -1,5 +1,6 @@
 mod baseline;
 mod blobs;
+mod tracking;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -11,6 +12,7 @@ use super::model::{Findings, Item, ItemHead, Plan, error};
 use super::time::Timestamp;
 use baseline::{Baseline, PriorItem, PriorItems};
 use serde::Serialize;
+use tracking::Steps;
 
 const HEAD_FILE: &str = "PLAN.md";
 
@@ -195,8 +197,13 @@ fn compare(
             if let Some(effective) = baseline.effective(before, &prior) {
                 if before.same_source(item) {
                     compare_deadline(item, after, effective, baseline.out);
+                    if item.head.tracks.is_some() {
+                        kept(item, &item.head, before, baseline.out);
+                    }
                 } else {
-                    compare_source(item, after, effective, baseline.out);
+                    let left = current.get(before.source(key)).map(|&(left, _)| &left.head);
+                    let steps = Steps::new(&item.head, after, left, &prior);
+                    tracking::compare(item, after, effective, &steps, baseline.out);
                 }
             }
         } else if !retired.contains(key.as_str()) {
@@ -258,18 +265,29 @@ fn compare_type(item: &Item, before: &PriorItem<'_>, out: &mut Findings) {
     }
 }
 
-fn compare_deadline(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: &mut Findings) {
-    let Some(moves) = &before.moves else {
-        return;
-    };
-    if !after.moves.starts_with(moves) {
+fn kept(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: &mut Findings) -> bool {
+    let kept = before
+        .moves
+        .as_ref()
+        .is_none_or(|moves| after.moves.starts_with(moves));
+    if !kept {
         item.finding(
             out,
             "history-move",
             "previous deadline moves must remain unchanged and in order",
         );
-        return;
     }
+    kept
+}
+
+fn compare_deadline(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: &mut Findings) {
+    let Some(moves) = before
+        .moves
+        .as_ref()
+        .filter(|_| kept(item, after, before, out))
+    else {
+        return;
+    };
     let Some(deadline) = before.deadline.as_ref().map(super::time::Endpoint::nanos) else {
         return;
     };
@@ -286,20 +304,6 @@ fn compare_deadline(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: 
             out,
             "history-move",
             "a deadline change needs a move from the previous effective deadline",
-        );
-    }
-}
-
-fn compare_source(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: &mut Findings) {
-    let Some(deadline) = before.deadline.as_ref().map(super::time::Endpoint::nanos) else {
-        return;
-    };
-    let recorded = after.moves.iter().any(|step| step.from.nanos() == deadline);
-    if after.deadline.as_ref().map(Timestamp::nanos) != deadline && !recorded {
-        item.finding(
-            out,
-            "history-move",
-            "tracking changed the effective deadline and no move starts at the previous one",
         );
     }
 }

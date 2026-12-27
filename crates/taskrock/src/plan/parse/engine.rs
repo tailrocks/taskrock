@@ -1,8 +1,11 @@
+use std::collections::BTreeSet;
+
 use toml::Spanned;
 use toml::de::{DeString, DeTable, DeValue};
 
 use super::line_at;
 use crate::plan::model::{Findings, error};
+use crate::plan::validate::repos::{identity, repository};
 
 type Key<'a> = Spanned<DeString<'a>>;
 
@@ -48,34 +51,21 @@ enum Field {
     Scalars,
 }
 
-#[derive(Clone, Copy)]
-enum Open {
-    Engine,
-    Snapshot,
-    Data,
+fn item_field(name: &str, value: &DeValue<'_>) -> bool {
+    match name {
+        "milestone" => matches!(value, DeValue::String(_)),
+        "blocked_by" | "deadline" | "parent" | "repo" | "repos" | "owners" | "agent"
+        | "runtime" | "model" | "effort" | "review_agent" | "review_runtime" | "review_model"
+        | "review_effort" => true,
+        _ => delivery_field(name),
+    }
 }
 
-impl Open {
-    fn misplaced(self, key: &str, value: &DeValue<'_>) -> bool {
-        match key {
-            "hold" | "moves" | "seen" | "started_at" | "tracks" | "wave" => true,
-            "blocked_by" | "deadline" => !matches!(self, Self::Snapshot),
-            "milestone" => !matches!(self, Self::Snapshot) && matches!(value, DeValue::String(_)),
-            "parent" | "repo" | "repos" | "owners" | "agent" | "runtime" | "model" | "effort"
-            | "review_agent" | "review_runtime" | "review_model" | "review_effort" => {
-                matches!(self, Self::Engine)
-            }
-            _ => false,
-        }
-    }
-
-    fn below(self, key: &str) -> Option<Self> {
-        match (self, key) {
-            (Self::Engine, "base" | "observed") => Some(Self::Snapshot),
-            (Self::Engine | Self::Data, _) => Some(Self::Data),
-            (Self::Snapshot, _) => None,
-        }
-    }
+fn delivery_field(name: &str) -> bool {
+    matches!(
+        name,
+        "hold" | "moves" | "seen" | "started_at" | "tracks" | "wave"
+    )
 }
 
 pub(super) fn check(document: &DeTable<'_>, front: &str, file: &str, out: &mut Findings) {
@@ -89,9 +79,9 @@ pub(super) fn check(document: &DeTable<'_>, front: &str, file: &str, out: &mut F
         let path = format!("engines.{name}");
         if supported(name) {
             fields.closed(&path, key, value, Field::Table(Closed::Engine));
-        } else if value.get_ref().is_table() || !Open::Engine.misplaced(name, value.get_ref()) {
-            fields.open(&path, value.get_ref(), Open::Engine);
-        } else {
+        } else if let DeValue::Table(table) = value.get_ref() {
+            fields.open(&path, table, item_field);
+        } else if item_field(name, value.get_ref()) {
             fields.misplaced(key, &path);
         }
     }
@@ -104,25 +94,12 @@ struct Fields<'a> {
 }
 
 impl Fields<'_> {
-    fn open(&mut self, path: &str, value: &DeValue<'_>, scope: Open) {
-        match value {
-            DeValue::Table(table) => {
-                for (key, value) in table {
-                    let name = key.get_ref().as_ref();
-                    let path = format!("{path}.{name}");
-                    if scope.misplaced(name, value.get_ref()) {
-                        self.misplaced(key, &path);
-                    } else if let Some(scope) = scope.below(name) {
-                        self.open(&path, value.get_ref(), scope);
-                    }
-                }
+    fn open(&mut self, path: &str, table: &DeTable<'_>, misplaced: fn(&str, &DeValue<'_>) -> bool) {
+        for (key, value) in table {
+            let name = key.get_ref().as_ref();
+            if misplaced(name, value.get_ref()) {
+                self.misplaced(key, &format!("{path}.{name}"));
             }
-            DeValue::Array(entries) => {
-                for entry in entries {
-                    self.open(path, entry.get_ref(), scope);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -147,24 +124,14 @@ impl Fields<'_> {
             (Field::Binding, DeValue::Table(table)) => {
                 self.table(path, table, Closed::Reference);
             }
-            (Field::Binding, DeValue::Array(entries)) => {
-                for entry in entries {
-                    self.reference(path, entry);
-                    if entry.get_ref().get("repo").is_none() {
-                        self.finding(
-                            entry.span().start,
-                            format_args!("{path} requires a repo for each entry of a list"),
-                        );
-                    }
-                }
-            }
+            (Field::Binding, DeValue::Array(entries)) => self.bindings(path, entries),
             (Field::Bindings, DeValue::Array(entries)) => {
                 for entry in entries {
                     self.reference(path, entry);
                 }
             }
-            (Field::Observations, value @ DeValue::Table(_)) => {
-                self.open(path, value, Open::Snapshot);
+            (Field::Observations, DeValue::Table(table)) => {
+                self.open(path, table, |name, _| delivery_field(name));
             }
             (Field::Scalars, DeValue::Array(entries)) => {
                 for entry in entries {
@@ -181,6 +148,28 @@ impl Fields<'_> {
                 key.span().start,
                 format_args!("invalid engine field shape for {path}"),
             ),
+        }
+    }
+
+    fn bindings(&mut self, path: &str, entries: &[Spanned<DeValue<'_>>]) {
+        let mut bound = BTreeSet::new();
+        for entry in entries {
+            self.reference(path, entry);
+            let repo = entry.get_ref().get("repo");
+            let name = repo.and_then(|repo| repo.get_ref().as_str());
+            let Some(name) = name.filter(|name| github(name)) else {
+                self.finding(
+                    repo.unwrap_or(entry).span().start,
+                    format_args!("{path} requires an owner/name repo for each entry of a list"),
+                );
+                continue;
+            };
+            if !bound.insert(identity(name)) {
+                self.finding(
+                    repo.unwrap_or(entry).span().start,
+                    format_args!("{path} already has a binding for {name}"),
+                );
+            }
         }
     }
 
@@ -211,6 +200,10 @@ impl Fields<'_> {
             message,
         );
     }
+}
+
+fn github(repo: &str) -> bool {
+    repository(repo).is_some_and(|(_, name)| !name.contains('/'))
 }
 
 fn scalar(value: &DeValue<'_>) -> bool {

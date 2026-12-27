@@ -31,7 +31,7 @@ pub(super) fn check(
                 );
                 continue;
             };
-            let folded = repo.to_ascii_lowercase();
+            let folded = identity(repo);
             if !scope.insert(folded.clone()) {
                 item.finding(
                     out,
@@ -48,8 +48,8 @@ pub(super) fn check(
                 );
             }
             if pinned {
-                match configs.get(&owner.to_ascii_lowercase()) {
-                    Some(repos) if repos.contains(&name.to_ascii_lowercase()) => {}
+                match configs.get(&identity(owner)) {
+                    Some(repos) if repos.contains(&identity(name)) => {}
                     Some(_) => item.finding(
                         out,
                         "repo-config",
@@ -74,7 +74,7 @@ fn load(
     let mut result = BTreeMap::new();
     let mut owners = BTreeSet::new();
     for (owner, file) in plan.into_iter().flat_map(|plan| &plan.head.configs) {
-        let folded_owner = owner.to_ascii_lowercase();
+        let folded_owner = identity(owner);
         if !component(owner) || !owners.insert(folded_owner.clone()) {
             error(
                 out,
@@ -108,7 +108,7 @@ fn load(
             .into_iter()
             .flat_map(|project| project.repos)
         {
-            let folded = repo.to_ascii_lowercase();
+            let folded = identity(&repo);
             if let Some(prior) = scope.insert(folded, repo.clone())
                 && prior != repo
             {
@@ -124,6 +124,11 @@ fn load(
         result.insert(folded_owner, scope.into_keys().collect());
     }
     result
+}
+
+/// Two spellings with one identity name one repository: GitHub ignores letter case.
+pub(in crate::plan) fn identity(name: &str) -> String {
+    name.to_ascii_lowercase()
 }
 
 pub(in crate::plan) fn repository(repo: &str) -> Option<(&str, &str)> {

@@ -78,8 +78,7 @@ fn a_case_without_an_input_is_refused() {
     fn problem<T: serde::de::DeserializeOwned>(text: &str) -> String {
         toml::from_str::<T>(text)
             .err()
-            .map(|problem| problem.to_string())
-            .unwrap_or_default()
+            .map_or_default(|problem| problem.to_string())
     }
     let wrong = "why = \"a\"\nrule = \"move\"\n";
     for (field, problem) in [

@@ -35,7 +35,9 @@ engine bindings are copied as TOML values represented in JSON.
 `unsupported_engines` lists the engines of the item that taskrock keeps but
 cannot synchronize. Named times
 retain their written RFC 3339 offset. A tracked milestone takes its deadline,
-move history, status, and proof from its task. `evidence` classifies the
+move history, status, and proof from its task. `tracking_moves` lists the
+moves the milestone records itself while it tracks a task, and is empty for
+every other item. `evidence` classifies the
 effective `seen` as `legacy` for `legacy:unknown` and `witnessed` for
 other observers. It is null when there is no observation.
 
@@ -68,9 +70,16 @@ null. Engine datetimes and non-finite floats are represented as strings.
   item types and append-only deadline history with available local Git
   baselines. `plan::history::compare_deadline` requires an appended move for
   each change of the effective deadline and keeps recorded moves in place.
-  `plan::history::compare_source` applies when a milestone starts, switches
+  `plan::history::tracking::compare` applies when a milestone starts, switches
   or ends tracking. It compares only the effective dates. When they differ,
-  the item that now supplies the date needs a move from the previous one.
+  moves recorded since the baseline must lead from the previous date to the
+  new one, and the last of them must stand on the milestone or on the task it
+  now tracks. A move that the baseline already holds does not count. When the
+  new task's date was set earlier, the milestone records the move itself, in
+  its own `moves` beside `tracks`. `plan::history::kept` keeps those moves in
+  place while the milestone tracks the same task. `plan::validate::moves` asks
+  them for a reason and their order in time, and lets them leave gaps, because
+  the task's own moves lie between them.
   `plan::history::baseline::Baseline::skip` reports an old file or field
   that cannot be read as a warning and sets `history` to `incomplete`.
   Comparisons of readable data continue, so the commit that repairs a broken
@@ -86,19 +95,22 @@ null. Engine datetimes and non-finite floats are represented as strings.
   `milestone`, `pulls`, `base` and `observed`. A reference accepts scalar
   `id`, `number`, `url` and `repo` fields. An issue uses one reference and
   pulls use an array. A milestone uses one reference, or an array in which
-  every entry names its `repo`. A projection base accepts scalar `title`,
+  `plan::parse::engine::Fields::bindings` requires an `owner/name` in every
+  `repo` and one entry for each repository. `plan::validate::repos::identity`
+  decides which spellings are one repository, here and in the item scope:
+  letter case does not count. A projection base accepts scalar `title`,
   `body`, `description`, `type`, `parent`, `repo`, `milestone`, `status`,
   `deadline`, `size`, `project` and the eight builder and reviewer routing
   fields. Its `blocked_by` and `repos` fields are scalar arrays.
-- Every other engine keeps its data whole. TOML puts a line written below an
-  engine table into that table, so `plan::parse::engine::Open::misplaced`
-  refuses item fields there that would otherwise disappear:
-  - `hold`, `moves`, `seen`, `started_at`, `tracks` and `wave`, also as direct
-    keys of `base` and of `observed`, including GitHub's `observed`.
-  - `blocked_by`, `deadline`, and a `milestone` given as a string, outside
-    `base` and `observed`.
-  - `parent`, `repo`, `repos`, `owners` and the eight routing fields as
-    direct keys of the engine.
+- Every other engine keeps its data whole, and nothing inside its nested
+  values is judged. TOML puts a line written below an engine table into that
+  table, so `plan::parse::engine::item_field` refuses these item fields as
+  direct keys of an unknown engine, where they would otherwise disappear:
+  `blocked_by`, `deadline`, `hold`, `moves`, `owners`, `parent`, `repo`,
+  `repos`, `seen`, `started_at`, `tracks`, `wave`, the eight routing fields
+  and a `milestone` given as a string. In GitHub's `observed`,
+  `plan::parse::engine::delivery_field` refuses `hold`, `moves`, `seen`,
+  `started_at`, `tracks` and `wave`.
 
   `key`, `type`, `title`, `status` and `confidence` are accepted as engine
   data, because an item without its own is already refused.
