@@ -107,6 +107,16 @@
               "requires_features": false
             },
             {
+              "name": "plan_markdown",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/taskrock/tests/plan_markdown.rs",
+              "requires_features": false
+            },
+            {
               "name": "ready",
               "kinds": [
                 "test"
@@ -114,6 +124,16 @@
               "tests": true,
               "doctest": false,
               "source": "crates/taskrock/tests/ready.rs",
+              "requires_features": false
+            },
+            {
+              "name": "roadmap",
+              "kinds": [
+                "test"
+              ],
+              "tests": true,
+              "doctest": false,
+              "source": "crates/taskrock/tests/roadmap.rs",
               "requires_features": false
             },
             {
@@ -205,5 +225,5 @@
     "Cargo.toml": "3b2ceeb82d7e0e1b32586ab9c128159decbc2a14b13d7df755c594077ef1ae57",
     "crates/taskrock/Cargo.toml": "e1f3a871938cfde46b09cc67d3cb7718c0c9599e8a4b24702b576c3333c3e525"
   },
-  "layout": "a6a35111bbdbfa0328f43f36c11d2d32087638a60d21b6947794b1697b1f2e53"
+  "layout": "a371464257375b52286234a520411ecf19b6d20b285cbcbe521284d6fd3ec92f"
 }

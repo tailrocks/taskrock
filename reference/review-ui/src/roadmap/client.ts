@@ -6,7 +6,7 @@ import { pages } from "./pages";
 
 const source = document.getElementById("report")!;
 const report: Report = JSON.parse(source.textContent!, (_, value) => typeof value === "string" ? revealHidden(value) : value);
-const snapshot = new Snapshot(report, Number(source.dataset.at));
+const snapshot = new Snapshot(report);
 source.insertAdjacentHTML("afterend", pages(snapshot).value);
 source.remove();
 document.title = report.plan.id + " · TaskRock roadmap";

@@ -32,7 +32,7 @@ function issuePage(s: Snapshot, i: Item) {
         ${i.moves.map(m => html`<article>${icon("calendar")} <b>${actor(m.by)}</b> moved the deadline from
           ${s.when(m.from)} to ${s.when(m.to)} <span class="muted">on ${s.when(m.at)}</span><p>${m.reason}</p></article>`)}
         ${i.seen && html`<article>${icon(open(i) ? "calendar" : "issue-closed")}
-          ${i.seen.by === "legacy:unknown" ? "Observer unrecorded" : html`<b>${actor(i.seen.by)}</b>`}
+          ${i.evidence === "legacy" ? "Observer unrecorded" : html`<b>${actor(i.seen.by)}</b>`}
           ${open(i) ? "· Previous observation" : legacy(i) ? "· Done" : "verified this on"} ${s.when(i.seen.at)}<p>${i.seen.proof}</p></article>`}
       </div></div>
       <aside class="sidebar">

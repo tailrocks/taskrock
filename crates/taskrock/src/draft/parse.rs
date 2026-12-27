@@ -175,15 +175,29 @@ fn issue_names(folder: &Path) -> Result<Vec<String>, Error> {
 }
 
 fn split_issue(file: &str, text: &str) -> Result<(String, String), Error> {
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.first() != Some(&DELIMITER) {
-        return Err(draft_error(file, "the file must start with a line +++"));
+    let (front, body) = front_matter(text).map_err(|error| draft_error(file, error))?;
+    let front = front.lines().collect::<Vec<_>>().join("\n");
+    let body = trim_body(&body.lines().collect::<Vec<_>>());
+    Ok((front, body))
+}
+
+pub(crate) fn front_matter(text: &str) -> Result<(&str, &str), &'static str> {
+    let mut lines = text.split_inclusive('\n');
+    let first = lines.next().unwrap_or_default();
+    if first.lines().next() != Some(DELIMITER) {
+        return Err("the file must start with a line +++");
     }
-    let Some(second) = lines.iter().skip(1).position(|line| *line == DELIMITER) else {
-        return Err(draft_error(file, "the second +++ line is missing"));
-    };
-    let front = lines[1..=second].join("\n");
-    Ok((front, trim_body(&lines[second + 2..])))
+    let mut front_end = first.len();
+    for line in lines {
+        if line.lines().next() == Some(DELIMITER) {
+            return Ok((
+                &text[first.len()..front_end],
+                &text[front_end + line.len()..],
+            ));
+        }
+        front_end += line.len();
+    }
+    Err("the second +++ line is missing")
 }
 
 fn trim_body(lines: &[&str]) -> String {
@@ -241,14 +255,14 @@ fn check_repo(file: &str, value: &str) -> Result<(), Error> {
     }
 }
 
-fn valid_name(text: &str) -> bool {
+pub(crate) fn valid_name(text: &str) -> bool {
     !text.is_empty()
         && text
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-fn valid_repo(text: &str) -> bool {
+pub(crate) fn valid_repo(text: &str) -> bool {
     let mut parts = text.split('/');
     matches!(
         (parts.next(), parts.next(), parts.next()),

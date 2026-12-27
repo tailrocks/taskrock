@@ -52,7 +52,7 @@ The prototype had a second plan with private company data, and tests and scripts
 
 ## Offline roadmap
 
-Open the generated HTML file directly. It contains the plan text and proof,
+Run `taskrock roadmap DIR` and open `DIR/ROADMAP.html` directly. It contains the plan text and proof,
 so share it only with people who can read the plan. The report's evaluation
 time sets “Today” and the next 24 hours. Opening a file never updates it.
 The template contains the complete renderer. A reader needs only a browser.
@@ -60,16 +60,19 @@ With JavaScript off, the file shows the checked report as plain text.
 Rebuild the template once after changing the renderer.
 
 Run these commands from `reference/review-ui` with the fictional print-shop
-report from the Markdown reader. The copy in `data/print-shop.json` comes
-from reader revision `91b0b86c4258f1bdceab0162965366c9618550ec`.
+report from the Markdown reader. Both examples take their clock and evidence
+from the version 2 report. The renderer checks the task counts against
+`counts.by_type.Task`. Git history can be unavailable outside a checkout.
+An incomplete history stops publication.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 mkdir -p dist
 bun scripts/roadmap-template.ts dist/template.html
-bun scripts/roadmap.ts data/print-shop.json 2027-02-09T13:00:00+07:00 dist/ROADMAP.html
+cp dist/template.html ../../crates/taskrock/src/roadmap/template.html
+bun scripts/roadmap.ts ../../crates/taskrock/fixtures/plan-markdown/print-shop.json dist/ROADMAP.html
 bun scripts/roadmap-example.ts > dist/edition.json
-bun scripts/roadmap.ts dist/edition.json 2027-02-09T13:00:00+07:00 dist/LARGE.html
+bun scripts/roadmap.ts dist/edition.json dist/LARGE.html
 bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html
 ```
 

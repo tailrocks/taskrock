@@ -12,7 +12,7 @@ function item(type: Item["type"], key: string, title: string, shop: number): Ite
     id:`${plan.id}/${key}`, key, type, title, body:`## Outcome\n${title}.\n\n## Done when\n- [ ] The workshop signs off the proof.\n`,
     source:{file:`items/${key}.md`,line:2}, repo:`paper-mill/${shops[shop]!.toLowerCase()}`, repos:[],
     owners:[`person:${shops[shop]!.toLowerCase()}-lead`], routing:{}, status:"in-work", confidence:"on-schedule",
-    deadline:null, late:false, hold:null, moves:[], seen:null, parent:null, tracks:null, milestone:null,
+    deadline:null, late:false, hold:null, moves:[], seen:null, evidence:null, parent:null, tracks:null, milestone:null,
     blocked_by:[], blocks:[], waiting_on:[],
   };
 }
@@ -24,6 +24,7 @@ const goals = Array.from({length:18},(_,n) => {
   goal.deadline = time(n,17);
   if (n >= 10) {
     goal.status = "done";
+    goal.evidence = "witnessed";
     goal.seen = { by:"person:editor", at:time(-1,17), proof:"The collection receipt is in the ledger." };
     goal.body = goal.body.replace("[ ]","[x]");
   } else if (n < 3) goal.confidence = "at-risk";
@@ -44,15 +45,26 @@ const tasks = Array.from({length:200},(_,n) => {
     issue.confidence = "at-risk";
   }
   if (n >= 110) {
+    issue.evidence = "witnessed";
     issue.seen = { by:"person:editor", at:time(-1-n%9), proof:"The signed proof is in the workshop ledger." };
     issue.body = issue.body.replace("[ ]","[x]");
   }
   if (n === 199) {
+    issue.evidence = "legacy";
     issue.seen = { by:"legacy:unknown", at:time(-1), proof:"The archive lists a completion date only." };
     issue.body += "\n## Notes\n\n" + "版".repeat(400) + " **proof** \u200B </pre><script>invalid()</script>\n";
   }
   return issue;
 });
 for (const task of tasks) for (const key of task.waiting_on) tasks.find(t=>t.key===key)!.blocks.push(task.key);
-const report: Report = {schema_version:1,complete:true,plan,items:[...projects,...goals,...tasks]};
+function counts(items: Item[]) {
+  const total = (status: Item["status"]) => items.filter(i => i.status === status).length;
+  return {items:items.length, planned:total("planned"), in_work:total("in-work"), blocked:total("blocked"),
+    done:total("done"), late:items.filter(i => i.late).length};
+}
+const report: Report = {
+  schema_version:2, complete:true, plan, items:[...projects,...goals,...tasks],
+  evaluated_at_unix_seconds:Date.parse(time(0,13))/1000, evaluated_at_subsec_nanos:0, history:"unavailable",
+  counts:{by_type:{Project:counts(projects), Epic:counts([]), Task:counts(tasks), Milestone:counts(goals)}},
+};
 console.log(JSON.stringify(report));

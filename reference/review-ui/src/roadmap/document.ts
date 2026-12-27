@@ -14,13 +14,13 @@ export function template(css: string, bundle: string) {
 <style>${raw(css)}</style></head><body>
 <noscript>Enable JavaScript for the interactive roadmap. The checked plan follows.</noscript>
 ${symbols()}
-<pre id="report" data-at="__AT__">__REPORT__</pre>
+<pre id="report">__REPORT__</pre>
 <script>${raw(script)}</script></body></html>\n`.value;
 }
 
-export function roadmap(source: string, at: number, shell: string) {
-  const snapshot = new Snapshot(JSON.parse(source), at);
+export function roadmap(source: string, shell: string) {
+  const snapshot = new Snapshot(JSON.parse(source));
   const digest = createHash("sha256").update(source).digest("hex");
-  return shell.replace("__AT__", String(at)).replace("__REPORT__", () => esc(source))
+  return shell.replace("__REPORT__", () => esc(source))
     .replace("<!doctype html>", `<!doctype html>\n<!-- Report v${snapshot.report.schema_version} SHA-256 ${digest} -->`);
 }
