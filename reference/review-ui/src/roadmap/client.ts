@@ -74,7 +74,7 @@ function directory(root: HTMLElement) {
     const field = form.elements.namedItem(name) as HTMLSelectElement;
     field.value = value;
   };
-  for (const field of form.querySelectorAll("input,select")) field.value = params.get(field.name) ?? "";
+  for (const field of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input,select")) field.value = params.get(field.name) ?? "";
   set("state",state);
   if (state === "week" && !params.has("by")) set("by","assignee");
   function fields() {
