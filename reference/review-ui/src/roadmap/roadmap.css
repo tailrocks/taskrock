@@ -134,7 +134,7 @@ form .btn,form .form-select,form input.form-control { min-height:32px; border-ra
 [data-layout=board] .entry .plain { position:absolute; right:4px; top:4px }
 [data-layout=board] .needs span { display:inline }
 [data-layout=roadmap] .canvas { overflow:auto; max-height:70vh; --title:clamp(12rem,25vw,28rem) }
-[data-layout=roadmap] .entry,.axis { grid-template-columns:var(--title) 1fr; min-width:calc(var(--title) + var(--days)*144px) }
+[data-layout=roadmap] .entry,.axis { grid-template-columns:var(--title) 1fr; width:calc(var(--title) + var(--days)*144px) }
 [data-layout=roadmap] .axis { display:grid }
 .axis b,.axis span { padding:8px }
 .axis>div { display:grid; grid-template-columns:repeat(var(--days),144px) }
@@ -193,6 +193,8 @@ dt { color:var(--muted); font-size:12px }
   .next { padding:4px 0 8px }
 }
 @media (max-width:800px) {
+  [data-layout=board] .rows { height:calc(100dvh - 32px) }
+  .entry .needs[data-empty=true] { display:none }
   .mast { flex-wrap:wrap; gap:4px 8px }
   .switch { margin-left:auto }
   .meta { order:4; margin:0; width:100% }

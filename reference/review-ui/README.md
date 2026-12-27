@@ -101,7 +101,8 @@ appears on its deadline. The Done count includes legacy completions with
 an unrecorded observer. The status menu counts those separately and the
 Verified filter excludes them.
 
-The Tasks list opens on Open and shows 25 rows per page. Use ↑ or ↓ on a
+The Tasks list opens on Open and shows 25 rows per page. Open tasks sort
+by deadline and completed tasks by most recent completion. Use ↑ or ↓ on a
 row link to move between tasks. The Details button opens Relationships in
 a side panel. Escape closes it and returns to the same row.
 

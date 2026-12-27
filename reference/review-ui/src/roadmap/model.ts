@@ -40,11 +40,18 @@ export const eventDate = (i: Item) => open(i) ? i.deadline : i.seen?.at ?? null;
 export const due = (i: Item) => i.deadline ? Date.parse(i.deadline) : Infinity;
 export const legacy = (i: Item) => !open(i) && i.seen?.by === "legacy:unknown";
 export const verified = (i: Item) => !open(i) && i.seen !== null && !legacy(i);
-export const actor = (value: string) => value.replace(/^person:/, "");
+export const actor = (value: string) => value.startsWith("agent:") ? `${value.slice(6)} (agent)` : value.replace(/^person:/, "");
 export const owners = (i: Item) => i.owners.length ? i.owners : ["Unassigned"];
 export const repos = (i: Item) => i.repo ? [i.repo, ...i.repos] : i.repos;
 export const outcome = (i: Item) => i.body.match(/^## Outcome[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1]?.trim() ?? "";
 export const route = (i: Item) => i.type === "Project" ? `#/project/${i.key}` : `#/issue/${i.id}`;
+
+function taskOrder(a: Item, b: Item) {
+  if (open(a) !== open(b)) return open(a) ? -1 : 1;
+  if (open(a)) return due(a) - due(b);
+  const completed = (item: Item) => item.seen ? Date.parse(item.seen.at) : -Infinity;
+  return completed(b) - completed(a);
+}
 
 export class Snapshot {
   readonly byKey: Map<string, Item>;
@@ -67,10 +74,9 @@ export class Snapshot {
     const items = report.items;
     this.byKey = new Map(items.map(i => [i.key, i]));
     this.steps = depths(items, i => i.blocked_by.map(k => this.item(k)));
-    const sorted = [...items].sort((a, b) => due(a) - due(b));
-    this.tasks = sorted.filter(i => i.type === "Task");
+    this.tasks = items.filter(i => i.type === "Task").sort(taskOrder);
     this.projects = items.filter(i => i.type === "Project");
-    this.milestones = sorted.filter(i => i.type === "Milestone");
+    this.milestones = items.filter(i => i.type === "Milestone").sort((a, b) => due(a) - due(b));
   }
 
   item(key: string): Item {
@@ -101,7 +107,8 @@ export class Snapshot {
   }
 
   dateText(i: Item) {
-    return (open(i) ? "" : "Done ") + this.when(eventDate(i));
+    if (open(i)) return this.when(i.deadline);
+    return i.seen ? "Done " + this.when(i.seen.at) : "Done, date not recorded";
   }
 
   dayOffset(i: Item) {

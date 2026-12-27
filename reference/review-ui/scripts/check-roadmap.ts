@@ -1,15 +1,34 @@
 import { strict as assert } from "node:assert";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Report } from "../src/roadmap/model";
 import { launch, viewport } from "./cdp";
 
 const [file, large, out] = Bun.argv.slice(2);
 if (!file || !large) throw new Error("Usage: bun scripts/check-roadmap.ts ROADMAP.html LARGE.html [screenshot-folder]");
+function expectedCompletions(report: Report) {
+  const timeZone = report.plan.zone;
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+  const time = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+  return report.items.filter(i => i.type === "Task" && i.status === "done").map(i => {
+    assert.ok(i.seen, i.key);
+    const at = new Date(i.seen.at);
+    return { key: i.key, at, text: `Done ${day.format(at)} · ${time.format(at)}` };
+  }).sort((a, b) => b.at.getTime() - a.at.getTime()).map(i => [i.key, i.text]);
+}
+
+const done = expectedCompletions(await Bun.file(join(import.meta.dir, "../dist/edition.json")).json());
+assert.equal(done.length, 90);
 let url = "";
 const b = await launch();
 const requests: string[] = [];
 const visible = ".view:not([hidden])";
 const check = async (condition: string) => assert.equal(await b.evaluate(condition), true, `${b.label} · ${condition} · ${b.problems}`);
+async function checkCompletions(start = 0, end = done.length) {
+  const actual = await b.evaluate(`[...document.querySelectorAll('${visible} .entry[data-status=done]')]
+    .map(row => [row.dataset.key, row.querySelector('.due').innerText.trim()])`);
+  assert.deepEqual(actual, done.slice(start, end), `${b.label} · completed tasks in plan time`);
+}
 const at = async (fragment: string) => {
   await b.waitFor(`document.querySelector("${visible}")?.id === "/${fragment}"`);
   await check(`document.querySelector("${visible}")?.id === "/${fragment}"`);
@@ -74,15 +93,21 @@ for (const big of [true,false]) {
             await check(`document.querySelector('.slices [data-filter=tomorrow] .Counter').getBoundingClientRect().height > 0`);
             await check(`!document.querySelector('.overview .entry .assignee').innerText.includes("person:")`);
           }
+          if (name === "board" && width <= 800) {
+            await check(`[...document.querySelectorAll('.overview .rows section')].every(col => col.clientHeight >= 0.7 * innerHeight)`);
+          }
           if (name === "board" && big) {
             await check(`[...document.querySelectorAll('.overview .rows section')].every(col => col.scrollHeight > col.clientHeight && col.clientHeight <= innerHeight && getComputedStyle(col).overflowY === "auto")`);
             await check(`document.querySelector('.overview .rows section:last-child').offsetTop === document.querySelector('.overview .rows section').offsetTop`);
-            await check(`document.querySelector('.overview [data-status=done] .due').innerText.startsWith('Done Feb') && !document.querySelector('.overview [data-status=done]').innerText.includes('—')`);
+            await checkCompletions();
+            await check(`!document.querySelector('.overview [data-status=done]').innerText.includes('—')`);
             if (width < 700) await check(`document.querySelector('.overview .rows').scrollWidth > innerWidth`);
           }
           if (name === "roadmap") {
             await check(`[...document.querySelectorAll('.overview [data-day]')].every((el,n,days) => !n || Number(el.dataset.day) === Number(days[n-1].dataset.day)+1)`);
             await check(`document.querySelector('.overview .axis').innerText.includes('Cutoff Feb ${big ? 23 : 10}')`);
+            await check(`Math.abs(document.querySelector('.overview .track').getBoundingClientRect().right -
+              document.querySelector('.overview .axis span:last-child').getBoundingClientRect().right) < 1`);
             if (big) await check(`document.querySelector('.overview [data-day="-1"]').innerText.includes('8 milestones')`);
           }
           if (name === "project" && big) await check(`document.querySelector('${visible} .project-meta details summary').innerText === '16 more'`);
@@ -106,7 +131,8 @@ for (const big of [true,false]) {
       await check("document.documentElement.scrollWidth <= innerWidth");
       await b.evaluate("location.hash = '#/overview?state=done'");
       await at("overview");
-      await check(`document.querySelectorAll('.overview .entry').length === 90 && [...document.querySelectorAll('.overview .due')].every(e=>e.innerText.startsWith("Done Feb"))`);
+      await check(`document.querySelectorAll('.overview .entry').length === 90`);
+      await checkCompletions();
       await check(`document.querySelector('.overview option[value=legacy]').innerText.includes('(1)')`);
       await b.mouseClick("nav a[href='#/milestones']");
       await at("milestones");
@@ -117,7 +143,7 @@ for (const big of [true,false]) {
       await b.mouseClick("nav a[href='#/tasks']");
       await at("tasks");
       await check(`document.querySelectorAll('${visible} .entry').length === 25 && !document.querySelector('${visible} [data-status=done]')`);
-      const allPages = async (count: number, firstKey: number) => {
+      const allPages = async (state: "open" | "done", count: number, firstKey: number) => {
         const keys: string[] = [];
         for (let page = 1; page <= Math.ceil(count / 25); page++) {
           const link = `${visible} .pagination a[aria-label="Page ${page}"]`;
@@ -126,18 +152,18 @@ for (const big of [true,false]) {
           const batch = await b.evaluate(`[...document.querySelectorAll('${visible} .entry')].map(el => el.dataset.key)`);
           assert.ok(Array.isArray(batch));
           assert.equal(batch.length, Math.min(25, count - keys.length));
+          if (state === "done") await checkCompletions(keys.length, keys.length + batch.length);
           keys.push(...batch);
         }
         assert.deepEqual(new Set(keys), new Set(Array.from({length:count},(_,n) => `T-${firstKey+n}`)));
       };
-      await allPages(110, 1);
+      await allPages("open", 110, 1);
       await b.waitFor(`document.querySelectorAll('${visible} .entry').length === 10`);
       await check(`document.querySelectorAll('${visible} .entry').length === 10`);
       await b.mouseClick(`${visible} [data-filter=done]`);
       await b.waitFor(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
       await check(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
-      await check(`[...document.querySelectorAll('${visible} .due')].every(el => el.innerText.startsWith('Done Feb'))`);
-      await allPages(90, 111);
+      await allPages("done", 90, 111);
       await b.mouseClick(`${visible} .pagination a[aria-label="Page 1"]`);
       await b.waitFor(`document.querySelectorAll('${visible} .entry').length === 25`);
       await b.evaluate(`document.querySelector('${visible} .entry h3 a').focus()`);
@@ -162,6 +188,7 @@ for (const big of [true,false]) {
   await click('dl a[href$="/T-Count"]', "issue/paper-fair/T-Count");
   await check("document.querySelector('.view:not([hidden])').innerText.includes('Wait for the fold test')");
   await check("document.querySelector('.view:not([hidden]) .markdown input').disabled");
+  await check(`document.querySelector('${visible} .sidebar').innerText.includes('typesetter (agent)')`);
   await b.mouseClick(`${visible} [data-copy]`);
   await check(`document.querySelector('${visible} .copy [role=status]').textContent.startsWith("Copy failed")`);
   await b.evaluate("window.allowCopy = true");

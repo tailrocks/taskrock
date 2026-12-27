@@ -21,7 +21,7 @@ function entry(s: Snapshot, i: Item) {
     <div class="assignee">${owners(i).map(actor).join(", ")}</div>
     <div class="due">${icon("calendar")} ${s.dateText(i)}</div>
     <div class="status">${badge(i)}</div>
-    <div class="track"><span>${open(i) ? "Due" : "Done"} ${s.when(date)}</span></div>
+    <div class="track"><span>${open(i) ? "Due " : ""}${s.dateText(i)}</span></div>
     <button class="interactive plain" data-select="${i.key}" aria-label="Details of ${i.title}" title="Details">${icon("sidebar-expand")}</button>
   </article>`;
 }
