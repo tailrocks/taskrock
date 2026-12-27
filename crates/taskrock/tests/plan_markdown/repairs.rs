@@ -331,11 +331,10 @@ other_typo = true
         let line = text
             .lines()
             .enumerate()
-            .rev()
-            .find(|(_, line)| line.starts_with(line_prefix))
-            .ok_or("expected key in input")?
-            .0
-            + 1;
+            .filter(|(_, line)| line.starts_with(line_prefix))
+            .map(|(index, _)| index + 1)
+            .last()
+            .ok_or("expected key in input")?;
         assert!(
             findings.iter().any(|finding| {
                 finding["rule"] == "engine-field"
