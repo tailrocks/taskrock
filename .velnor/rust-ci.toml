@@ -1,3 +1,10 @@
 default_branch = "main"
 runner = "ubuntu-26.04"
 hosted = true
+
+[[lint]]
+id = "review-ui"
+name = "Review UI and offline roadmap"
+task = "review-ui"
+tools = ["bun"]
+kind = "mise-task"

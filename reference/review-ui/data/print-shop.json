@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "complete": true,
+  "plan": {
+    "version": 1,
+    "id": "paper-fair",
+    "zone": "Asia/Bangkok",
+    "cutoff": "2027-02-10T12:00:00+07:00",
+    "body": "Prepare a numbered booklet for the fair.\n",
+    "source": {
+      "file": "PLAN.md",
+      "line": 1
+    }
+  },
+  "items": [
+    {
+      "id": "paper-fair/E-Proofs",
+      "key": "E-Proofs",
+      "type": "Epic",
+      "title": "Prepare printable proofs",
+      "source": {
+        "file": "items/press/E-Proofs.md",
+        "line": 2
+      },
+      "parent": "P-Press",
+      "milestone": null,
+      "tracks": null,
+      "repo": "ink-coop/press",
+      "repos": [],
+      "owners": [],
+      "routing": {},
+      "declared_status": "in-work",
+      "status": "in-work",
+      "confidence": "at-risk",
+      "wave": null,
+      "deadline": null,
+      "moves": [],
+      "seen": null,
+      "started_at": null,
+      "hold": null,
+      "blocked_by": [],
+      "blocks": [],
+      "waiting_on": [],
+      "late": false,
+      "engines": {},
+      "body": "## Outcome\nThe press can inspect a proof before a run.\n\n## Done when\n- [ ] `make proof` prints the page count.\n",
+      "schemas": []
+    },
+    {
+      "id": "paper-fair/P-Press",
+      "key": "P-Press",
+      "type": "Project",
+      "title": "Run the press",
+      "source": {
+        "file": "items/press/P-Press.md",
+        "line": 2
+      },
+      "parent": null,
+      "milestone": null,
+      "tracks": null,
+      "repo": "ink-coop/press",
+      "repos": [],
+      "owners": [
+        "person:printer"
+      ],
+      "routing": {},
+      "declared_status": "in-work",
+      "status": "in-work",
+      "confidence": "on-schedule",
+      "wave": null,
+      "deadline": null,
+      "moves": [],
+      "seen": null,
+      "started_at": null,
+      "hold": null,
+      "blocked_by": [],
+      "blocks": [],
+      "waiting_on": [],
+      "late": false,
+      "engines": {},
+      "body": "## Outcome\nThe press can print the fair booklet.\n\n## Done when\n- [ ] `make press` produces a proof.\n",
+      "schemas": []
+    },
+    {
+      "id": "paper-fair/T-Fold",
+      "key": "T-Fold",
+      "type": "Task",
+      "title": "Fold a sample",
+      "source": {
+        "file": "items/press/T-Fold.md",
+        "line": 2
+      },
+      "parent": "E-Proofs",
+      "milestone": "M-Sample",
+      "tracks": null,
+      "repo": "ink-coop/press",
+      "repos": [],
+      "owners": [],
+      "routing": {},
+      "declared_status": "planned",
+      "status": "blocked",
+      "confidence": "at-risk",
+      "wave": null,
+      "deadline": "2027-02-09T12:00:00+07:00",
+      "moves": [],
+      "seen": null,
+      "started_at": null,
+      "hold": null,
+      "blocked_by": [
+        "T-Count"
+      ],
+      "blocks": [],
+      "waiting_on": [
+        "T-Count"
+      ],
+      "late": true,
+      "engines": {},
+      "body": "## Outcome\nThe first folded copy is ready for pickup.\n\n## Done when\n- [ ] `make sample-check` reports matching totals in the file and on paper.\n",
+      "schemas": []
+    },
+    {
+      "id": "paper-fair/M-Sample",
+      "key": "M-Sample",
+      "type": "Milestone",
+      "title": "First sample ready",
+      "source": {
+        "file": "items/shop/M-Sample.md",
+        "line": 2
+      },
+      "parent": "P-Print",
+      "milestone": null,
+      "tracks": "T-Fold",
+      "repo": "paper-mill/catalog",
+      "repos": [],
+      "owners": [],
+      "routing": {},
+      "declared_status": "planned",
+      "status": "blocked",
+      "confidence": "goal-unproven",
+      "wave": null,
+      "deadline": "2027-02-09T12:00:00+07:00",
+      "moves": [],
+      "seen": null,
+      "started_at": null,
+      "hold": null,
+      "blocked_by": [],
+      "blocks": [],
+      "waiting_on": [
+        "T-Count"
+      ],
+      "late": true,
+      "engines": {},
+      "body": "## Outcome\nThe editor can collect the first sample.\n\n## Done when\n- [ ] `make pickup-check` finds a folded sample.\n",
+      "schemas": []
+    },
+    {
+      "id": "paper-fair/P-Print",
+      "key": "P-Print",
+      "type": "Project",
+      "title": "Print a fair booklet",
+      "source": {
+        "file": "items/shop/P-Print.md",
+        "line": 2
+      },
+      "parent": null,
+      "milestone": null,
+      "tracks": null,
+      "repo": "paper-mill/catalog",
+      "repos": [
+        "ink-coop/press"
+      ],
+      "owners": [
+        "person:editor"
+      ],
+      "routing": {},
+      "declared_status": "in-work",
+      "status": "in-work",
+      "confidence": "on-schedule",
+      "wave": null,
+      "deadline": null,
+      "moves": [],
+      "seen": null,
+      "started_at": null,
+      "hold": null,
+      "blocked_by": [],
+      "blocks": [],
+      "waiting_on": [],
+      "late": false,
+      "engines": {},
+      "body": "## Outcome\nVisitors can print a numbered booklet.\n\n## Done when\n- [ ] `make booklet` produces a numbered PDF.\n",
+      "schemas": []
+    },
+    {
+      "id": "paper-fair/T-Count",
+      "key": "T-Count",
+      "type": "Task",
+      "title": "Expose the page count",
+      "source": {
+        "file": "items/shop/T-Count.md",
+        "line": 2
+      },
+      "parent": "P-Print",
+      "milestone": "M-Sample",
+      "tracks": null,
+      "repo": "paper-mill/catalog",
+      "repos": [],
+      "owners": [
+        "agent:typesetter",
+        "person:editor"
+      ],
+      "routing": {},
+      "declared_status": "in-work",
+      "status": "in-work",
+      "confidence": "on-schedule",
+      "wave": null,
+      "deadline": "2027-02-09T15:00:00+07:00",
+      "moves": [
+        {
+          "from": "2027-02-09T14:00:00+07:00",
+          "to": "2027-02-09T15:00:00+07:00",
+          "by": "person:editor",
+          "at": "2027-02-08T09:10:00+07:00",
+          "reason": "Wait for the fold test"
+        }
+      ],
+      "seen": null,
+      "started_at": null,
+      "hold": null,
+      "blocked_by": [],
+      "blocks": [
+        "T-Fold"
+      ],
+      "waiting_on": [],
+      "late": false,
+      "engines": {
+        "sample": {
+          "proof_batch": "proof-8"
+        }
+      },
+      "body": "## Outcome\nThe press sees how many pages to fold.\n\n## Done when\n- [ ] `make count-test` returns 16.\n",
+      "schemas": []
+    }
+  ],
+  "counts": {
+    "items": 6,
+    "tasks": 2,
+    "planned": 0,
+    "in_work": 4,
+    "blocked": 2,
+    "done": 0,
+    "late": 2
+  },
+  "findings": []
+}

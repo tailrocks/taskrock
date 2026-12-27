@@ -4,9 +4,11 @@
 // Fails on any build error, so a broken bundle never reaches the server.
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { checkOutput } from "./build-output";
 
 const root = join(import.meta.dir, "..");
 const dist = process.argv[2] ? resolve(process.argv[2]) : join(root, "dist");
+await checkOutput(root, dist);
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 const out = await Bun.build({ entrypoints: [join(root, "src/main.ts"), join(root, "app.css")], target: "browser", minify: true, splitting: true, naming: { entry: "[name].[hash].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name].[hash].[ext]" }, outdir: dist, define: { "process.env.NODE_ENV": '"production"' } });

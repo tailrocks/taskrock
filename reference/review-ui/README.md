@@ -1,6 +1,6 @@
 # Review UI reference
 
-This folder is the owner-approved reference for what the taskrock review UI must be. The owner approved the preview on 2026-12-08 (decision Z-D8). The source is the review page prototype at commit `c31c66a`, with the private plan data removed. It is a reference, not the product: it is not part of the Cargo workspace, and no CI job builds or runs it.
+This folder is the owner-approved reference for what the taskrock review UI must be. The owner approved the preview on 2026-12-08 (decision Z-D8). The source is the review page prototype at commit `c31c66a`, with the private plan data removed. It is a reference, not the product: it is outside the Cargo workspace. The required CI job **Review UI and offline roadmap** runs `mise run review-ui` from the repository root. It type-checks and builds this package, tests output paths and opens both plans offline in Chrome.
 
 The data is the taskrock plan itself (`data/taskrock-review.json`, `proposal-taskrock.json`). `reference.config.json` serves only that plan.
 
@@ -55,15 +55,14 @@ With JavaScript off, the file shows the checked report as plain text.
 Rebuild the template once after changing the renderer.
 
 Run these commands from `reference/review-ui` with the fictional print-shop
-report from the Markdown reader. If the fixture is absent on this branch,
-read it from the reader revision first.
+report from the Markdown reader. The copy in `data/print-shop.json` comes
+from reader revision `91b0b86c4258f1bdceab0162965366c9618550ec`.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 mkdir -p dist
 bun scripts/roadmap-template.ts dist/template.html
-git show 91b0b86c4258f1bdceab0162965366c9618550ec:crates/taskrock/fixtures/plan-markdown/print-shop.json > dist/print-shop.json
-bun scripts/roadmap.ts dist/print-shop.json 2027-02-09T13:00:00+07:00 dist/ROADMAP.html
+bun scripts/roadmap.ts data/print-shop.json 2027-02-09T13:00:00+07:00 dist/ROADMAP.html
 bun scripts/roadmap-example.ts > dist/edition.json
 bun scripts/roadmap.ts dist/edition.json 2027-02-09T13:00:00+07:00 dist/LARGE.html
 bun scripts/check-roadmap.ts dist/ROADMAP.html dist/LARGE.html

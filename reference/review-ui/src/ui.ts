@@ -74,7 +74,7 @@ const VERDICT_WORD: Readonly<Record<Verdict, string>> = { question: "Question as
 export function groupPill(state: GroupState): Raw {
   const v = state.verdict;
   if (v === "none") return raw("");
-  const ic: IconName = v === "approved" ? "check" : v === "question" ? "question" : v === "change" ? "comment-edit" : v === "stale" ? "clock" : "clock";
+  const ic: IconName = v === "approved" ? "check" : v === "question" ? "question" : v === "change" ? "comment-edit" : "clock";
   const detail = v === "partial" ? ` (${state.counts.approved} of ${state.counts.total})` : v === "stale" ? ` (${state.counts.stale})` : "";
   const cls = v === "stale" ? "rv-stale" : v === "partial" ? "rv-partial" : `rv-${v}`;
   return html`<span class="rv-pill ${cls}">${icon(ic, 12)}${VERDICT_WORD[v]}${detail}</span>`;

@@ -45,6 +45,7 @@ for (const big of [true,false]) {
       await b.waitFor(`!!document.querySelector('${visible} [data-key="${key}"]')`);
       await check(`document.querySelector('${visible} input').value === '${term}' && document.querySelectorAll('${visible} [data-key]').length === 1`);
     };
+    await b.evaluate(`document.querySelector('${visible} select[name=state]').focus()`);
     await search(big ? "T-36" : "count", big ? "T-36" : "T-Count");
     await b.mouseClick("nav a[href='#/tasks']");
     await at("tasks");
@@ -116,13 +117,29 @@ for (const big of [true,false]) {
       await b.mouseClick("nav a[href='#/tasks']");
       await at("tasks");
       await check(`document.querySelectorAll('${visible} .entry').length === 25 && !document.querySelector('${visible} [data-status=done]')`);
-      await b.mouseClick(`${visible} .pagination a[aria-label="Page 5"]`);
+      const allPages = async (count: number, firstKey: number) => {
+        const keys: string[] = [];
+        for (let page = 1; page <= Math.ceil(count / 25); page++) {
+          const link = `${visible} .pagination a[aria-label="Page ${page}"]`;
+          if (page > 1) await b.mouseClick(link);
+          await b.waitFor(`document.querySelector('${link}')?.getAttribute('aria-current') === 'true'`);
+          const batch = await b.evaluate(`[...document.querySelectorAll('${visible} .entry')].map(el => el.dataset.key)`);
+          assert.ok(Array.isArray(batch));
+          assert.equal(batch.length, Math.min(25, count - keys.length));
+          keys.push(...batch);
+        }
+        assert.deepEqual(new Set(keys), new Set(Array.from({length:count},(_,n) => `T-${firstKey+n}`)));
+      };
+      await allPages(110, 1);
       await b.waitFor(`document.querySelectorAll('${visible} .entry').length === 10`);
       await check(`document.querySelectorAll('${visible} .entry').length === 10`);
       await b.mouseClick(`${visible} [data-filter=done]`);
       await b.waitFor(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
       await check(`document.querySelectorAll('${visible} [data-status=done]').length === 25`);
       await check(`[...document.querySelectorAll('${visible} .due')].every(el => el.innerText.startsWith('Done Feb'))`);
+      await allPages(90, 111);
+      await b.mouseClick(`${visible} .pagination a[aria-label="Page 1"]`);
+      await b.waitFor(`document.querySelectorAll('${visible} .entry').length === 25`);
       await b.evaluate(`document.querySelector('${visible} .entry h3 a').focus()`);
       await b.press("ArrowDown");
       await check(`document.activeElement === document.querySelectorAll('${visible} .entry h3 a')[1]`);
