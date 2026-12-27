@@ -17,7 +17,8 @@ const DATES: [(&str, &str); 4] = [
 ];
 
 /// Key, type and extra front matter. `@feb` stands for a date and `<jan to feb>`
-/// for a recorded move. The type `Raw` takes the third part as the whole file.
+/// for a recorded move, `<jan to feb on 3>` for one recorded on that day. The type
+/// `Raw` takes the third part as the whole file.
 pub(super) type Entry = (&'static str, &'static str, &'static str);
 
 type Written = (String, String, String);
@@ -131,13 +132,16 @@ fn text(key: &str, kind: &str, extra: &str) -> String {
     for (index, (from, start)) in DATES.iter().enumerate() {
         extra = extra.replace(&format!("@{from}"), start);
         for (to, end) in DATES {
-            extra = extra.replace(
-                &format!("<{from} to {to}>"),
-                &format!(
-                    "{{from=\"{start}\", to=\"{end}\", at=\"2027-01-0{}T09:00:00Z\", by=\"person:editor\", reason=\"Wait for paper\"}}",
-                    index + 1
-                ),
-            );
+            for (day, on) in std::iter::once((index + 1, String::new()))
+                .chain((1..=9).map(|day| (day, format!(" on {day}"))))
+            {
+                extra = extra.replace(
+                    &format!("<{from} to {to}{on}>"),
+                    &format!(
+                        "{{from=\"{start}\", to=\"{end}\", at=\"2027-01-0{day}T09:00:00Z\", by=\"person:editor\", reason=\"Wait for paper\"}}"
+                    ),
+                );
+            }
         }
     }
     if kind == "Raw" {
