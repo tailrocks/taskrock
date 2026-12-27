@@ -29,3 +29,15 @@ test("an unrecorded observer counts toward completion only", async () => {
   expect(report.tasks.filter(legacy).map(item => item.key)).toEqual(["T-200"]);
   expect(report.filters(report.item("T-200"))).toEqual(["done", "legacy"]);
 });
+
+test("an open task with a past observation still uses its deadline", () => {
+  const snapshot = new Snapshot(shop, at);
+  const task = {
+    ...snapshot.item("T-Count"),
+    seen: { by: "person:editor", at: "2027-02-07T10:00:00+07:00", proof: "Earlier print" },
+    deadline: "2027-02-10T18:00:00+07:00",
+  };
+  expect(snapshot.dayOffset(task)).toBe(1);
+  expect(snapshot.dateText(task)).toBe("Feb 10 · 18:00");
+  expect(snapshot.filters(task)).toEqual(["in-work", "open", "tomorrow", "week", "past"]);
+});

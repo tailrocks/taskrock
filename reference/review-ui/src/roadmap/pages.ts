@@ -19,7 +19,7 @@ function issuePage(s: Snapshot, i: Item) {
         <div class="Box-header">${icon("book")} <strong>${i.repo ?? "Local plan"}</strong>
           <span>${verified(i) ? "Verified" : legacy(i) ? "Legacy completion" : "Proof still needed"}</span></div>
         <div class="description">
-          ${!i.seen && html`<p>${i.waiting_on.length ? html`First finish ${links(i.waiting_on.map(k => s.item(k)))}.` :
+          ${open(i) && html`<p>${i.waiting_on.length ? html`First finish ${links(i.waiting_on.map(k => s.item(k)))}.` :
             i.hold || "Complete the checks below and record the result."}</p>`}
           <pre class="markdown">${i.body}</pre>
         </div>
@@ -31,15 +31,17 @@ function issuePage(s: Snapshot, i: Item) {
       <div class="timeline">
         ${i.moves.map(m => html`<article>${icon("calendar")} <b>${actor(m.by)}</b> moved the deadline from
           ${s.when(m.from)} to ${s.when(m.to)} <span class="muted">on ${s.when(m.at)}</span><p>${m.reason}</p></article>`)}
-        ${i.seen && html`<article>${icon("issue-closed")} ${legacy(i) ? "Observer unrecorded · Done" : html`<b>${actor(i.seen.by)}</b> verified this on`} ${s.when(i.seen.at)}<p>${i.seen.proof}</p></article>`}
+        ${i.seen && html`<article>${icon(open(i) ? "calendar" : "issue-closed")}
+          ${i.seen.by === "legacy:unknown" ? "Observer unrecorded" : html`<b>${actor(i.seen.by)}</b>`}
+          ${open(i) ? "· Previous observation" : legacy(i) ? "· Done" : "verified this on"} ${s.when(i.seen.at)}<p>${i.seen.proof}</p></article>`}
       </div></div>
       <aside class="sidebar">
         ${section("Assignees",owners(i).map(actor).join(", "))}
         ${section("Labels",i.status === "planned" ? late(i) || "None" : html`${badge(i)} ${late(i)}`)}
         ${section("Type",i.type)}
         ${section("Projects",html`${links(parents.filter(a => a.type === "Project"))}
-          <p>${confidence(i)} · ${i.seen ? "Done " + s.when(i.seen.at) : s.when(i.deadline)}</p>
-          ${!i.seen && unmet && html`<small>Still to check · ${titleHtml(unmet)}</small>`}`)}
+          <p>${confidence(i)} · ${s.dateText(i)}</p>
+          ${open(i) && unmet && html`<small>Still to check · ${titleHtml(unmet)}</small>`}`)}
         ${section("Milestone",i.milestone ? link(s.item(i.milestone)) : "None")}
         ${section("Relationships",html`${relations(s,i)}<a href="#/blockers">All blockers</a>`)}
         ${section("Reviewers",i.routing["review_agent"] || "Unassigned")}

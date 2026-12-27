@@ -36,6 +36,7 @@ export interface Report {
 }
 
 export const open = (i: Item) => i.status !== "done";
+export const eventDate = (i: Item) => open(i) ? i.deadline : i.seen?.at ?? null;
 export const due = (i: Item) => i.deadline ? Date.parse(i.deadline) : Infinity;
 export const legacy = (i: Item) => !open(i) && i.seen?.by === "legacy:unknown";
 export const verified = (i: Item) => !open(i) && i.seen !== null && !legacy(i);
@@ -99,8 +100,12 @@ export class Snapshot {
     return `${this.label(this.day(time))} · ${this.clock.format(time)}`;
   }
 
+  dateText(i: Item) {
+    return (open(i) ? "" : "Done ") + this.when(eventDate(i));
+  }
+
   dayOffset(i: Item) {
-    return this.offset(i.seen?.at ?? i.deadline);
+    return this.offset(eventDate(i));
   }
 
   offset(date: string | null) {

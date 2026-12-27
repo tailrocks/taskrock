@@ -1,12 +1,12 @@
 import { html, plural } from "../html";
-import { actor, legacy, open, outcome, owners, repos, route, type Item, type Snapshot } from "./model";
+import { actor, eventDate, legacy, open, outcome, owners, repos, route, type Item, type Snapshot } from "./model";
 import { filters, nextAction, slices } from "./overview";
 import { badge, confidence, counter, late, link, links, progress, relations, select, stateIcon, title } from "./parts";
 import { icon } from "./primer";
 
 function entry(s: Snapshot, i: Item) {
   const waiting = i.waiting_on.map(k => s.item(k));
-  const date = i.seen?.at ?? i.deadline;
+  const date = eventDate(i);
   return html`<article class="entry" data-key="${i.key}" data-name="${i.id} ${i.title}" data-state="${s.filters(i).join(" ")}"
     data-owner="${JSON.stringify(owners(i))}" data-org="${JSON.stringify(orgs(i))}" data-status="${i.status}"
     data-epic="${s.ancestors(i).map(a => a.key).join(" ")}" data-assignee="${owners(i).map(actor).join(", ")}"
@@ -19,7 +19,7 @@ function entry(s: Snapshot, i: Item) {
     </div></div>
     <div class="needs" data-empty="${String(!waiting.length && !i.hold)}">${waiting.length ? html`<span>Blocked by </span>${links(waiting)}` : i.hold || "—"}</div>
     <div class="assignee">${owners(i).map(actor).join(", ")}</div>
-    <div class="due">${icon("calendar")} ${i.seen ? "Done " + s.when(i.seen.at) : s.when(i.deadline)}</div>
+    <div class="due">${icon("calendar")} ${s.dateText(i)}</div>
     <div class="status">${badge(i)}</div>
     <div class="track"><span>${open(i) ? "Due" : "Done"} ${s.when(date)}</span></div>
     <button class="interactive plain" data-select="${i.key}" aria-label="Details of ${i.title}" title="Details">${icon("sidebar-expand")}</button>
