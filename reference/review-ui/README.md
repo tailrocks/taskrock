@@ -44,3 +44,27 @@ Open `http://127.0.0.1:4185/`. Marks are stored in `data/reviews-taskrock.json`,
 ## What was removed
 
 The prototype had a second plan with private company data, and tests and scripts built on that data. They are not here. The tests, the plan generator and the performance script are in the prototype history only.
+
+## Offline roadmap draft
+
+Open the generated HTML file directly. It contains the plan text and proof,
+so share it only with people who can read the plan. The report's evaluation
+time sets “Today” and the next 24 hours. Opening a file never updates it.
+
+Run these commands from `reference/review-ui` with the fictional print-shop
+report from the Markdown reader. If the fixture is absent on this branch,
+read it from the reader revision first.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+mkdir -p dist
+git show 91b0b86c4258f1bdceab0162965366c9618550ec:crates/taskrock/fixtures/plan-markdown/print-shop.json > dist/print-shop.json
+bun scripts/roadmap.ts dist/print-shop.json 2027-02-09T13:00:00+07:00 dist/ROADMAP.html
+bun scripts/check-roadmap.ts dist/ROADMAP.html
+```
+
+The last command uses local Chrome with networking disabled for the page.
+Pass a directory outside the repository as a second argument for screenshots.
+The overview counts only tasks. The blocked milestone tracks the late fold
+task, so it appears separately. In a project or Tasks, press `/` to find a
+task and Enter to open the first result. Back restores the filtered list.

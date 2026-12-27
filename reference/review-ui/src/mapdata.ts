@@ -234,11 +234,11 @@ function build(model: Model, proposal: Proposal, content: Content): MapData {
 }
 
 /** Longest-path depth of each task inside `tasks`, counting only links between them. 0 = can start first. */
-export function depths(tasks: readonly Issue[], needs: (t: Issue) => readonly Issue[]): Map<string, number> {
+export function depths<T extends { readonly id: string }>(tasks: readonly T[], needs: (t: T) => readonly T[]): Map<string, number> {
   const inside = new Set(tasks.map((t) => t.id));
   const depth = new Map<string, number>();
   const visiting = new Set<string>();
-  const walk = (t: Issue): number => {
+  const walk = (t: T): number => {
     const known = depth.get(t.id);
     if (known !== undefined) return known;
     if (visiting.has(t.id)) return 0; // a cycle: the data has none, but never loop
