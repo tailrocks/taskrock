@@ -93,18 +93,27 @@ pub(super) fn nanos(now: SystemTime) -> i128 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", untagged)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
 pub(super) enum Endpoint {
-    Unscheduled(&'static str),
+    Unscheduled,
     Scheduled(Timestamp),
 }
 
 impl Endpoint {
     pub(super) fn nanos(&self) -> Option<i128> {
         match self {
-            Self::Unscheduled(_) => None,
+            Self::Unscheduled => None,
             Self::Scheduled(time) => Some(time.nanos()),
+        }
+    }
+}
+
+impl Serialize for Endpoint {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Unscheduled => serializer.serialize_str("unscheduled"),
+            Self::Scheduled(time) => time.serialize(serializer),
         }
     }
 }
@@ -114,7 +123,7 @@ impl TryFrom<String> for Endpoint {
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
         if text == "unscheduled" {
-            Ok(Self::Unscheduled("unscheduled"))
+            Ok(Self::Unscheduled)
         } else {
             Timestamp::try_from(text).map(Self::Scheduled)
         }

@@ -81,7 +81,7 @@ fn compare(
     let texts = blobs::read(root, &entries)?;
     let by_key: BTreeMap<&str, &Item> = items.iter().map(|item| (item.key(), item)).collect();
     let retired: BTreeSet<&str> = plan.head.retired_keys.iter().map(String::as_str).collect();
-    for ((file, _), text) in entries.iter().zip(texts) {
+    for ((file, _), text) in entries.iter().zip(&texts) {
         if file == HEAD_FILE {
             if let Some(before) = parse::plan(file, text, out) {
                 if before.head.id != plan.head.id {
@@ -160,7 +160,10 @@ fn compare_item(item: &Item, before: &super::model::ItemHead, out: &mut Findings
 
 fn git(root: &Path) -> Command {
     let mut command = Command::new("git");
-    command.current_dir(root).env("GIT_NO_LAZY_FETCH", "1");
+    command
+        .current_dir(root)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "");
     command
 }
 

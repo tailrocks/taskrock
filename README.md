@@ -108,7 +108,7 @@ The owner works in three ways, each through a skill of the plugin `taskrock`. Al
 
 | Command | Description |
 | --- | --- |
-| `check` | Check a draft or a `taskrock.toml` file against the rules. Uses no network. `--config <file>` reads the issue formats from a config file. `--coverage` prints a read-only report on a draft |
+| `check` | Check a Markdown plan, a draft, or a `taskrock.toml` file offline. For a [Markdown plan](crates/taskrock/fixtures/plan-markdown/README.md), `--json` emits its versioned report. For a draft, `--config <file>` reads issue formats and `--coverage` prints a read-only coverage report |
 | `apply` | Create the plan of a draft on GitHub. `parent` and `blocked_by` in a draft may be a full issue link to an issue that already exists, so one step files a Bug under an existing epic. `milestone` in `plan.toml` sets a milestone on every created issue |
 | `ready` | List the tasks that can start now, and the issues waiting in Triage. `--json` prints them as a `triage` list. With an issue link it also lists the open issues of the link's repository and milestone that have no parent, under `LOOSE` and as a `loose` list (`ready::loose`; its predicate `same_repository` compares the owner and the repository name without ASCII case). `--stacked` also lists a task whose blockers' pull requests are open, with the branch to start from |
 | `claim` | Take a task. `--stacked` starts it from the branch of its blocker's open pull request |

@@ -38,11 +38,12 @@ impl Check {
     /// The versioned, machine-readable report.
     ///
     /// # Errors
-    /// Returns a JSON error if the report cannot be serialized.
+    /// Returns a draft error if the report cannot be serialized.
     pub fn json(&self) -> Result<String, Error> {
-        self.0
-            .json()
-            .map_err(|error| Error::Json(error.to_string()))
+        self.0.json().map_err(|error| Error::Draft {
+            file: "PLAN.md".to_owned(),
+            message: format!("cannot encode the check report as JSON: {error}"),
+        })
     }
 
     /// The findings or a short success summary.

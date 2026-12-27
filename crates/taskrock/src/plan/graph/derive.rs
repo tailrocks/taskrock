@@ -119,7 +119,7 @@ fn dependencies(link: &Links) -> Vec<usize> {
 
 fn state(item: &Item, link: &Links, states: &[State], out: &mut Findings) -> State {
     let mut state = State::from_item(item);
-    let unfinished = |index| {
+    let unfinished = |index: usize| {
         states
             .get(index)
             .is_none_or(|state| state.status != Status::Done)
