@@ -117,7 +117,15 @@ fn head(item: &Item, now: i128, out: &mut Findings) {
     {
         item.finding(out, "hold", "hold must give a reason");
     }
-    if (head.status == Status::Done && head.tracks.is_none() && head.seen.is_none())
+    if head.status.is_none() && head.tracks.is_none() {
+        item.finding(
+            out,
+            "front-matter",
+            "missing field `status`; only a tracked milestone inherits it",
+        );
+    }
+    let done = head.status == Some(Status::Done);
+    if (done && head.tracks.is_none() && head.seen.is_none())
         || head
             .seen
             .as_ref()
@@ -132,7 +140,7 @@ fn head(item: &Item, now: i128, out: &mut Findings) {
     if head.seen.as_ref().is_some_and(|seen| seen.at.nanos() > now) {
         item.finding(out, "seen", "the observation time cannot be in the future");
     }
-    if !done_when(&item.body, head.status == Status::Done) {
+    if !done_when(&item.body, done) {
         item.finding(
             out,
             "done-when",

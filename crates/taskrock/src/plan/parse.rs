@@ -1,4 +1,4 @@
-mod engine;
+pub(super) mod engine;
 
 use serde::de::DeserializeOwned;
 use toml::de::{DeTable, Deserializer};

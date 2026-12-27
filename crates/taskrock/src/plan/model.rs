@@ -20,11 +20,18 @@ impl Source {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Severity {
+    Error,
+    Warning,
+}
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub(super) struct Finding {
     pub source: Source,
     pub rule: &'static str,
-    pub severity: &'static str,
+    pub severity: Severity,
     pub message: String,
 }
 
@@ -40,7 +47,36 @@ pub(super) fn error(
     out.push(Finding {
         source: Source::new(file, line),
         rule,
-        severity: "error",
+        severity: Severity::Error,
+        message: message.to_string(),
+    });
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum WarningRule {
+    HistoryRead,
+    TracksStatus,
+}
+
+impl WarningRule {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::HistoryRead => "history-read",
+            Self::TracksStatus => "tracks-status",
+        }
+    }
+}
+
+pub(super) fn warning(
+    out: &mut Findings,
+    source: &Source,
+    rule: WarningRule,
+    message: impl std::fmt::Display,
+) {
+    out.push(Finding {
+        source: source.clone(),
+        rule: rule.as_str(),
+        severity: Severity::Warning,
         message: message.to_string(),
     });
 }
@@ -52,6 +88,7 @@ pub(super) struct PlanHead {
     pub id: String,
     pub zone: String,
     pub cutoff: Option<Timestamp>,
+    pub last_success: Option<Timestamp>,
     #[serde(default)]
     pub retired_keys: Vec<String>,
     #[serde(default)]
@@ -150,7 +187,7 @@ pub(super) struct ItemHead {
     #[serde(rename = "type")]
     pub kind: Kind,
     pub title: String,
-    pub status: Status,
+    pub status: Option<Status>,
     pub confidence: Confidence,
     pub parent: Option<String>,
     pub milestone: Option<String>,
@@ -216,6 +253,14 @@ pub(super) struct Item {
 impl Item {
     pub(super) fn key(&self) -> &str {
         self.head.key.get_ref()
+    }
+
+    pub(super) fn unsupported_engines(&self) -> impl Iterator<Item = &str> {
+        self.head
+            .engines
+            .keys()
+            .map(String::as_str)
+            .filter(|engine| !super::parse::engine::supported(engine))
     }
 
     pub(super) fn finding(

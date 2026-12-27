@@ -13,8 +13,10 @@ const TEMPLATE: &str = include_str!("roadmap/template.html");
 
 pub(super) fn run(path: &Path) -> Result<u8, Error> {
     let check = plan::check(path, SystemTime::now());
-    if check.exit_code() != 0 {
+    if check.has_findings() {
         eprintln!("{}", check.text());
+    }
+    if check.exit_code() != 0 {
         return Ok(check.exit_code());
     }
     let failure = |message: String| Error::Draft {

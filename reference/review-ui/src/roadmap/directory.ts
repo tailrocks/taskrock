@@ -1,7 +1,7 @@
 import { html, plural } from "../html";
 import { actor, atRisk, eventDate, instant, legacy, open, outcome, owners, repos, route, type Item, type Snapshot } from "./model";
 import { filters, nextAction, slices } from "./overview";
-import { badge, confidence, counter, late, link, links, progress, relations, select, stateIcon, title } from "./parts";
+import { badge, confidence, counter, engineNotes, late, lateDeadline, link, links, progress, relations, select, stateIcon, title } from "./parts";
 import { icon } from "./primer";
 
 function entry(s: Snapshot, i: Item) {
@@ -119,11 +119,12 @@ export function projectPage(s: Snapshot, p: Item) {
   const rest = goals.filter(m => m !== nearest);
   return html`<a href="#/projects">Projects</a><h1>${title(p)} <span class="key">#${p.key}</span></h1>
     <div class="line project-meta">${badge(p)} <strong>${risks.length ? "At risk" : confidence(p)}</strong>
-      ${outcome(p)} ${progress(tasks)}
+      ${lateDeadline(s,p)} ${outcome(p)} ${progress(tasks)}
       ${nearest && html`<span>${icon("milestone")} ${link(nearest)}</span>`}
       ${rest.length > 0 && html`<details><summary>${rest.length} more</summary>
         ${rest.map(i => html`<p>${link(i)}</p>`)}
       </details>`}</div>
+    ${engineNotes(p)}
     <details><summary>Project notes and checks ${counter(risks.length)} at risk</summary>
       <pre class="markdown">${p.body}</pre>${relations(s,p)}
       ${risks.map(i => html`<div class="line">${link(i)} ${badge(i)} ${late(i)} ${confidence(i)}</div>`)}

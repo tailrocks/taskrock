@@ -2,6 +2,24 @@ import { dayAt, dayIndex, dayText, parseDay } from "../dates";
 import { depths } from "../depths";
 
 export const states = { blocked: "Blocked", "in-work": "In progress", planned: "Todo", done: "Done" };
+export const histories = ["checked", "unavailable", "incomplete"] as const;
+export const confidences = ["on-schedule", "at-risk", "goal-unproven"] as const;
+
+interface Move {
+  from: string;
+  to: string;
+  by: string;
+  at: string;
+  reason: string;
+}
+
+interface Finding {
+  severity: "warning" | "error";
+  rule: string;
+  source: { file: string; line: number };
+  message: string;
+}
+
 export interface Item {
   id: string;
   key: string;
@@ -19,7 +37,9 @@ export interface Item {
   started_at?: string | null;
   late: boolean;
   hold: string | null;
-  moves: { from: string; to: string; by: string; at: string; reason: string }[];
+  moves: Move[];
+  tracking_moves?: Move[];
+  unsupported_engines?: string[];
   evidence: "witnessed" | "legacy" | null;
   seen: { by: string; at: string; proof: string } | null;
   parent: string | null;
@@ -41,7 +61,8 @@ interface Counts {
 export interface Report {
   evaluated_at_unix_seconds: number;
   evaluated_at_subsec_nanos: number;
-  history: "checked" | "unavailable" | "incomplete";
+  history: typeof histories[number];
+  findings?: Finding[];
   counts: { by_type: Record<Item["type"], Counts> };
   schema_version: number;
   complete: boolean;
@@ -63,7 +84,7 @@ function displayTime(report: Report) {
   });
   if (leapSecond(report.plan.cutoff) || report.items.some(i =>
     leapSecond(i.deadline) || leapSecond(i.seen?.at) || leapSecond(i.started_at) ||
-    i.moves.some(m => leapSecond(m.from) || leapSecond(m.to) || leapSecond(m.at)))) {
+    [...i.moves, ...(i.tracking_moves ?? [])].some(m => leapSecond(m.from) || leapSecond(m.to) || leapSecond(m.at)))) {
     return formats("UTC", "Times are shown in UTC. Second 60 rolls over to the next minute.");
   }
   try {
@@ -106,7 +127,7 @@ export class Snapshot {
 
   constructor(readonly report: Report) {
     if (report.schema_version !== 2 || report.complete !== true || !report.plan ||
-        (report.history !== "checked" && report.history !== "unavailable")) {
+        !histories.includes(report.history)) {
       throw new Error("Expected a complete version 2 report.");
     }
     const { evaluated_at_unix_seconds: seconds, evaluated_at_subsec_nanos: nanos } = report;

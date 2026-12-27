@@ -1,6 +1,6 @@
 import { html, plural } from "../html";
 import { atRisk, instant, open, outcome, route, states, verified, type Item, type Snapshot } from "./model";
-import { badge, confidence, counter, late, link, progress, relations, stateIcon } from "./parts";
+import { badge, confidence, counter, late, lateDeadline, link, progress, relations, stateIcon } from "./parts";
 import { icon } from "./primer";
 
 export const filters = new Map([
@@ -58,7 +58,7 @@ export function projects(s: Snapshot) {
       const next = tasks.find(open);
       const last = tasks.filter(verified).sort((a, b) => instant(b.seen!.at) - instant(a.seen!.at))[0];
       return html`<article class="project row"><div><h2>${link(p)}</h2>
-        <span class="muted">${p.repo ?? "Local"} · ${tasks.some(atRisk) ? "At risk" : confidence(p)}</span></div>
+        <span class="muted">${p.repo ?? "Local"} · ${tasks.some(atRisk) ? "At risk" : confidence(p)}</span> ${lateDeadline(s,p)}</div>
         ${progress(tasks)}
         <div><small>Next due</small>${next ? link(next) : "None"}</div>
         <div><small>Last verified</small>${last ? link(last) : "None yet"}</div>

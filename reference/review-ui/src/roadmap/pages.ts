@@ -2,13 +2,16 @@ import { html, titleHtml, type Raw } from "../html";
 import { directory, projectPage } from "./directory";
 import { actor, legacy, open, owners, route, verified, type Item, type Snapshot } from "./model";
 import { blockers, milestones, projects } from "./overview";
-import { appearance, badge, confidence, copyValue, counter, late, link, links, progress, relations, status, title } from "./parts";
+import { appearance, badge, confidence, copyValue, counter, engineNotes, late, link, links, progress, relations, status, title } from "./parts";
 import { icon } from "./primer";
 
 function issuePage(s: Snapshot, i: Item) {
   const parents = s.ancestors(i);
   const members = i.type === "Milestone" ? s.tasks.filter(t => t.milestone === i.key) : s.leaves(i);
   const section = (name: string, content: Raw | string) => html`<section><h2>${name}</h2>${content}</section>`;
+  const move = (m: Item["moves"][number], tracking = false) => html`<article>${icon("calendar")}
+    <b>${actor(m.by)}</b> moved the ${tracking ? "milestone" : "deadline"} from ${s.when(m.from)} to ${s.when(m.to)}
+    <span class="muted">on ${s.when(m.at)}</span><p>${m.reason}</p></article>`;
   const unmet = i.body.match(/^- \[ \] (.+)/m)?.[1];
   return html`<div class="line crumbs"><a href="#/overview">Overview</a>
     ${parents.map(a => html`${icon("chevron-right")} ${link(a)}`)} ${icon("chevron-right")} ${i.type}</div>
@@ -21,6 +24,7 @@ function issuePage(s: Snapshot, i: Item) {
         <div class="description">
           ${open(i) && html`<p>${i.waiting_on.length ? html`First finish ${links(i.waiting_on.map(k => s.item(k)))}.` :
             i.hold || "Complete the checks below and record the result."}</p>`}
+          ${engineNotes(i)}
           <pre class="markdown">${i.body}</pre>
         </div>
       </article>
@@ -29,8 +33,8 @@ function issuePage(s: Snapshot, i: Item) {
         ${members.map(t => html`<div class="row line">${link(t)} ${badge(t)} ${late(t)}</div>`)}
       </section>`}
       <div class="timeline">
-        ${i.moves.map(m => html`<article>${icon("calendar")} <b>${actor(m.by)}</b> moved the deadline from
-          ${s.when(m.from)} to ${s.when(m.to)} <span class="muted">on ${s.when(m.at)}</span><p>${m.reason}</p></article>`)}
+        ${i.moves.map(m => move(m))}
+        ${i.tracking_moves?.map(m => move(m, true)) ?? []}
         ${i.seen && html`<article>${icon(open(i) ? "calendar" : "issue-closed")}
           ${i.evidence === "legacy" ? "Observer unrecorded" : html`<b>${actor(i.seen.by)}</b>`}
           ${open(i) ? "· Previous observation" : legacy(i) ? "· Done" : "verified this on"} ${s.when(i.seen.at)}<p>${i.seen.proof}</p></article>`}
@@ -50,6 +54,8 @@ function issuePage(s: Snapshot, i: Item) {
 
 export function pages(s: Snapshot) {
   const plan = s.report.plan;
+  const warnings = s.report.findings?.filter(f => f.severity === "warning") ?? [];
+  const historyFiles = [...new Set(warnings.filter(f => f.rule === "history-read").map(f => f.source.file))];
   const nav = [
     ["Overview", "book"], ["Projects", "project", s.projects.length], ["Tasks", "issue-opened", s.tasks.filter(open).length],
     ["Blockers", "blocked", s.blockerCount], ["Milestones", "milestone", s.milestones.filter(open).length],
@@ -60,6 +66,8 @@ export function pages(s: Snapshot) {
       <span class="meta">Offline · ${s.today} · ${s.when(new Date(s.at).toISOString()).split(" · ").at(-1)} ${s.display.timeZone}</span>
       ${appearance()}</div>
     ${s.display.notice && html`<p class="time-notice">${s.display.notice}</p>`}
+    ${s.report.history === "incomplete" && html`<p class="time-notice history-notice">History incomplete.${historyFiles.length > 0 && html` Could not compare: ${historyFiles.join(", ")}.`}</p>`}
+    ${warnings.filter(f => f.rule !== "history-read").map(f => html`<p class="muted">${f.source.file}: ${f.message}</p>`)}
     <nav class="UnderlineNav" aria-label="Plan">${nav.map(([n,glyph,count]) => html`<a href="#/${n.toLowerCase()}">
       ${icon(glyph)} ${n} ${count !== undefined && counter(count)}</a>`)}</nav>
     </header><main>

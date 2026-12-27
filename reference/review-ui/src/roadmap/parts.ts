@@ -12,6 +12,8 @@ const symbols = { blocked: "blocked", done: "issue-closed", planned: "issue-draf
 const labels = { blocked: "Blocked", done: "Closed", planned: "Draft", "in-work": "Open" };
 export const stateIcon = (i: Item) => html`<span class="state-icon ${i.status}" role="img" aria-label="${labels[i.status]}">${icon(symbols[i.status])}</span>`;
 export const status = (i: Item) => html`<span class="State ${i.status}">${icon(symbols[i.status])} ${labels[i.status]}</span>`;
+export const engineNotes = (i: Item) => i.unsupported_engines?.map(name => html`<p class="muted">Not supported: ${name}</p>`) ?? [];
+export const lateDeadline = (s: Snapshot, i: Item) => i.late && html`<span>${late(i)} ${s.when(i.deadline)}</span>`;
 export const confidence = (i: Item) => i.confidence === "goal-unproven" ? "No proof yet"
   : i.late || i.status === "blocked" || i.confidence === "at-risk" ? "At risk"
   : i.confidence === "on-schedule" ? "On track" : i.confidence.replaceAll("-", " ");
@@ -53,7 +55,7 @@ export function relations(s: Snapshot, i: Item): Raw {
 
 export function progress(items: Item[]) {
   const done = items.filter(i => i.status === "done").length;
-  const percent = items.length ? Math.round(100 * done / items.length) : 0;
+  const percent = items.length ? Math.floor(100 * done / items.length) : 0;
   return html`<div class="progress"><span class="Progress"><span data-percent="${percent}"></span></span>
     <span>${items.length ? `${percent}% complete · ${items.length - done} open · ${done} closed` : "No tasks"} </span></div>`;
 }

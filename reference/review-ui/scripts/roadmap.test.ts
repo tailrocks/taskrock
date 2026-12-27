@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pages } from "../src/roadmap/pages";
 import { projects } from "../src/roadmap/overview";
+import { progress } from "../src/roadmap/parts";
 import { projectPage } from "../src/roadmap/directory";
 import { edition } from "./roadmap-example";
 import { roadmap } from "../src/roadmap/document";
-import { Snapshot, type Report, verified, legacy } from "../src/roadmap/model";
+import { Snapshot, type Report, verified, legacy, states, confidences, histories } from "../src/roadmap/model";
 
 const read = (name: string) => Bun.file(join(import.meta.dir, "..", name)).text();
 const shell = await read("../../crates/taskrock/src/roadmap/template.html");
@@ -22,7 +23,7 @@ test("only the embedded stylesheet and script are allowed", () => {
 });
 
 test("the renderer refuses an incomplete or unknown report and an invalid clock", () => {
-  for (const change of [{complete: false}, {schema_version: 1}, {schema_version: 999}, {history: "incomplete"}]) {
+  for (const change of [{complete: false}, {schema_version: 1}, {schema_version: 999}, {history: "unknown"}]) {
     expect(() => roadmap(JSON.stringify({...shop, ...change}), shell)).toThrow("complete version");
   }
   for (const change of [{evaluated_at_unix_seconds: null}, {evaluated_at_subsec_nanos: -1}, {evaluated_at_subsec_nanos: 1e9}]) {
@@ -111,4 +112,67 @@ test("a hold counts without a prerequisite and an epic can stand alone", () => {
   expect(pages(s).value).toContain("Waiting for ink");
   s.item("E-Proofs").parent = null;
   expect(projects(s).value).toContain('href="#/issue/paper-fair/E-Proofs"');
+});
+
+test("every reader status, history, confidence and warning opens a roadmap", async () => {
+  const values = JSON.parse(await read("../../crates/taskrock/fixtures/plan-markdown/roadmap-values.json"));
+  expect([...values.status].sort()).toEqual(Object.keys(states).sort());
+  expect([...values.history].sort()).toEqual([...histories].sort());
+  expect([...values.confidence].sort()).toEqual([...confidences].sort());
+  for (const history of histories) {
+    const s = new Snapshot({...structuredClone(edition), history});
+    s.report.items.filter(i => i.type !== "Task").forEach((item, index) => {
+      item.status = values.status[index % values.status.length];
+      item.confidence = confidences[index % confidences.length]!;
+    });
+    expect(pages(s).value).toContain('id="/overview"');
+  }
+
+  const report: Report = {
+    ...shop, history: "incomplete",
+    findings: [
+      {severity: "warning", rule: "history-read", source: {file: "items/press/T-Fold.md", line: 1}, message: "Unreadable baseline"},
+      {severity: "warning", rule: "history-read", source: {file: "items/press/T-Fold.md", line: 1}, message: "Another baseline"},
+      {severity: "warning", rule: "tracks-status", source: {file: "items/shop/M-Sample.md", line: 1}, message: "Tracked task is open"},
+    ],
+  };
+  expect([...new Set(report.findings!.map(f => f.rule))]).toEqual(values.warnings);
+  const page = pages(new Snapshot(report)).value;
+  expect(page).toContain("History incomplete. Could not compare: items/press/T-Fold.md.");
+  expect(page).toContain("Tracked task is open");
+});
+
+test("overdue projects show their deadline in the list and detail", () => {
+  const s = new Snapshot(structuredClone(shop));
+  const project = s.item("P-Print");
+  Object.assign(project, {late: true, deadline: "2027-02-08T18:00:00+07:00"});
+  for (const page of [projects(s), projectPage(s, project)]) {
+    expect(page.value).toContain('class="IssueLabel late">Late</span>');
+    expect(page.value).toContain("Feb 8 · 18:00");
+  }
+});
+
+test("progress reaches 100 percent only when all tasks are done", () => {
+  const tasks = structuredClone(edition.items.filter(i => i.type === "Task"));
+  for (const task of tasks.slice(0, 199)) task.status = "done";
+  tasks[199]!.status = "planned";
+  expect(progress(tasks).value).toContain("99% complete · 1 open");
+  tasks[199]!.status = "done";
+  expect(progress(tasks).value).toContain("100% complete · 0 open");
+});
+
+test("items show unsupported engines and milestones show their tracking moves", () => {
+  const s = new Snapshot(structuredClone(shop));
+  s.item("P-Print").unsupported_engines = ["kanban"];
+  s.item("T-Count").unsupported_engines = ["linear"];
+  s.item("M-Sample").tracking_moves = [{
+    from: "unscheduled", to: "2027-02-09T12:00:00+07:00", at: "2027-02-08T23:59:60Z",
+    by: "person:editor", reason: "Match the new print delivery",
+  }];
+  const page = pages(new Snapshot(s.report)).value;
+  expect(page).toContain("Not supported: kanban");
+  expect(page).toContain("Not supported: linear");
+  expect(page).toContain("moved the milestone from Unscheduled");
+  expect(page).toContain("Match the new print delivery");
+  expect(page).toContain("on Feb 9 · 00:00");
 });

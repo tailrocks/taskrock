@@ -52,6 +52,10 @@ impl Check {
         self.0.text()
     }
 
+    pub(crate) fn has_findings(&self) -> bool {
+        self.0.has_findings()
+    }
+
     /// Zero when the report is complete, one when any rule failed.
     #[must_use]
     pub fn exit_code(&self) -> u8 {

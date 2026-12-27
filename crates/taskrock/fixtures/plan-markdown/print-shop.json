@@ -9,6 +9,7 @@
     "id": "paper-fair",
     "zone": "Asia/Bangkok",
     "cutoff": "2027-02-10T12:00:00+07:00",
+    "last_success": null,
     "body": "Prepare a numbered booklet for the fair.\n",
     "source": {
       "file": "PLAN.md",
@@ -47,6 +48,7 @@
       "waiting_on": [],
       "late": false,
       "engines": {},
+      "unsupported_engines": [],
       "body": "## Outcome\nThe press can inspect a proof before a run.\n\n## Done when\n- [ ] `make proof` prints the page count.\n",
       "schemas": []
     },
@@ -83,6 +85,7 @@
       "waiting_on": [],
       "late": false,
       "engines": {},
+      "unsupported_engines": [],
       "body": "## Outcome\nThe press can print the fair booklet.\n\n## Done when\n- [ ] `make press` produces a proof.\n",
       "schemas": []
     },
@@ -121,6 +124,7 @@
       ],
       "late": true,
       "engines": {},
+      "unsupported_engines": [],
       "body": "## Outcome\nThe first folded copy is ready for pickup.\n\n## Done when\n- [ ] `make sample-check` reports matching totals in the file and on paper.\n",
       "schemas": []
     },
@@ -157,6 +161,7 @@
       ],
       "late": true,
       "engines": {},
+      "unsupported_engines": [],
       "body": "## Outcome\nThe editor can collect the first sample.\n\n## Done when\n- [ ] `make pickup-check` finds a folded sample.\n",
       "schemas": []
     },
@@ -195,6 +200,7 @@
       "waiting_on": [],
       "late": false,
       "engines": {},
+      "unsupported_engines": [],
       "body": "## Outcome\nVisitors can print a numbered booklet.\n\n## Done when\n- [ ] `make booklet` produces a numbered PDF.\n",
       "schemas": []
     },
@@ -243,11 +249,12 @@
       "late": false,
       "engines": {
         "sample": {
-          "issue": {
-            "id": "proof-8"
-          }
+          "proof_batch": "proof-8"
         }
       },
+      "unsupported_engines": [
+        "sample"
+      ],
       "body": "## Outcome\nThe press sees how many pages to fold.\n\n## Done when\n- [ ] `make count-test` returns 16.\n",
       "schemas": []
     }
