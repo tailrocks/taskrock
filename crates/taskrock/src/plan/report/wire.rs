@@ -29,6 +29,7 @@ struct PlanView<'a> {
     id: &'a str,
     zone: &'a str,
     cutoff: Option<&'a Timestamp>,
+    last_success: Option<&'a Timestamp>,
     body: &'a str,
     source: Source,
 }
@@ -65,7 +66,7 @@ struct ItemView<'a> {
     repos: &'a [String],
     owners: &'a [Handle],
     routing: BTreeMap<String, &'a str>,
-    declared_status: Status,
+    declared_status: Option<Status>,
     status: Status,
     confidence: Confidence,
     wave: Option<i64>,
@@ -80,6 +81,7 @@ struct ItemView<'a> {
     waiting_on: &'a [String],
     late: bool,
     engines: BTreeMap<&'a str, serde_json::Value>,
+    unsupported_engines: Vec<&'a str>,
     body: &'a str,
     schemas: &'a [Change],
 }
@@ -90,6 +92,7 @@ pub(super) fn view(report: &Report) -> View<'_> {
         id: &plan.head.id,
         zone: &plan.head.zone,
         cutoff: plan.head.cutoff.as_ref(),
+        last_success: plan.head.last_success.as_ref(),
         body: &plan.body,
         source: Source::new("PLAN.md", 1),
     });
@@ -152,6 +155,7 @@ fn item_view<'a>(
             .iter()
             .map(|(key, value)| (key.as_str(), engine(value)))
             .collect(),
+        unsupported_engines: item.unsupported_engines().collect(),
         body: &item.body,
         schemas: &item.schemas,
     }

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::{Graph, Links};
-use crate::plan::model::{Findings, Item, ItemHead, Status};
+use crate::plan::model::{Findings, Item, ItemHead, Status, warning};
 
 #[derive(Debug)]
 pub(in crate::plan) struct State {
@@ -23,9 +23,11 @@ impl State {
 
     fn from_item(item: &Item) -> Self {
         let status = match item.head.status {
-            Status::Planned | Status::Blocked if item.head.started_at.is_some() => Status::InWork,
-            Status::Blocked => Status::Planned,
-            status => status,
+            None | Some(Status::Planned | Status::Blocked) if item.head.started_at.is_some() => {
+                Status::InWork
+            }
+            None | Some(Status::Blocked) => Status::Planned,
+            Some(status) => status,
         };
         Self {
             status,
@@ -148,7 +150,7 @@ fn state(item: &Item, link: &Links, states: &[State], out: &mut Findings) -> Sta
         state.status = tracked.status;
         state.waits.extend(&tracked.waits);
     }
-    if item.head.status == Status::Blocked
+    if item.head.status == Some(Status::Blocked)
         && item.head.blocked_by.is_empty()
         && item.head.hold.is_none()
         && state.tracked.is_none()
@@ -172,6 +174,17 @@ fn state(item: &Item, link: &Links, states: &[State], out: &mut Findings) -> Sta
     }
     if !state.waits.is_empty() || item.head.hold.is_some() {
         state.status = Status::Blocked;
+    }
+    if item.head.status == Some(Status::Blocked)
+        && state.tracked.is_some()
+        && state.status != Status::Blocked
+    {
+        warning(
+            out,
+            &item.source,
+            "tracks-status",
+            "the declared blocked status is not used; the milestone inherits its tracked task's status",
+        );
     }
     state
 }

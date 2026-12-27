@@ -193,7 +193,11 @@ fn compare(
         if let Some(&(item, after)) = current.get(key.as_str()) {
             compare_type(item, before, baseline.out);
             if let Some(effective) = baseline.effective(before, &prior) {
-                compare_deadline(item, after, effective, baseline.out);
+                if before.same_source(item) {
+                    compare_deadline(item, after, effective, baseline.out);
+                } else {
+                    compare_source(item, after, effective, baseline.out);
+                }
             }
         } else if !retired.contains(key.as_str()) {
             error(
@@ -282,6 +286,20 @@ fn compare_deadline(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: 
             out,
             "history-move",
             "a deadline change needs a move from the previous effective deadline",
+        );
+    }
+}
+
+fn compare_source(item: &Item, after: &ItemHead, before: &PriorItem<'_>, out: &mut Findings) {
+    let Some(deadline) = before.deadline.as_ref().map(super::time::Endpoint::nanos) else {
+        return;
+    };
+    let recorded = after.moves.iter().any(|step| step.from.nanos() == deadline);
+    if after.deadline.as_ref().map(Timestamp::nanos) != deadline && !recorded {
+        item.finding(
+            out,
+            "history-move",
+            "tracking changed the effective deadline and no move starts at the previous one",
         );
     }
 }

@@ -1,7 +1,6 @@
 mod wire;
 
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -9,7 +8,7 @@ use serde::Serialize;
 
 use super::graph::{Graph, State};
 use super::history::History;
-use super::model::{Findings, Item, Kind, Plan, Status};
+use super::model::{Findings, Item, Kind, Plan, Severity, Status};
 use super::{files, history, time, validate};
 
 #[derive(Debug, Default, Serialize)]
@@ -72,7 +71,9 @@ pub(super) fn check(root: &Path, now: SystemTime) -> Report {
     findings.sort_unstable();
     findings.dedup();
     Report {
-        complete: findings.is_empty(),
+        complete: findings
+            .iter()
+            .all(|finding| finding.severity == Severity::Warning),
         evaluated_at: now,
         history,
         plan,
@@ -111,21 +112,30 @@ fn derive_items(items: &[Item], graph: &Graph<'_>, states: Vec<State>, now: i128
 
 impl Report {
     pub(super) fn text(&self) -> String {
+        let mut lines = Vec::new();
         if self.complete {
-            return format!("OK {} items", self.counts.status.items);
-        }
-        let mut text = String::new();
-        for finding in &self.findings {
-            if !text.is_empty() {
-                text.push('\n');
+            lines.push(format!("OK {} items", self.counts.status.items));
+            let unsupported: BTreeSet<&str> = self
+                .items
+                .iter()
+                .flat_map(Item::unsupported_engines)
+                .collect();
+            if !unsupported.is_empty() {
+                let names: Vec<&str> = unsupported.into_iter().collect();
+                lines.push(format!("unsupported engines: {}", names.join(", ")));
             }
-            let _written = write!(
-                text,
-                "{}:{} [{}] {}",
-                finding.source.file, finding.source.line, finding.rule, finding.message
-            );
         }
-        text
+        lines.extend(self.findings.iter().map(|finding| {
+            let warning = match finding.severity {
+                Severity::Error => "",
+                Severity::Warning => "warning: ",
+            };
+            format!(
+                "{}:{} [{}] {warning}{}",
+                finding.source.file, finding.source.line, finding.rule, finding.message
+            )
+        }));
+        lines.join("\n")
     }
 
     pub(super) fn json(&self) -> Result<String, serde_json::Error> {

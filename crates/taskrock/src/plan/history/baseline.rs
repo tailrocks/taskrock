@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 
 use crate::draft::parse::{front_matter, valid_name};
-use crate::plan::model::{Findings, Kind, Move, error};
+use crate::plan::model::{Findings, Item, Kind, Move, Source, warning};
 use crate::plan::time::{Endpoint, Timestamp};
 
 pub(super) struct Baseline<'a> {
@@ -22,6 +22,12 @@ pub(super) struct PriorItem<'a> {
 
 pub(super) type PriorItems<'a> = BTreeMap<String, Option<PriorItem<'a>>>;
 
+impl PriorItem<'_> {
+    pub(super) fn same_source(&self, item: &Item) -> bool {
+        self.tracks.as_ref() == Ok(&item.head.tracks)
+    }
+}
+
 impl<'a> Baseline<'a> {
     pub(super) fn new(revision: &'a str, out: &'a mut Findings) -> Self {
         Self {
@@ -33,10 +39,9 @@ impl<'a> Baseline<'a> {
 
     pub(super) fn skip(&mut self, file: &str, reason: impl std::fmt::Display) {
         self.incomplete = true;
-        error(
+        warning(
             self.out,
-            file,
-            1,
+            &Source::new(file, 1),
             "history-read",
             format_args!("baseline {}: {reason}", self.revision),
         );
