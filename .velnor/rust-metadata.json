@@ -223,7 +223,7 @@
   },
   "manifests": {
     "Cargo.toml": "3b2ceeb82d7e0e1b32586ab9c128159decbc2a14b13d7df755c594077ef1ae57",
-    "crates/taskrock/Cargo.toml": "e1f3a871938cfde46b09cc67d3cb7718c0c9599e8a4b24702b576c3333c3e525"
+    "crates/taskrock/Cargo.toml": "068e8d9dc95ef6e67a750a8351e32c674e8b1dee2ebb074fb3581bab22b028e2"
   },
   "layout": "807bf73732166633b1e1a2f430cf645dab269ea18363661b730ac5431a530e0a"
 }
