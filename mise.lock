@@ -25,7 +25,19 @@ checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826466119"
 
+[tools."aqua:EmbarkStudios/cargo-deny"."platforms.linux-x64-baseline"]
+checksum = "sha256:f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+checksum_source = "mise-versions"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826466119"
+
 [tools."aqua:EmbarkStudios/cargo-deny"."platforms.linux-x64-musl"]
+checksum = "sha256:f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+checksum_source = "mise-versions"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826466119"
+
+[tools."aqua:EmbarkStudios/cargo-deny"."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
 checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz"
@@ -38,6 +50,12 @@ url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/carg
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826475150"
 
 [tools."aqua:EmbarkStudios/cargo-deny"."platforms.windows-x64"]
+checksum = "sha256:244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c"
+checksum_source = "mise-versions"
+url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
+
+[tools."aqua:EmbarkStudios/cargo-deny"."platforms.windows-x64-baseline"]
 checksum = "sha256:244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c"
 checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
@@ -66,7 +84,19 @@ checksum_source = "mise-versions"
 url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz"
 url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703600788"
 
+[tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.linux-x64-baseline"]
+checksum = "sha256:1d4ce302b820c41f4b89c5fb9bce45f0f0c94882c1cf08fc360caf08be6e7df4"
+checksum_source = "mise-versions"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703600788"
+
 [tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.linux-x64-musl"]
+checksum = "sha256:6b284d6fde9670dfb6ee10ea9d9abbc85f95643d3f592472d420d82e257b3a6c"
+checksum_source = "mise-versions"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703602745"
+
+[tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:6b284d6fde9670dfb6ee10ea9d9abbc85f95643d3f592472d420d82e257b3a6c"
 checksum_source = "mise-versions"
 url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-unknown-linux-musl.tar.gz"
@@ -84,7 +114,19 @@ checksum_source = "mise-versions"
 url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-universal-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703616437"
 
+[tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.macos-x64-baseline"]
+checksum = "sha256:d1d7d025d4bfc9fb154cd76aea3949bd78534829a0589abefa6e5dd4edb135dd"
+checksum_source = "mise-versions"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-universal-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703616437"
+
 [tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.windows-x64"]
+checksum = "sha256:e51bdb4b5883df48f335381b287378edb244318fac65ae0adaf6b9e69298246b"
+checksum_source = "mise-versions"
+url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/703606897"
+
+[tools."aqua:nextest-rs/nextest/cargo-nextest"."platforms.windows-x64-baseline"]
 checksum = "sha256:e51bdb4b5883df48f335381b287378edb244318fac65ae0adaf6b9e69298246b"
 checksum_source = "mise-versions"
 url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.151/cargo-nextest-0.9.151-x86_64-pc-windows-msvc.tar.gz"
@@ -173,7 +215,19 @@ url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/ca
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789821"
 provenance = "github-attestations"
 
+[tools.cargo-binstall."platforms.linux-x64-baseline"]
+checksum = "sha256:1d847cf0f8ef1a8ef8fca22efd0a0978ef1f3d5e999e24b6b0f3b8570179c76a"
+url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/cargo-binstall-x86_64-unknown-linux-gnu.tgz"
+url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789821"
+provenance = "github-attestations"
+
 [tools.cargo-binstall."platforms.linux-x64-musl"]
+checksum = "sha256:de50c507b1af1c336d4d2f509af572a432a635d5555168d9990648a537ad4e1a"
+url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/cargo-binstall-x86_64-unknown-linux-musl.tgz"
+url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789878"
+provenance = "github-attestations"
+
+[tools.cargo-binstall."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:de50c507b1af1c336d4d2f509af572a432a635d5555168d9990648a537ad4e1a"
 url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/cargo-binstall-x86_64-unknown-linux-musl.tgz"
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789878"
@@ -191,7 +245,19 @@ url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/ca
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789613"
 provenance = "github-attestations"
 
+[tools.cargo-binstall."platforms.macos-x64-baseline"]
+checksum = "sha256:77012bc83ef535d485dc505f1f944aedd08773377fb1ff228c3a5658aae5154c"
+url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/cargo-binstall-x86_64-apple-darwin.zip"
+url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789613"
+provenance = "github-attestations"
+
 [tools.cargo-binstall."platforms.windows-x64"]
+checksum = "sha256:bcda6107df07f74dd6bcf9163aedff2368e68dcbbe16c19af7df4b677ec8864d"
+url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/cargo-binstall-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789675"
+provenance = "github-attestations"
+
+[tools.cargo-binstall."platforms.windows-x64-baseline"]
 checksum = "sha256:bcda6107df07f74dd6bcf9163aedff2368e68dcbbe16c19af7df4b677ec8864d"
 url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/cargo-binstall-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789675"
@@ -228,7 +294,19 @@ checksum_source = "mise-versions"
 url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz"
 url_api = "https://api.github.com/repos/bnjbvr/cargo-machete/releases/assets/752025688"
 
+[tools."github:bnjbvr/cargo-machete"."platforms.linux-x64-baseline"]
+checksum = "sha256:785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5"
+checksum_source = "mise-versions"
+url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/bnjbvr/cargo-machete/releases/assets/752025688"
+
 [tools."github:bnjbvr/cargo-machete"."platforms.linux-x64-musl"]
+checksum = "sha256:785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5"
+checksum_source = "mise-versions"
+url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/bnjbvr/cargo-machete/releases/assets/752025688"
+
+[tools."github:bnjbvr/cargo-machete"."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5"
 checksum_source = "mise-versions"
 url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-unknown-linux-musl.tar.gz"
@@ -246,7 +324,19 @@ checksum_source = "mise-versions"
 url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/bnjbvr/cargo-machete/releases/assets/752039360"
 
+[tools."github:bnjbvr/cargo-machete"."platforms.macos-x64-baseline"]
+checksum = "sha256:19c7384d636a27032ff0b4695b67e79b75a366e5c0573b220bd12bc71b59b435"
+checksum_source = "mise-versions"
+url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/bnjbvr/cargo-machete/releases/assets/752039360"
+
 [tools."github:bnjbvr/cargo-machete"."platforms.windows-x64"]
+checksum = "sha256:64bd4ceae7680af1d1468cc1edbe09c9bea6221f4f525231c8213666eb01fa5a"
+checksum_source = "mise-versions"
+url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/bnjbvr/cargo-machete/releases/assets/752026034"
+
+[tools."github:bnjbvr/cargo-machete"."platforms.windows-x64-baseline"]
 checksum = "sha256:64bd4ceae7680af1d1468cc1edbe09c9bea6221f4f525231c8213666eb01fa5a"
 checksum_source = "mise-versions"
 url = "https://github.com/bnjbvr/cargo-machete/releases/download/v0.10.1/cargo-machete-v0.10.1-x86_64-pc-windows-msvc.tar.gz"
@@ -275,7 +365,19 @@ url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.
 url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832853"
 provenance = "github-attestations"
 
+[tools."github:tailrocks/alint"."platforms.linux-x64-baseline"]
+checksum = "sha256:e0613063107e04bfdaac207a3ef68fd255122ec1ea8bf7b8bd04d10ff34b52b6"
+url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.0-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832853"
+provenance = "github-attestations"
+
 [tools."github:tailrocks/alint"."platforms.linux-x64-musl"]
+checksum = "sha256:e0613063107e04bfdaac207a3ef68fd255122ec1ea8bf7b8bd04d10ff34b52b6"
+url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.0-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832853"
+provenance = "github-attestations"
+
+[tools."github:tailrocks/alint"."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:e0613063107e04bfdaac207a3ef68fd255122ec1ea8bf7b8bd04d10ff34b52b6"
 url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.0-x86_64-unknown-linux-musl.tar.gz"
 url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832853"
@@ -293,7 +395,19 @@ url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.
 url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832733"
 provenance = "github-attestations"
 
+[tools."github:tailrocks/alint"."platforms.macos-x64-baseline"]
+checksum = "sha256:616facdfae83a4dd0a6f832d581d300bc5565cfb34b72ca3e0e3eb1e2a02c6f0"
+url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.0-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832733"
+provenance = "github-attestations"
+
 [tools."github:tailrocks/alint"."platforms.windows-x64"]
+checksum = "sha256:d1c1eb65e31d9d7a84c2f8e7ef0f9fe3c667172043c6de708a5333eb993c9bd1"
+url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.0-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832783"
+provenance = "github-attestations"
+
+[tools."github:tailrocks/alint"."platforms.windows-x64-baseline"]
 checksum = "sha256:d1c1eb65e31d9d7a84c2f8e7ef0f9fe3c667172043c6de708a5333eb993c9bd1"
 url = "https://github.com/tailrocks/alint/releases/download/v0.23.0/alint-v0.23.0-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/tailrocks/alint/releases/assets/834832783"
@@ -325,7 +439,19 @@ url = "https://github.com/tailrocks/velnor-new/releases/download/tools-v0.1.126/
 url_api = "https://api.github.com/repos/tailrocks/velnor-new/releases/assets/852763943"
 provenance = "github-attestations"
 
+[tools."github:tailrocks/velnor-new"."platforms.linux-x64-baseline"]
+checksum = "sha256:1335b03e12550bb6c8ea928f1a905d2939583345bcd2a6acbf7dbc5fa1678047"
+url = "https://github.com/tailrocks/velnor-new/releases/download/tools-v0.1.126/velnor-gen-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/tailrocks/velnor-new/releases/assets/852763943"
+provenance = "github-attestations"
+
 [tools."github:tailrocks/velnor-new"."platforms.linux-x64-musl"]
+checksum = "sha256:1335b03e12550bb6c8ea928f1a905d2939583345bcd2a6acbf7dbc5fa1678047"
+url = "https://github.com/tailrocks/velnor-new/releases/download/tools-v0.1.126/velnor-gen-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/tailrocks/velnor-new/releases/assets/852763943"
+provenance = "github-attestations"
+
+[tools."github:tailrocks/velnor-new"."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:1335b03e12550bb6c8ea928f1a905d2939583345bcd2a6acbf7dbc5fa1678047"
 url = "https://github.com/tailrocks/velnor-new/releases/download/tools-v0.1.126/velnor-gen-x86_64-unknown-linux-musl.tar.gz"
 url_api = "https://api.github.com/repos/tailrocks/velnor-new/releases/assets/852763943"
@@ -335,7 +461,10 @@ provenance = "github-attestations"
 version = "2.1.0"
 backend = "packslip:github.com/jdx/mr-boxington"
 specifiers = ["v2.1.0"]
-unsupported_platforms = ["macos-x64"]
+unsupported_platforms = [
+    "macos-x64",
+    "macos-x64-baseline",
+]
 
 [tools.mr-boxington."platforms.linux-arm64"]
 checksum = "sha256:04a6f894943f61370baee2dae5d8fa90c442cbbac95c4c045f3a114cc902a58d"
@@ -355,7 +484,19 @@ url = "https://github.com/jdx/mr-boxington/releases/download/v2.1.0/mbx-x86_64-u
 signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
 repository_ids = { repository = "1340721957" }
 
+[tools.mr-boxington."platforms.linux-x64-baseline"]
+checksum = "sha256:c315129efb715194638e49ad77b8a3b9ed028af859cc5887070ce626c73f80c5"
+url = "https://github.com/jdx/mr-boxington/releases/download/v2.1.0/mbx-x86_64-unknown-linux-gnu.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
+repository_ids = { repository = "1340721957" }
+
 [tools.mr-boxington."platforms.linux-x64-musl"]
+checksum = "sha256:e6aae938e4774173ae49cb37d3f45e5002d2294317b8219ed72698feb20deb9b"
+url = "https://github.com/jdx/mr-boxington/releases/download/v2.1.0/mbx-x86_64-unknown-linux-musl.tar.gz"
+signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
+repository_ids = { repository = "1340721957" }
+
+[tools.mr-boxington."platforms.linux-x64-musl-baseline"]
 checksum = "sha256:e6aae938e4774173ae49cb37d3f45e5002d2294317b8219ed72698feb20deb9b"
 url = "https://github.com/jdx/mr-boxington/releases/download/v2.1.0/mbx-x86_64-unknown-linux-musl.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
@@ -368,6 +509,12 @@ signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/re
 repository_ids = { repository = "1340721957" }
 
 [tools.mr-boxington."platforms.windows-x64"]
+checksum = "sha256:a8dbb9924e63badcbd74c97902a766da7129958decfaa7350fcfc0e9ab007abf"
+url = "https://github.com/jdx/mr-boxington/releases/download/v2.1.0/mbx-x86_64-pc-windows-msvc.zip"
+signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
+repository_ids = { repository = "1340721957" }
+
+[tools.mr-boxington."platforms.windows-x64-baseline"]
 checksum = "sha256:a8dbb9924e63badcbd74c97902a766da7129958decfaa7350fcfc0e9ab007abf"
 url = "https://github.com/jdx/mr-boxington/releases/download/v2.1.0/mbx-x86_64-pc-windows-msvc.zip"
 signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
